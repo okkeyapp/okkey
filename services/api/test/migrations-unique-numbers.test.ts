@@ -45,6 +45,7 @@ const INVITE_LINK_DELIVERY = "0060_workspace_invitation_link_delivery.sql";
 const PRODUCT_TOUR = "0061_product_tour.sql";
 const INSTANCE_SETTINGS = "0062_server_instance_settings.sql";
 const INSTANCE_WORKSPACE = "0063_self_hosted_instance_workspace.sql";
+const VAULT_EVENT_VERSION = "0064_vault_event_version.sql";
 const FAMILY_TIER = "0047_retire_family_plan_tier.sql";
 
 test("duplicateMigrationNumbers reports shared prefixes only", () => {
@@ -101,6 +102,7 @@ test("migration numbers are unique and legacy filenames are aliases only", () =>
     PRODUCT_TOUR,
     INSTANCE_SETTINGS,
     INSTANCE_WORKSPACE,
+    VAULT_EVENT_VERSION,
   ];
   const tail = files.slice(files.indexOf(ordered[0]));
   assert.deepEqual(tail, ordered);
@@ -169,6 +171,7 @@ test("upgrade from v1.0.0-beta.2 applies migrations after 0043 once", async (t) 
     PRODUCT_TOUR,
     INSTANCE_SETTINGS,
     INSTANCE_WORKSPACE,
+    VAULT_EVENT_VERSION,
   ]);
 
   await withSchema(async ({ db, query }) => {
