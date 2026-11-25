@@ -1,5 +1,5 @@
 {
-  "sha256": "5ddc82bf0efad26f325ddb55d955515525f4de32b89d240a03337a93d113388d",
+  "sha256": "PLACEHOLDER_REGENERATE",
   "files": [
     {
       "path": "src/lib/autofillDictionaries.ts",
@@ -15,11 +15,11 @@
     },
     {
       "path": "src/lib/autofillFormDetect.ts",
-      "sha256": "360275a286a21ab069276fff32c0dded5ebef99e7b5372701c6cf83e544ff1e7"
+      "sha256": "PLACEHOLDER_REGENERATE"
     },
     {
       "path": "src/lib/loginFormFields.ts",
-      "sha256": "62181db3e2a588b31b6995e42a256bd2303f16fd9c64ce9a1b245e9fd2355f25"
+      "sha256": "PLACEHOLDER_REGENERATE"
     }
   ]
 }
