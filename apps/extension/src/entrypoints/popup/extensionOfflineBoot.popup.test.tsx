@@ -10,7 +10,12 @@ import {
   extensionVaultCacheIsUsable,
   resolveExtensionTrustErrorBoot,
   shouldPollExtensionTrustRecovery,
+  shouldReloadVaultAfterTrustRecovery,
 } from "../../lib/extensionOfflineBoot";
+import {
+  EXTENSION_NO_SERVER_CONNECTION_I18N_KEY,
+  formatExtensionPopupError,
+} from "../../lib/apiErrors";
 
 describe("popup boot when server is unreachable", () => {
   it("shows the lock screen when an encrypted vault cache is present", () => {
@@ -64,5 +69,43 @@ describe("popup boot when server is unreachable", () => {
     expect(shouldPollExtensionTrustRecovery({ screen: "unlock", trustStatus: "trusted" })).toBe(
       false,
     );
+  });
+
+  it("reloads vault data when trust recovers while already unlocked", () => {
+    expect(
+      shouldReloadVaultAfterTrustRecovery({
+        nextTrustStatus: "trusted",
+        hasUnlockSecrets: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldReloadVaultAfterTrustRecovery({
+        nextTrustStatus: "trusted",
+        hasUnlockSecrets: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("maps transport and 5xx vault load errors to a localized offline message", () => {
+    const t = (key: string) =>
+      key === EXTENSION_NO_SERVER_CONNECTION_I18N_KEY ? "No connection to the server" : key;
+    expect(formatExtensionPopupError(new TypeError("Failed to fetch"), t)).toBe(
+      "No connection to the server",
+    );
+    expect(
+      formatExtensionPopupError(
+        Object.assign(new Error("UNKNOWN: Service Unavailable"), {
+          name: "ApiRequestError",
+          status: 503,
+        }),
+        t,
+      ),
+    ).toBe("No connection to the server");
+    expect(
+      formatExtensionPopupError(
+        Object.assign(new Error("FORBIDDEN"), { name: "ApiRequestError", status: 403 }),
+        t,
+      ),
+    ).toBe("FORBIDDEN");
   });
 });

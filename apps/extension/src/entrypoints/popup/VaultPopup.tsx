@@ -90,6 +90,7 @@ import {
   openWebDeepLink,
   readActiveTabUrl,
 } from "../../lib/deepLinks";
+import { formatExtensionPopupError } from "../../lib/apiErrors";
 import { touchExtensionUnlockSession } from "../../lib/extensionVaultSession";
 import { initExtensionCrypto } from "../../lib/initExtensionCrypto";
 import {
@@ -700,8 +701,7 @@ export function VaultPopup(props: VaultPopupProps) {
           onUnauthorized?.();
           return;
         }
-        const message = err instanceof Error ? err.message : String(err);
-        setError(message);
+        setError(formatExtensionPopupError(err, t));
         setItems([]);
         setVaults([]);
         setVaultKeyById(new Map());
@@ -709,7 +709,7 @@ export function VaultPopup(props: VaultPopupProps) {
         setLoading(false);
       }
     },
-    [core, encryptedPrivateKeyPayload, onUnauthorized, secrets.vaultKey, userId],
+    [core, encryptedPrivateKeyPayload, onUnauthorized, secrets.vaultKey, t, userId],
   );
 
   useEffect(() => {
@@ -717,7 +717,11 @@ export function VaultPopup(props: VaultPopupProps) {
       try {
         await loadWorkspaces();
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (err instanceof ApiRequestError && err.status === 401) {
+          onUnauthorized?.();
+          return;
+        }
+        setError(formatExtensionPopupError(err, t));
         setLoading(false);
       }
     })();
@@ -725,7 +729,7 @@ export function VaultPopup(props: VaultPopupProps) {
       disposeRef.current?.();
       foldersDisposeRef.current?.();
     };
-  }, [loadWorkspaces]);
+  }, [loadWorkspaces, onUnauthorized, t]);
 
   // Mirror web WorkspaceFoldersContext: folder sync is independent of item read
   // so an items failure cannot wipe the sidebar, and share-C / crypto are ready
@@ -1000,7 +1004,7 @@ export function VaultPopup(props: VaultPopupProps) {
         );
       } catch (err: unknown) {
         syncFavoritesFromController();
-        toast.error(err instanceof Error ? err.message : String(err));
+        toast.error(formatExtensionPopupError(err, t));
       }
     },
     [syncFavoritesFromController, t],
@@ -1032,7 +1036,7 @@ export function VaultPopup(props: VaultPopupProps) {
         toast.success(t(deleted ? "extension.vault.toast.deleted" : "extension.vault.toast.restored"));
       } catch (err: unknown) {
         setItems((prev) => prev.map((entry) => (entry.itemId === item.itemId ? previous : entry)));
-        toast.error(err instanceof Error ? err.message : String(err));
+        toast.error(formatExtensionPopupError(err, t));
       }
     },
     [itemFavoriteByItemId, syncFavoritesFromController, syncItemsFromController, t],
@@ -1064,7 +1068,7 @@ export function VaultPopup(props: VaultPopupProps) {
         toast.success(t(nextArchived ? "extension.vault.toast.archived" : "extension.vault.toast.unarchived"));
       } catch (err: unknown) {
         setItems((prev) => prev.map((entry) => (entry.itemId === item.itemId ? previous : entry)));
-        toast.error(err instanceof Error ? err.message : String(err));
+        toast.error(formatExtensionPopupError(err, t));
       }
     },
     [itemFavoriteByItemId, syncFavoritesFromController, syncItemsFromController, t],

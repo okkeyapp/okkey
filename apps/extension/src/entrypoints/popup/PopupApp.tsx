@@ -42,7 +42,7 @@ import {
 import { Toaster } from "../../components/toaster";
 import { AUTOFILL_MSG } from "../../lib/autofillMessages";
 import { createCoreClient, isUnauthorizedApiError } from "../../lib/api";
-import { isSessionOrDeviceAuthFailure } from "../../lib/apiErrors";
+import { formatExtensionPopupError, isSessionOrDeviceAuthFailure } from "../../lib/apiErrors";
 import { applyExtensionStoredTheme } from "../../lib/applyExtensionTheme";
 import {
   buildExtensionAuthStartUrl,
@@ -81,6 +81,7 @@ import {
   extensionVaultCacheIsUsable,
   resolveExtensionTrustErrorBoot,
   shouldPollExtensionTrustRecovery,
+  shouldReloadVaultAfterTrustRecovery,
 } from "../../lib/extensionOfflineBoot";
 import { initExtensionCrypto } from "../../lib/initExtensionCrypto";
 import {
@@ -217,6 +218,8 @@ export function PopupApp() {
   const [pinEnabled, setPinEnabled] = useState(false);
   const [hasPinWrap, setHasPinWrap] = useState(false);
   const [unlockEpoch, setUnlockEpoch] = useState(0);
+  /** Bumps when trust recovers while already unlocked so VaultPopup remounts and reloads data. */
+  const [vaultReloadEpoch, setVaultReloadEpoch] = useState(0);
   const [unlockSecrets, setUnlockSecrets] = useState<UnlockWithMasterPasswordResult | null>(null);
   const [encryptedPrivateKeyPayload, setEncryptedPrivateKeyPayload] = useState<string | null>(null);
   const [vaultIdleLockMs, setVaultIdleLockMs] = useState(DEFAULT_EXTENSION_IDLE_LOCK_MS);
@@ -416,9 +419,15 @@ export function PopupApp() {
       setTrust(snapshot);
       if (snapshot.status === "trusted") {
         // Trust recovered while already unlocked (offline unlock → server back).
-        // Do not force the lock screen and drop in-memory secrets.
-        if (unlockSecretsRef.current) {
+        // Keep in-memory secrets (no second biometric / PIN) and remount vault data.
+        if (
+          shouldReloadVaultAfterTrustRecovery({
+            nextTrustStatus: snapshot.status,
+            hasUnlockSecrets: Boolean(unlockSecretsRef.current),
+          })
+        ) {
           setError(null);
+          setVaultReloadEpoch((n) => n + 1);
           return;
         }
         if (userId) {
@@ -1046,8 +1055,9 @@ export function PopupApp() {
           toast.error(t("clientUpgrade.title"), { description: t("clientUpgrade.body") });
           return;
         }
-        const message = err instanceof Error ? err.message : String(err);
-        toast.error(t("unlock.errorTitle"), { description: message });
+        toast.error(t("unlock.errorTitle"), {
+          description: formatExtensionPopupError(err, t),
+        });
       }
     },
     [finishUnlockWithSecrets, profile, session, t],
@@ -1353,6 +1363,7 @@ export function PopupApp() {
     return (
       <PopupFrame>
         <VaultPopup
+          key={`vault-${vaultReloadEpoch}`}
           core={vaultCore}
           userId={session.user_id}
           accessToken={session.access_token}

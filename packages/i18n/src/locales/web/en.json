@@ -1936,6 +1936,7 @@
   "extension.vault.filterAll": "All",
   "extension.vault.filterArchived": "Archived",
   "extension.vault.empty": "No items",
+  "extension.vault.noServerConnection": "No connection to the server",
   "extension.vault.selectItem": "Select an item",
   "extension.vault.editInWeb": "Edit in web",
   "extension.vault.capsules": "Capsules",

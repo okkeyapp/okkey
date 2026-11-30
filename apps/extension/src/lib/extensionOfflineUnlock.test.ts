@@ -2,8 +2,8 @@
  * TSK-421 offline unlock acceptance:
  * - popup boot with unreachable server + local cache → lock screen
  * - no cache → sign-in
- * - offline unlock via PIN / master-password local share / biometrics (PRF)
- * - recovery polling stops once the server is trusted again
+ * - offline unlock via PIN / biometrics (PRF); master password needs the server
+ * - recovery polling stops once the server is trusted again; vault data reloads
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -30,7 +30,12 @@ import {
   extensionVaultCacheIsUsable,
   resolveExtensionTrustErrorBoot,
   shouldPollExtensionTrustRecovery,
+  shouldReloadVaultAfterTrustRecovery,
 } from "./extensionOfflineBoot.ts";
+import {
+  EXTENSION_NO_SERVER_CONNECTION_I18N_KEY,
+  formatExtensionPopupError,
+} from "./apiErrors.ts";
 import {
   clearExtensionServerKeyShareMemory,
   ensureExtensionVaultBundle,
@@ -308,7 +313,7 @@ test("offline master-password path keeps the local encrypted vault cache when bo
     assert.ok(bundle);
     assert.equal(extensionVaultCacheIsUsable(bundle), true);
     assert.equal(bundle.server_key_share_b64, legacyShare);
-    // Local cache still holds the legacy share for offline master-password unlock.
+    // Local cache still holds the legacy share; master password unlock still needs the server.
     const persisted = store[BUNDLE_KEY] as { server_key_share_b64?: string };
     assert.equal(persisted.server_key_share_b64, legacyShare);
   } finally {
@@ -342,4 +347,34 @@ test("recovery: poll while offline unlock/vault, stop once trust is trusted agai
     shouldPollExtensionTrustRecovery({ screen: "vault", trustStatus: "trusted" }),
     false,
   );
+});
+
+test("recovery: when trust returns while vault is unlocked, reload vault data without re-unlock", () => {
+  assert.equal(
+    shouldReloadVaultAfterTrustRecovery({ nextTrustStatus: "trusted", hasUnlockSecrets: true }),
+    true,
+  );
+  // Still on the lock screen — restore / unlock path handles secrets; no vault remount yet.
+  assert.equal(
+    shouldReloadVaultAfterTrustRecovery({ nextTrustStatus: "trusted", hasUnlockSecrets: false }),
+    false,
+  );
+});
+
+test("vault load: transport and 5xx map to localized no-connection copy", () => {
+  const t = (key: string) =>
+    key === EXTENSION_NO_SERVER_CONNECTION_I18N_KEY ? "No connection to the server" : key;
+  assert.equal(formatExtensionPopupError(new TypeError("Failed to fetch"), t), "No connection to the server");
+  assert.equal(
+    formatExtensionPopupError(
+      Object.assign(new Error("UNKNOWN: Service Unavailable"), {
+        name: "ApiRequestError",
+        status: 503,
+      }),
+      t,
+    ),
+    "No connection to the server",
+  );
+  const forbidden = Object.assign(new Error("FORBIDDEN"), { name: "ApiRequestError", status: 403 });
+  assert.equal(formatExtensionPopupError(forbidden, t), "FORBIDDEN");
 });

@@ -5,6 +5,7 @@ import {
   extensionVaultCacheIsUsable,
   resolveExtensionTrustErrorBoot,
   shouldPollExtensionTrustRecovery,
+  shouldReloadVaultAfterTrustRecovery,
 } from "./extensionOfflineBoot.ts";
 
 test("resolveExtensionTrustErrorBoot shows lock when unreachable and cache present", () => {
@@ -124,5 +125,24 @@ test("popup boot: revoked/forbidden server answers never open offline unlock", (
   assert.equal(
     resolveExtensionTrustErrorBoot({ hasLocalVaultCache: true, serverUnreachable: false }),
     "error",
+  );
+});
+
+test("shouldReloadVaultAfterTrustRecovery remounts vault data when already unlocked", () => {
+  assert.equal(
+    shouldReloadVaultAfterTrustRecovery({ nextTrustStatus: "trusted", hasUnlockSecrets: true }),
+    true,
+  );
+  assert.equal(
+    shouldReloadVaultAfterTrustRecovery({ nextTrustStatus: "trusted", hasUnlockSecrets: false }),
+    false,
+  );
+  assert.equal(
+    shouldReloadVaultAfterTrustRecovery({ nextTrustStatus: "error", hasUnlockSecrets: true }),
+    false,
+  );
+  assert.equal(
+    shouldReloadVaultAfterTrustRecovery({ nextTrustStatus: "pending", hasUnlockSecrets: true }),
+    false,
   );
 });

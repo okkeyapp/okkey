@@ -8,9 +8,10 @@
  * outcomes never use this path.
  *
  * Security: this never treats a server session as valid for network actions.
- * Unlock still requires the user secret (PRF / PIN wrap / master password) to
- * decrypt the local cache — or an already-fresh chrome.storage.session unlock
- * record under the existing idle-timeout rules (no new persistence).
+ * Offline unlock still requires PRF biometrics or PIN to decrypt the local
+ * cache — or an already-fresh chrome.storage.session unlock record under the
+ * existing idle-timeout rules (no new persistence). Master password unlock
+ * needs the server share and is not an offline path.
  */
 
 export type ExtensionTrustErrorBootScreen = "unlock" | "sign-in" | "error";
@@ -67,4 +68,15 @@ export function shouldPollExtensionTrustRecovery(input: {
     input.trustStatus === "error" &&
     input.serverUnreachable === true
   );
+}
+
+/**
+ * When trust recovers to trusted while the vault is already unlocked offline,
+ * remount vault data (workspaces / vaults / items) without another unlock.
+ */
+export function shouldReloadVaultAfterTrustRecovery(input: {
+  nextTrustStatus: string;
+  hasUnlockSecrets: boolean;
+}): boolean {
+  return input.hasUnlockSecrets && input.nextTrustStatus === "trusted";
 }
