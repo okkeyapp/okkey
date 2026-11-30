@@ -1717,8 +1717,8 @@ export default function ItemsListLeftPane({
             className="ms-auto shrink-0 gap-2"
             onClick={requestEmptyTrash}
           >
-            {t("web.items.list.emptyTrash")}
             <FilterIconDeleted className="size-4 shrink-0" />
+            {t("web.items.list.emptyTrash")}
           </Button>
         </div>
       ) : null}
