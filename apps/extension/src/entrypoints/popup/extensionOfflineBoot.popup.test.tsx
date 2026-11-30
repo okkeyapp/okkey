@@ -19,6 +19,7 @@ import {
 import {
   extensionOfflineVaultUiSnapshotIsUsable,
   resolveExtensionOfflineVaultHeader,
+  shouldShowExtensionOfflineCachedBanner,
 } from "../../lib/extensionOfflineVaultUi";
 
 describe("popup boot when server is unreachable", () => {
@@ -132,6 +133,27 @@ describe("popup boot when server is unreachable", () => {
         currentWorkspaceId: null,
         workspaces: [],
         vaultsByWorkspaceId: {},
+      }),
+    ).toBe(false);
+  });
+
+  it("shows the cached-data offline banner only when painting from cache", () => {
+    expect(
+      shouldShowExtensionOfflineCachedBanner({
+        serverOffline: true,
+        hasCachedWorkspaceData: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowExtensionOfflineCachedBanner({
+        serverOffline: true,
+        hasCachedWorkspaceData: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowExtensionOfflineCachedBanner({
+        serverOffline: false,
+        hasCachedWorkspaceData: true,
       }),
     ).toBe(false);
   });

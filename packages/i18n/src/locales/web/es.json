@@ -1897,6 +1897,8 @@
   "extension.vault.empty": "No hay elementos",
   "extension.vault.noServerConnection": "No hay conexión con el servidor",
   "extension.vault.offlineHeader": "Sin conexión",
+  "extension.vault.offlineCachedBanner": "No hay conexión con el servidor. Mostrando datos guardados.",
+  "extension.vault.offlineActionRequiresServer": "Se requiere conexión con el servidor para esta acción.",
   "extension.vault.selectItem": "Seleccione un elemento",
   "extension.vault.editInWeb": "Editar en la web",
   "extension.vault.capsules": "Cápsulas",

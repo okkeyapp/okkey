@@ -1938,6 +1938,8 @@
   "extension.vault.empty": "No items",
   "extension.vault.noServerConnection": "No connection to the server",
   "extension.vault.offlineHeader": "Offline",
+  "extension.vault.offlineCachedBanner": "No connection to the server. Showing saved data.",
+  "extension.vault.offlineActionRequiresServer": "A server connection is required for this action.",
   "extension.vault.selectItem": "Select an item",
   "extension.vault.editInWeb": "Edit in web",
   "extension.vault.capsules": "Capsules",

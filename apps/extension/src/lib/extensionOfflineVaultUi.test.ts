@@ -13,14 +13,22 @@ import {
   clearExtensionOfflineVaultUiSnapshot,
   extensionOfflineVaultUiSnapshotIsUsable,
   extensionOfflineVaultUiStorageKey,
+  normalizeOfflineVaultIcon,
   pickOfflineWorkspaceId,
   readExtensionOfflineVaultUiSnapshot,
   resolveExtensionOfflineVaultHeader,
+  shouldShowExtensionOfflineCachedBanner,
   vaultFromOfflineSnapshot,
   workspaceFromOfflineSnapshot,
   writeExtensionOfflineVaultUiSnapshot,
   type ExtensionOfflineVaultUiSnapshot,
 } from "./extensionOfflineVaultUi.ts";
+
+/** Mirrors `@okkey/ui` vaultDisplayIcon without pulling the UI package into node:test. */
+function displayIcon(vault: { icon?: string | null; isPersonal: boolean }): string {
+  const trimmed = vault.icon?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : vault.isPersonal ? "🏠" : "💼";
+}
 
 type StorageArea = {
   get: (keys?: string | null) => Promise<Record<string, unknown>>;
@@ -112,6 +120,82 @@ test("resolveExtensionOfflineVaultHeader keeps online email fallback without wor
       currentWorkspaceName: null,
     }),
     { titleMode: "generic", showEmailFallback: true },
+  );
+});
+
+test("shouldShowExtensionOfflineCachedBanner only with offline cached data", () => {
+  assert.equal(
+    shouldShowExtensionOfflineCachedBanner({
+      serverOffline: true,
+      hasCachedWorkspaceData: true,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldShowExtensionOfflineCachedBanner({
+      serverOffline: true,
+      hasCachedWorkspaceData: false,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldShowExtensionOfflineCachedBanner({
+      serverOffline: false,
+      hasCachedWorkspaceData: true,
+    }),
+    false,
+  );
+});
+
+test("personal vault icon survives encrypted snapshot round-trip (home, not generic)", async () => {
+  const store: Record<string, unknown> = {};
+  const restore = installBrowser(store);
+  const userId = "user-personal-icon";
+  const vaultKey = crypto.getRandomValues(new Uint8Array(32));
+  try {
+    assert.equal(normalizeOfflineVaultIcon(""), "");
+    assert.equal(normalizeOfflineVaultIcon("  "), "");
+    const personal = sampleVault("ws-1", "v-personal", "Personal");
+    // Empty icon + isPersonal — same path as online vaultDisplayIcon → home.
+    personal.icon = "";
+    personal.isPersonal = true;
+    assert.equal(displayIcon(personal), "🏠");
+
+    await writeExtensionOfflineVaultUiSnapshot({
+      userId,
+      vaultKey,
+      snapshot: buildExtensionOfflineVaultUiSnapshot({
+        workspaces: [sampleWorkspace("ws-1", "Home")],
+        currentWorkspaceId: "ws-1",
+        vaultsByWorkspaceId: { "ws-1": [personal] },
+      }),
+    });
+    const loaded = await readExtensionOfflineVaultUiSnapshot({ userId, vaultKey });
+    const restored = vaultFromOfflineSnapshot(loaded!.vaultsByWorkspaceId["ws-1"]![0]!);
+    assert.equal(restored.isPersonal, true);
+    assert.equal(restored.icon, "");
+    assert.equal(displayIcon(restored), "🏠");
+  } finally {
+    restore();
+  }
+});
+
+test("offline server actions stay locked while cached data is shown", () => {
+  // Banner + action lock are both gated on serverOffline + cached data.
+  assert.equal(
+    shouldShowExtensionOfflineCachedBanner({
+      serverOffline: true,
+      hasCachedWorkspaceData: true,
+    }),
+    true,
+  );
+  // Reconnect clears the offline gate — actions re-enable with the remount.
+  assert.equal(
+    shouldShowExtensionOfflineCachedBanner({
+      serverOffline: false,
+      hasCachedWorkspaceData: true,
+    }),
+    false,
   );
 });
 

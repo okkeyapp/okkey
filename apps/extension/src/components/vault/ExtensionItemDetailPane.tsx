@@ -63,6 +63,8 @@ type ExtensionItemDetailPaneProps = {
   canDelete: boolean;
   canArchive: boolean;
   canChangeFolder?: boolean;
+  /** When set, mutating detail actions stay visible but disabled (offline). */
+  actionsDisabledReason?: string | null;
   deletedItemsRetentionDays: number;
   onEdit: () => void;
   onCreateCapsule: () => void;
@@ -98,6 +100,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     canDelete,
     canArchive,
     canChangeFolder = true,
+    actionsDisabledReason = null,
     deletedItemsRetentionDays,
     onEdit,
     onCreateCapsule,
@@ -109,6 +112,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     onOpenInWeb,
     t,
   } = props;
+  const mutationsLocked = Boolean(actionsDisabledReason);
 
   const detailScrollRef = useRef<HTMLDivElement>(null);
   const headerScrolled = useRadixScrollAreaScrolled(detailScrollRef);
@@ -235,7 +239,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
   }, [firstWebsiteUrl, item.categoryId, item.itemId]);
 
   const handleToggleDelete = useCallback(() => {
-    if (!canDelete) {
+    if (mutationsLocked || !canDelete) {
       return;
     }
     if (deleted) {
@@ -243,7 +247,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
       return;
     }
     setDeleteConfirmOpen(true);
-  }, [canDelete, deleted, onToggleDelete]);
+  }, [canDelete, deleted, mutationsLocked, onToggleDelete]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -256,13 +260,13 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         showBack={false}
         onEdit={onEdit}
         onToggleFavorite={() => {
-          if (!canFavorite) {
+          if (mutationsLocked || !canFavorite) {
             return;
           }
           onToggleFavorite();
         }}
         onToggleArchive={() => {
-          if (!canArchive || deleted) {
+          if (mutationsLocked || !canArchive || deleted) {
             return;
           }
           onToggleArchive();
@@ -270,10 +274,11 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         onToggleDelete={handleToggleDelete}
         onCreateCapsule={onCreateCapsule}
         canEdit={!archived && !deleted}
-        canFavorite={!archived && !deleted && canFavorite}
-        canArchive={!deleted && canArchive}
-        canDelete={canDelete}
+        canFavorite={!archived && !deleted && (canFavorite || mutationsLocked)}
+        canArchive={!deleted && (canArchive || mutationsLocked)}
+        canDelete={canDelete || mutationsLocked}
         canCreateCapsule={!archived && !deleted}
+        actionsDisabledReason={actionsDisabledReason}
         openInWebLabel={t("extension.vault.openInWeb")}
         onOpenInWeb={onOpenInWeb}
         openWebsiteLabel={firstWebsiteUrl ? t("extension.vault.open") : undefined}
@@ -319,6 +324,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
                     t={t}
                     folderId={folderId}
                     folderNodes={folderNodes}
+                    disabled={mutationsLocked}
                     onAssign={onAssignFolder}
                     onCreateFolder={onCreateFolder}
                   />

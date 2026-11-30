@@ -1938,6 +1938,8 @@
   "extension.vault.empty": "Нет записей",
   "extension.vault.noServerConnection": "Нет соединения с сервером",
   "extension.vault.offlineHeader": "Офлайн",
+  "extension.vault.offlineCachedBanner": "Нет соединения с сервером. Показаны сохранённые данные.",
+  "extension.vault.offlineActionRequiresServer": "Для этого действия нужно соединение с сервером.",
   "extension.vault.selectItem": "Выберите запись",
   "extension.vault.editInWeb": "Редактировать в web",
   "extension.vault.capsules": "Капсулы",

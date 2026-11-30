@@ -98,6 +98,7 @@ import {
   pickOfflineWorkspaceId,
   readExtensionOfflineVaultUiSnapshot,
   resolveExtensionOfflineVaultHeader,
+  shouldShowExtensionOfflineCachedBanner,
   vaultFromOfflineSnapshot,
   workspaceFromOfflineSnapshot,
   writeExtensionOfflineVaultUiSnapshot,
@@ -746,7 +747,7 @@ export function VaultPopup(props: VaultPopupProps) {
                 workspaceId: wsId,
                 name: vaultId,
                 description: "",
-                icon: "🗄️",
+                icon: "",
                 isPersonal: false,
                 cryptoVersion: 2,
               }),
@@ -1322,7 +1323,16 @@ export function VaultPopup(props: VaultPopupProps) {
     setSelectedId(null);
   }, [clearSlotB]);
 
+  const offlineActionRequiresServer = t("extension.vault.offlineActionRequiresServer");
+  const showOfflineCachedBanner = shouldShowExtensionOfflineCachedBanner({
+    serverOffline,
+    hasCachedWorkspaceData: workspaces.length > 0,
+  });
+
   const openNewItem = () => {
+    if (serverOffline) {
+      return;
+    }
     void openWebDeepLink(
       buildNewItemDeepLink({
         webBaseUrl,
@@ -1332,6 +1342,9 @@ export function VaultPopup(props: VaultPopupProps) {
   };
 
   const openItemInWeb = (itemId: string, extra?: { popup?: string }) => {
+    if (serverOffline) {
+      return;
+    }
     if (extra?.popup === "editItem") {
       void openWebDeepLink(
         buildEditItemDeepLink({
@@ -1652,21 +1665,42 @@ export function VaultPopup(props: VaultPopupProps) {
             <TooltipProvider delayDuration={300}>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="default"
-                    className="size-9 min-h-9 min-w-9 shrink-0 rounded-lg p-0"
-                    aria-label={t("extension.vault.createRecord")}
-                    onClick={openNewItem}
-                  >
-                    <PlusIcon />
-                  </Button>
+                  {/* Span wrapper so the tooltip still opens when the button is disabled. */}
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      variant="default"
+                      className="size-9 min-h-9 min-w-9 shrink-0 rounded-lg p-0"
+                      aria-label={
+                        serverOffline
+                          ? offlineActionRequiresServer
+                          : t("extension.vault.createRecord")
+                      }
+                      disabled={serverOffline}
+                      onClick={openNewItem}
+                    >
+                      <PlusIcon />
+                    </Button>
+                  </span>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">{t("extension.vault.createRecord")}</TooltipContent>
+                <TooltipContent side="bottom">
+                  {serverOffline
+                    ? offlineActionRequiresServer
+                    : t("extension.vault.createRecord")}
+                </TooltipContent>
               </Tooltip>
             </TooltipProvider>
           </div>
         </header>
+
+        {showOfflineCachedBanner ? (
+          <div
+            role="status"
+            className="shrink-0 border-b border-border bg-muted/60 px-3 py-1.5 text-xs text-muted-foreground"
+          >
+            {t("extension.vault.offlineCachedBanner")}
+          </div>
+        ) : null}
 
         <div className="flex min-h-0 flex-1">
           <aside className="flex w-[250px] shrink-0 flex-col border-r border-border">
@@ -1736,28 +1770,48 @@ export function VaultPopup(props: VaultPopupProps) {
                 locale={locale}
                 userId={userId}
                 favorite={itemFavoriteByItemId.has(selectedItem.itemId)}
-                canFavorite={canUseFunction(selectedItem.vaultId, "favorite")}
-                canDelete={canDeleteItem(
-                  selectedItem.vaultId,
-                  itemsControllerRef.current?.getItemCreatedByUserId(selectedItem.itemId),
-                )}
-                canArchive={canUseFunction(selectedItem.vaultId, "archive")}
+                canFavorite={
+                  serverOffline ? true : canUseFunction(selectedItem.vaultId, "favorite")
+                }
+                canDelete={
+                  serverOffline
+                    ? true
+                    : canDeleteItem(
+                        selectedItem.vaultId,
+                        itemsControllerRef.current?.getItemCreatedByUserId(selectedItem.itemId),
+                      )
+                }
+                canArchive={
+                  serverOffline ? true : canUseFunction(selectedItem.vaultId, "archive")
+                }
                 canChangeFolder={!selectedItem.deleted}
+                actionsDisabledReason={serverOffline ? offlineActionRequiresServer : null}
                 deletedItemsRetentionDays={
                   currentWorkspace?.deletedItemsRetentionDays ?? DEFAULT_DELETED_ITEMS_RETENTION_DAYS
                 }
                 onEdit={() => openItemInWeb(selectedItem.itemId, { popup: "editItem" })}
                 onCreateCapsule={() => openItemInWeb(selectedItem.itemId, { popup: "newCapsule" })}
                 onToggleFavorite={() => {
+                  if (serverOffline) {
+                    return;
+                  }
                   void onToggleFavorite(
                     selectedItem.itemId,
                     !itemFavoriteByItemId.has(selectedItem.itemId),
                   );
                 }}
                 onToggleArchive={() => {
+                  if (serverOffline) {
+                    return;
+                  }
                   void onToggleArchive(selectedItem);
                 }}
-                onToggleDelete={(deleted) => onToggleDelete(selectedItem, deleted)}
+                onToggleDelete={(deleted) => {
+                  if (serverOffline) {
+                    return;
+                  }
+                  void onToggleDelete(selectedItem, deleted);
+                }}
                 onAssignFolder={(folderId) => onAssignFolder(selectedItem.itemId, folderId)}
                 onCreateFolder={onCreateFolder}
                 onOpenInWeb={() => openItemInWeb(selectedItem.itemId)}

@@ -79,6 +79,25 @@ export function resolveExtensionOfflineVaultHeader(input: {
   return { titleMode: "generic", showEmailFallback: true };
 }
 
+/**
+ * Show the “showing saved data” banner only when the popup is offline and
+ * painting from a usable encrypted cache (not the empty no-cache state).
+ */
+export function shouldShowExtensionOfflineCachedBanner(input: {
+  serverOffline: boolean;
+  hasCachedWorkspaceData: boolean;
+}): boolean {
+  return input.serverOffline && input.hasCachedWorkspaceData;
+}
+
+/**
+ * Keep empty icon strings empty so {@link vaultDisplayIcon} can apply the
+ * personal/home vs shared default — never invent a generic emoji here.
+ */
+export function normalizeOfflineVaultIcon(icon: string | null | undefined): string {
+  return typeof icon === "string" ? icon.trim() : "";
+}
+
 function storageArea() {
   return extensionLocalStorage();
 }
@@ -111,7 +130,7 @@ export function vaultFromOfflineSnapshot(entry: ExtensionOfflineVaultUiVault): V
     workspaceId: entry.workspaceId,
     name: entry.name,
     description: entry.description,
-    icon: entry.icon,
+    icon: normalizeOfflineVaultIcon(entry.icon),
     isPersonal: entry.isPersonal,
     cryptoVersion: entry.cryptoVersion,
     createdAt: now,
@@ -135,8 +154,8 @@ export function buildExtensionOfflineVaultUiSnapshot(input: {
       workspaceId: vault.workspaceId,
       name: vault.name,
       description: vault.description,
-      icon: vault.icon,
-      isPersonal: vault.isPersonal,
+      icon: normalizeOfflineVaultIcon(vault.icon),
+      isPersonal: Boolean(vault.isPersonal),
       cryptoVersion: vault.cryptoVersion,
     }));
   }
@@ -213,7 +232,10 @@ function parseSnapshot(raw: unknown): ExtensionOfflineVaultUiSnapshot | null {
               : workspaceId,
           name,
           description: typeof vault.description === "string" ? vault.description : "",
-          icon: typeof vault.icon === "string" && vault.icon ? vault.icon : "🗄️",
+          // Preserve empty icon so personal vaults keep the home default offline.
+          icon: normalizeOfflineVaultIcon(
+            typeof vault.icon === "string" ? vault.icon : "",
+          ),
           isPersonal: Boolean(vault.isPersonal),
           cryptoVersion:
             typeof vault.cryptoVersion === "number" && Number.isFinite(vault.cryptoVersion)
