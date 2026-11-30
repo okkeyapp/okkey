@@ -1141,6 +1141,35 @@ components:
         reason:
           type: string
 
+    PublicFeaturesResponse:
+      type: object
+      required:
+        [
+          enterpriseModulesActive,
+          enterpriseLicenseManagementAvailable,
+          deploymentMode,
+          requestId,
+        ]
+      properties:
+        enterpriseModulesActive:
+          type: boolean
+          description: >
+            Plugin loaded and confirmed a verified signed license
+            (self-host ENTERPRISE entitlements).
+        enterpriseLicenseManagementAvailable:
+          type: boolean
+          description: >
+            Sibling enterprise plugin is loaded. Does not unlock module
+            entitlements. When false on self-host, the license panel is not
+            mounted.
+        deploymentMode:
+          type: string
+          enum: [self_hosted, saas]
+          description: Effective mode. Hosted only after plugin confirmation.
+        requestId:
+          type: string
+          description: Correlates with server logs.
+
   parameters:
     HeaderUserId:
       name: X-User-Id
@@ -1181,6 +1210,19 @@ paths:
           description: Ready
         "503":
           description: Not ready
+
+  /public/features:
+    get:
+      tags: [System]
+      summary: Unauthenticated probe for web/UI flag sync
+      description: Unauthenticated probe for web/UI flag sync.
+      responses:
+        "200":
+          description: Public capability flags for UI sync
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicFeaturesResponse"
 
   /system/updates:
     get:
