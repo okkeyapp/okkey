@@ -2102,7 +2102,7 @@
   "web.productTour.step3.title": "Werkruimte-instellingen",
   "web.productTour.step3.body": "Beheer hier kluizen, leden en werkruimtevoorkeuren.",
   "web.productTour.step4.title": "Persoonsgegevens",
-  "web.productTour.step4.body": "We hebben een item Persoonsgegevens aangemaakt voor automatisch invullen. Vul het in, sla op of sluit wanneer u klaar bent.",
+  "web.productTour.step4.body": "We hebben een item Persoonlijke gegevens gemaakt voor autofill op andere sites. Vul alle velden in en sla het item op.",
   "auth.setup.title": "Eerste installatie",
   "auth.setup.description": "Voer de eenmalige setupcode in uit de installatie-uitvoer of de API-logboeken.",
   "auth.setup.codeLabel": "Setupcode",

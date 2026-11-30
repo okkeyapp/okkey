@@ -2102,7 +2102,7 @@
   "web.productTour.step3.title": "Ajustes del espacio de trabajo",
   "web.productTour.step3.body": "Gestione aquí las bóvedas, los miembros y las preferencias del espacio de trabajo.",
   "web.productTour.step4.title": "Datos personales",
-  "web.productTour.step4.body": "Creamos un elemento de Datos personales para el autocompletado. Complételo, guárdelo o ciérrelo cuando haya terminado.",
+  "web.productTour.step4.body": "Creamos un elemento de Datos personales para el autocompletado en otros sitios. Complete todos los campos y guarde el elemento.",
   "auth.setup.title": "Configuración inicial",
   "auth.setup.description": "Introduzca el código de configuración de un solo uso de la salida de instalación o de los registros de la API.",
   "auth.setup.codeLabel": "Código de configuración",

@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   FilterIconArchived,
+  FilterIconDeleted,
   FilterIconFavorites,
   KeyFieldCopyIcon,
   ScrollArea,
@@ -1315,18 +1316,6 @@ export default function ItemsListLeftPane({
             onOpenChange={setFilterMenuOpen}
           />
 
-          {filter === "recently_deleted" && purgeableTrashRows.length > 0 ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              onClick={requestEmptyTrash}
-            >
-              {t("web.items.list.emptyTrash")}
-            </Button>
-          ) : null}
-
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -1712,6 +1701,25 @@ export default function ItemsListLeftPane({
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
+        </div>
+      ) : filter === "recently_deleted" && purgeableTrashRows.length > 0 ? (
+        <div
+          className={cn(
+            stickyFooterSurfaceClassName,
+            stickyFooterShadowClassName(listScrollEdges.fromBottom),
+            "flex shrink-0 items-center justify-end border-t border-border px-2 py-2",
+          )}
+        >
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="ms-auto shrink-0 gap-2"
+            onClick={requestEmptyTrash}
+          >
+            {t("web.items.list.emptyTrash")}
+            <FilterIconDeleted className="size-4 shrink-0" />
+          </Button>
         </div>
       ) : null}
 

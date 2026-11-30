@@ -2102,7 +2102,7 @@
   "web.productTour.step3.title": "Arbeitsbereichseinstellungen",
   "web.productTour.step3.body": "Verwalten Sie hier Tresore, Mitglieder und Arbeitsbereichseinstellungen.",
   "web.productTour.step4.title": "Persönliche Daten",
-  "web.productTour.step4.body": "Wir haben einen Eintrag Persönliche Daten für Autofill erstellt. Füllen Sie ihn aus, speichern Sie oder schließen Sie ihn, wenn Sie fertig sind.",
+  "web.productTour.step4.body": "Wir haben einen Eintrag „Persönliche Daten“ für die Autofill-Funktion auf anderen Websites erstellt. Füllen Sie alle Felder aus und speichern Sie den Eintrag.",
   "auth.setup.title": "Ersteinrichtung",
   "auth.setup.description": "Geben Sie den einmaligen Setup-Code aus der Installationsausgabe oder den API-Protokollen ein.",
   "auth.setup.codeLabel": "Setup-Code",
