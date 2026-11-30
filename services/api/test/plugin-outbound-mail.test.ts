@@ -32,7 +32,12 @@ import {
   PluginOutboundMailError,
   type PluginOutboundEmailMessage,
 } from "../src/plugins/outbound-mail.ts";
+import {
+  buildPluginWorkerContext,
+  type ApiEnterprisePluginWorkerContext,
+} from "../src/plugins/plugin-worker-context.ts";
 import type { ApiEnterprisePlugin, ApiEnterprisePluginContext } from "../src/plugins/types.ts";
+import type { QueryExecutor } from "../src/storage/postgres.ts";
 import { createTestApiConfig } from "./test-api-config.ts";
 
 const SECRET_PASSWORD = "smtp-db-secret-do-not-leak";
@@ -641,8 +646,10 @@ test("notifyPluginsOutboundMailDeadLettered: only matching plugin hook runs and 
       reason: "smtp down",
     },
     {
-      warn(message, fields) {
-        warnings.push({ message, fields: (fields ?? {}) as Record<string, unknown> });
+      logger: {
+        warn(message, fields) {
+          warnings.push({ message, fields: (fields ?? {}) as Record<string, unknown> });
+        },
       },
     },
   );
@@ -650,4 +657,155 @@ test("notifyPluginsOutboundMailDeadLettered: only matching plugin hook runs and 
   assert.equal(warnings.length, 1);
   assert.equal(warnings[0]?.message, "plugin onOutboundMailDeadLettered failed");
   assert.equal(JSON.stringify(warnings).includes(SECRET_PASSWORD), false);
+});
+
+test("worker-style dead-letter hook receives ctx and can update DB without register()", async () => {
+  const sessionSecret = "worker-ctx-session-secret-do-not-leak!!";
+  const smtpPassword = "worker-smtp-password-secret";
+  const emailApiKey = "worker-email-api-key-secret";
+  const updateAgentToken = "worker-update-agent-token-secret";
+  const enterpriseLicenseKey = "worker-enterprise-license-key-secret";
+  const emailDeadLetterSealSecret = "worker-dead-letter-seal-secret";
+  const sesSecretAccessKey = "worker-ses-secret-access-key";
+
+  const config = createTestApiConfig({
+    sessionSecret,
+    smtpPassword,
+    emailApiKey,
+    updateAgentToken,
+    enterpriseLicenseKey,
+    emailDeadLetterSealSecret,
+    sesSecretAccessKey,
+    publicAppBaseUrl: "https://app.worker-test.example",
+    defaultEmailLocale: "en",
+    enterpriseModulesEnabled: true,
+  });
+
+  const rows = new Map<string, { id: string; queued_at: string | null }>([
+    ["reminder:7", { id: "reminder:7", queued_at: "2026-11-30T10:00:00.000Z" }],
+  ]);
+  const queries: string[] = [];
+  const postgres = {
+    async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+      queries.push(sql);
+      const tag = String(params[0] ?? "");
+      if (/UPDATE/i.test(sql) && /queued_at/i.test(sql)) {
+        const row = rows.get(tag);
+        if (row) {
+          row.queued_at = null;
+        }
+        return (row ? [row] : []) as T[];
+      }
+      if (/SELECT/i.test(sql)) {
+        const row = rows.get(tag);
+        return (row ? [row] : []) as T[];
+      }
+      return [] as T[];
+    },
+    async transaction<T>(fn: (tx: QueryExecutor) => Promise<T>): Promise<T> {
+      return fn({ query: postgres.query });
+    },
+  };
+
+  let registerCalled = false;
+  let receivedCtx: ApiEnterprisePluginWorkerContext | undefined;
+  // Mimic the worker: load plugin object and call the hook without register().
+  const plugin: ApiEnterprisePlugin = {
+    id: "license-plugin",
+    register() {
+      registerCalled = true;
+    },
+    async onOutboundMailDeadLettered(event, ctx) {
+      receivedCtx = ctx;
+      assert.ok(ctx, "worker must pass ctx");
+      await ctx.postgres.query(
+        "UPDATE license_reminders SET queued_at = NULL WHERE id = $1",
+        [event.tag],
+      );
+      ctx.logger.info("cleared queued_at after dead letter", {
+        tag: event.tag,
+        jobId: event.jobId,
+      });
+    },
+  };
+
+  const logLines: Array<{ level: string; message: string; fields?: Record<string, unknown> }> = [];
+  const workerCtx = buildPluginWorkerContext({
+    postgres,
+    logger: {
+      info(message, fields) {
+        logLines.push({ level: "info", message, fields });
+      },
+      warn(message, fields) {
+        logLines.push({ level: "warn", message, fields });
+      },
+      error(message, fields) {
+        logLines.push({ level: "error", message, fields });
+      },
+    },
+    config,
+  });
+
+  await notifyPluginsOutboundMailDeadLettered(
+    [plugin],
+    {
+      jobId: "job-dl-1",
+      pluginId: "license-plugin",
+      tag: "reminder:7",
+      attempts: 5,
+      reason: "smtp down",
+    },
+    { ctx: workerCtx },
+  );
+
+  assert.equal(registerCalled, false);
+  assert.ok(receivedCtx);
+  assert.equal(rows.get("reminder:7")?.queued_at, null);
+  assert.ok(queries.some((sql) => /UPDATE/i.test(sql) && /queued_at/i.test(sql)));
+  assert.equal(receivedCtx.config.publicAppBaseUrl, "https://app.worker-test.example");
+  assert.equal(receivedCtx.config.enterpriseModulesEnabled, true);
+  assert.equal(typeof receivedCtx.postgres.query, "function");
+  assert.equal(typeof receivedCtx.postgres.transaction, "function");
+
+  const ctxKeys = Object.keys(receivedCtx).sort();
+  assert.deepEqual(ctxKeys, ["config", "logger", "postgres"]);
+  const configKeys = Object.keys(receivedCtx.config).sort();
+  assert.deepEqual(configKeys, [
+    "defaultEmailLocale",
+    "deploymentMode",
+    "enterpriseModulesEnabled",
+    "publicAppBaseUrl",
+  ]);
+
+  const dumped = JSON.stringify({
+    ctx: {
+      config: receivedCtx.config,
+      configKeys,
+      ctxKeys,
+    },
+    logs: logLines,
+  });
+  for (const secret of [
+    sessionSecret,
+    smtpPassword,
+    emailApiKey,
+    updateAgentToken,
+    enterpriseLicenseKey,
+    emailDeadLetterSealSecret,
+    sesSecretAccessKey,
+  ]) {
+    assert.equal(dumped.includes(secret), false);
+  }
+  for (const secretKey of [
+    "sessionSecret",
+    "smtpPassword",
+    "emailApiKey",
+    "updateAgentToken",
+    "enterpriseLicenseKey",
+    "emailDeadLetterSealSecret",
+    "sesSecretAccessKey",
+  ]) {
+    assert.equal(Object.prototype.hasOwnProperty.call(receivedCtx.config, secretKey), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(receivedCtx, secretKey), false);
+  }
 });

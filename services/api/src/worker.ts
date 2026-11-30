@@ -26,6 +26,7 @@ import { startBackgroundJobs } from "./jobs/background-jobs.ts";
 import { createLogger } from "./logger.ts";
 import { loadEnterprisePlugins } from "./plugins/load-enterprise-plugins.ts";
 import { notifyPluginsOutboundMailDeadLettered } from "./plugins/outbound-mail.ts";
+import { buildPluginWorkerContext } from "./plugins/plugin-worker-context.ts";
 import { createStorageLayer } from "./storage/index.ts";
 import {
   KeyFieldFileStorage,
@@ -128,7 +129,7 @@ async function main(): Promise<void> {
   await mailSettings.probeLegacySmtpOnce();
   const emailTransport = await createTransportEmailSender(config, logger, mailSettings);
 
-  // Load plugins for optional dead-letter hooks only (no HTTP registration in the worker).
+  // Load plugins for optional dead-letter hooks only (no register() / no HTTP in the worker).
   const enterpriseLoad = await loadEnterprisePlugins(config);
   if (enterpriseLoad.loadError) {
     logger.warn("enterprise plugins not loadable in worker; dead-letter hooks skipped", {
@@ -136,6 +137,11 @@ async function main(): Promise<void> {
     });
   }
   const enterprisePlugins = enterpriseLoad.plugins;
+  const pluginWorkerCtx = buildPluginWorkerContext({
+    postgres: storage.postgres,
+    logger,
+    config,
+  });
 
   const jobs = startBackgroundJobs({
     itemPurgeService,
@@ -149,7 +155,10 @@ async function main(): Promise<void> {
     logger,
     deadLetterSealKey: resolveDeadLetterSealKey(config.emailDeadLetterSealSecret),
     onPluginOutboundMailDeadLettered: (event) =>
-      notifyPluginsOutboundMailDeadLettered(enterprisePlugins, event, logger),
+      notifyPluginsOutboundMailDeadLettered(enterprisePlugins, event, {
+        ctx: pluginWorkerCtx,
+        logger,
+      }),
   });
 
   logger.info("worker started", {

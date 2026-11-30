@@ -16,8 +16,10 @@ import {
   type FixedWindowCounterRedis,
 } from "../storage/fixed-window-counter.ts";
 import { createMemoryRateCounter } from "../device/approval-status-rate-limit.ts";
+import type { ApiEnterprisePluginWorkerContext } from "./plugin-worker-context.ts";
 
 export type { PluginOutboundMailDeadLetteredEvent };
+export type { ApiEnterprisePluginWorkerContext };
 
 /**
  * Message shape plugins may pass to {@link ApiEnterprisePluginContext.sendOutboundEmail}.
@@ -225,24 +227,30 @@ export async function notifyPluginsOutboundMailActivated(
 
 /**
  * Notify the owning plugin that its queued outbound mail was dead-lettered.
- * Only the matching `pluginId` hook runs. Hook errors are contained.
+ * Only the matching `pluginId` hook runs. Passes optional worker `ctx` (no `register()`).
+ * Hook errors are contained.
  */
 export async function notifyPluginsOutboundMailDeadLettered(
   plugins: readonly {
     id: string;
     onOutboundMailDeadLettered?: (
       event: PluginOutboundMailDeadLetteredEvent,
+      ctx?: ApiEnterprisePluginWorkerContext,
     ) => void | Promise<void>;
   }[],
   event: PluginOutboundMailDeadLetteredEvent,
-  logger?: Pick<Logger, "warn">,
+  options?: {
+    ctx?: ApiEnterprisePluginWorkerContext;
+    logger?: Pick<Logger, "warn">;
+  },
 ): Promise<void> {
   const plugin = plugins.find((entry) => entry.id === event.pluginId);
   if (!plugin?.onOutboundMailDeadLettered) {
     return;
   }
+  const logger = options?.logger ?? options?.ctx?.logger;
   try {
-    await plugin.onOutboundMailDeadLettered(event);
+    await plugin.onOutboundMailDeadLettered(event, options?.ctx);
   } catch {
     logger?.warn("plugin onOutboundMailDeadLettered failed", {
       pluginId: plugin.id,

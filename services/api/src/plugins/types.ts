@@ -16,6 +16,7 @@ import type {
 } from "./outbound-mail.ts";
 import type { PluginConfig } from "./plugin-config.ts";
 import type { CapsuleCrypto } from "../capsule/access-crypto.ts";
+import type { ApiEnterprisePluginWorkerContext } from "./plugin-worker-context.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
@@ -25,6 +26,7 @@ export type {
   PluginOutboundMailDeadLetteredEvent,
   PluginConfig,
   CapsuleCrypto,
+  ApiEnterprisePluginWorkerContext,
 };
 export { buildPluginConfig } from "./plugin-config.ts";
 export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
@@ -179,10 +181,13 @@ export interface ApiEnterprisePlugin {
   /**
    * Optional. Fired by the email worker after a job enqueued via this plugin's
    * `sendOutboundEmail` is moved to the dead-letter list.
+   * The worker does **not** call `register()`; use `ctx` (DB / logger / scoped
+   * non-secret config) to react. Second arg is optional for older plugins.
    * Event never includes message body, SMTP passwords, or secret-bearing errors.
-   * Backwards compatible: omit when unused. Hook errors must not crash the worker.
+   * Hook errors must not crash the worker.
    */
   onOutboundMailDeadLettered?(
     event: PluginOutboundMailDeadLetteredEvent,
+    ctx?: ApiEnterprisePluginWorkerContext,
   ): void | Promise<void>;
 }

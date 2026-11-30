@@ -558,6 +558,97 @@ test("email queue dead-letters core job without calling plugin hook", async () =
   assert.equal(hookCalls, 0);
 });
 
+test("email queue worker path: dead-letter passes worker ctx without register()", async () => {
+  const redis = new MemoryEmailQueueRedis();
+  const rows = new Map<string, string | null>([["reminder:3", "2026-11-30T09:00:00.000Z"]]);
+  let registerCalled = false;
+  let sawCtx = false;
+
+  const { buildPluginWorkerContext } = await import("../src/plugins/plugin-worker-context.ts");
+  const { notifyPluginsOutboundMailDeadLettered } = await import(
+    "../src/plugins/outbound-mail.ts"
+  );
+  const { createTestApiConfig } = await import("./test-api-config.ts");
+
+  const plugin = {
+    id: "license-plugin",
+    register() {
+      registerCalled = true;
+    },
+    async onOutboundMailDeadLettered(
+      event: { tag?: string },
+      ctx?: {
+        postgres: { query: (sql: string, params?: unknown[]) => Promise<unknown[]> };
+        config: Record<string, unknown>;
+      },
+    ) {
+      assert.ok(ctx);
+      sawCtx = true;
+      assert.equal(Object.prototype.hasOwnProperty.call(ctx.config, "sessionSecret"), false);
+      assert.equal(Object.prototype.hasOwnProperty.call(ctx.config, "smtpPassword"), false);
+      await ctx.postgres.query("UPDATE reminders SET queued_at = NULL WHERE id = $1", [
+        event.tag,
+      ]);
+    },
+  };
+
+  const config = createTestApiConfig({
+    sessionSecret: "queue-worker-session-secret-value",
+    smtpPassword: "queue-worker-smtp-password",
+  });
+  const workerCtx = buildPluginWorkerContext({
+    postgres: {
+      async query(sql: string, params: unknown[] = []) {
+        if (/UPDATE/i.test(sql) && params[0]) {
+          rows.set(String(params[0]), null);
+        }
+        return [];
+      },
+      async transaction(fn) {
+        return fn({ query: async () => [] });
+      },
+    },
+    logger: { info() {}, warn() {}, error() {} },
+    config,
+  });
+
+  const transport: EmailSender = {
+    async send() {
+      throw new Error("smtp down");
+    },
+  };
+  const consumer = startTestConsumer({
+    redis,
+    transport,
+    logger: { info() {}, warn() {}, error() {} },
+    pollTimeoutSeconds: 1,
+    options: { maxAttempts: 1, backoffBaseMs: 1, maxBackoffMs: 1 },
+    onPluginOutboundMailDeadLettered: (event) =>
+      notifyPluginsOutboundMailDeadLettered([plugin], event, { ctx: workerCtx }),
+  });
+
+  await redis.lPush(
+    EMAIL_QUEUE_KEY,
+    serializeEmailJob({
+      id: "plugin-job-ctx",
+      createdAt: new Date().toISOString(),
+      attempts: 0,
+      message: sampleMessage,
+      pluginSource: { pluginId: "license-plugin", tag: "reminder:3" },
+    }),
+  );
+
+  for (let i = 0; i < 40 && redis.peekList(EMAIL_DEAD_KEY).length === 0; i += 1) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  await consumer.stop();
+
+  assert.equal(registerCalled, false);
+  assert.equal(sawCtx, true);
+  assert.equal(rows.get("reminder:3"), null);
+  assert.equal(redis.peekList(EMAIL_DEAD_KEY).length, 1);
+});
+
 test("email queue contains plugin dead-letter hook throw without crashing", async () => {
   const redis = new MemoryEmailQueueRedis();
   let hookCalls = 0;
