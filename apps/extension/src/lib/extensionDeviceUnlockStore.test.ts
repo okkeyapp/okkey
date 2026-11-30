@@ -92,3 +92,20 @@ test("extension bio store wipes legacy wrapKeyB64 on load", async () => {
   assert.equal(JSON.stringify(persisted).includes("wrapKeyB64"), false);
   assert.equal(JSON.stringify(persisted).includes("legacy-secret-key-material"), false);
 });
+
+test("extension bio store rejects records that still carry key-material field names", async () => {
+  const store: Record<string, unknown> = {
+    [STORE_KEY]: JSON.stringify({
+      pin: null,
+      bio: {
+        credentialIdB64: "cred",
+        ciphertextB64: "cipher",
+        prfSaltB64: "salt",
+        wrapKeyB64: "",
+        secretKey: "x",
+      },
+    }),
+  };
+  restore = installBrowser(store);
+  assert.equal(await readExtensionBioUnlockWrap(USER), null);
+});
