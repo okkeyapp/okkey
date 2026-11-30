@@ -60,13 +60,13 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
   && yarn build:i18n \
   && yarn --cwd apps/web vite build
 
-# nginx:1.30.7-alpine-slim (stable channel on Alpine 3.24).
+# nginx:1.30.8-alpine-slim (stable channel on Alpine 3.24).
 # alpine-slim keeps the SPA entrypoint/modules we need and drops unused XSLT
 # libs. Pin a digest that already ships nginx >= 1.30.7-r0 so the publish
 # Trivy CRITICAL/HIGH gate stays clean without apk upgrades or CVE exceptions.
 # (Official alpine-slim world pins an exact nginx version, so an apk package
 # refresh of nginx alone is a no-op — bump the base digest instead.)
-FROM nginx:1.30.7-alpine-slim@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55 AS runtime
+FROM nginx:1.30.8-alpine-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900 AS runtime
 COPY apps/web/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY apps/web/docker/docker-entrypoint.sh /docker-entrypoint.d/40-okkey-runtime-config.sh
 COPY --from=builder /src/apps/web/dist /usr/share/nginx/html
