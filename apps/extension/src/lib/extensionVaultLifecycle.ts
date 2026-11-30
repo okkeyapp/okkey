@@ -2,20 +2,20 @@
  * Background vault lifecycle for MV3: idle lock, device lock/sleep, popup-close
  * lock, and clipboard auto-clear that survives popup teardown.
  */
+import { clearRememberedServerKeyShares } from "@okkey/vault/server-key-share-memory";
+import { vaultIdleLockMsFromServerSeconds } from "@okkey/vault/vault-idle-lock-ms";
 import {
   VAULT_UNLOCK_SESSION_STORAGE_KEY,
   type VaultUnlockSessionRecord,
-  vaultIdleLockMsFromServerSeconds,
-} from "@okkey/vault";
+} from "@okkey/vault/vault-unlock-session";
 
-import { clearBackgroundClipboardIfMatches } from "./backgroundClipboardClear";
-import { clearExtensionServerKeyShareMemory } from "./extensionVaultBundle";
+import { clearBackgroundClipboardIfMatches } from "./backgroundClipboardClear.ts";
 import {
   clearExtensionUnlockSession,
   DEFAULT_EXTENSION_IDLE_LOCK_MS,
   readExtensionDevicePrefs,
-} from "./extensionVaultSession";
-import { extensionSessionStorage } from "./extensionStorageApi";
+} from "./extensionVaultSession.ts";
+import { extensionSessionStorage } from "./extensionStorageApi.ts";
 
 export const POPUP_PORT_NAME = "okkey-popup";
 
@@ -105,7 +105,7 @@ async function readUnlockSession(): Promise<VaultUnlockSessionRecord | null> {
 }
 
 export async function lockVaultFromBackground(): Promise<void> {
-  clearExtensionServerKeyShareMemory();
+  clearRememberedServerKeyShares();
   await clearExtensionUnlockSession();
   try {
     await browser.alarms.clear(IDLE_LOCK_ALARM);
