@@ -3,7 +3,6 @@ import type { AuthService } from "./auth/service.ts";
 import type { RegistrationService } from "./registration/service.ts";
 import type { ApiConfig } from "./config.ts";
 import { effectiveDeploymentMode } from "./deployment-mode.ts";
-import { workspacePlanFeatureWriteDecision } from "./plan-entitlements.ts";
 import type { DeviceService } from "./device/service.ts";
 import type { DeviceApprovalStatusService } from "./device/approval-status.ts";
 import {
@@ -134,13 +133,14 @@ import {
   createWorkspaceBuiltInProfilesListRoute,
   createWorkspaceCustomProfileDeleteRoute,
 } from "./routes/workspace-built-in-profiles.ts";
-import { markCallerSessionRecoveryProved } from "./plugins/recovery-session.ts";
-import { createPluginOutboundMailApi } from "./plugins/outbound-mail.ts";
-import { createCapsuleCrypto } from "./capsule/access-crypto.ts";
 import {
+  buildEnterprisePluginContext,
   buildPluginConfig,
-  type ApiEnterprisePlugin,
-  type ApiEnterprisePluginContext,
+  createPluginOutboundMailApi,
+} from "./plugins/create-context.ts";
+import type {
+  ApiEnterprisePlugin,
+  ApiEnterprisePluginContext,
 } from "./plugins/types.ts";
 import type { QueryExecutor } from "./storage/postgres.ts";
 import type { WorkspaceBuiltInRolesService } from "./workspace-roles/list-service.ts";
@@ -1623,72 +1623,45 @@ export function createApiApp(
     if (!postgres || !workspacesRepository) {
       return;
     }
+    // One shared PluginConfig for all plugins; setters update this object and core config.
+    const pluginConfig = buildPluginConfig(config);
+    const outboundMail = createPluginOutboundMailApi({
+      config,
+      mailSettings: deps.mailSettingsService,
+      emailSender: options.emailSender,
+      fallbackFrom: config.emailFrom,
+    });
     for (const plugin of enterprisePlugins) {
-      const outboundMail = createPluginOutboundMailApi({
-        config,
-        mailSettings: deps.mailSettingsService,
-        emailSender: options.emailSender,
-        fallbackFrom: config.emailFrom,
-      });
-      const pluginConfig = buildPluginConfig(config);
-      const capsuleCrypto = createCapsuleCrypto(config.sessionSecret);
-      const registration = plugin.register({
-        app,
-        config: pluginConfig,
-        capsuleCrypto,
-        resolveUserId,
-        resolveUserIdAllowUnboundDevice,
-        markSessionRecoveryProved: (req, input) => {
-          if (!deps.sessionService || !resolveSessionAllowUnboundDevice) {
-            return Promise.resolve(false);
-          }
-          return markCallerSessionRecoveryProved(req, input, {
-            resolveSession: resolveSessionAllowUnboundDevice,
-            markRecoveryProved: (accessToken, userId) =>
-              deps.sessionService!.markRecoveryProved(accessToken, userId),
-            onMarked: (method) => {
-              logger.info("session recovery proved", { method });
-            },
-          });
-        },
-        postgres,
-        redis: options.redis,
-        publicAppBaseUrl: options.publicAppBaseUrl ?? config.publicAppBaseUrl,
-        resolvePublicAppBaseUrl: deps.mailSettingsService
-          ? () => deps.mailSettingsService!.publicAppBaseUrl()
-          : undefined,
-        emailTemplates: options.emailTemplates,
-        geoIp: options.geoIp,
-        repositories: {
-          workspaces: workspacesRepository,
-          vaults: options.vaultsRepository,
-        },
-        services: {
-          vaultSharingService: deps.vaultSharingService,
-        },
-        assertEnterpriseModuleWrite: (workspace, feature) =>
-          workspacePlanFeatureWriteDecision(config, workspace, feature),
-        setEnterpriseLicenseVerified: (verified) => {
-          config.enterpriseLicenseVerified = verified;
-          pluginConfig.enterpriseLicenseVerified = verified;
-          if (verified) {
-            config.enterpriseLicenseLapsed = false;
-            pluginConfig.enterpriseLicenseLapsed = false;
-          }
-        },
-        setEnterpriseLicenseLapsed: (lapsed) => {
-          config.enterpriseLicenseLapsed = lapsed;
-          pluginConfig.enterpriseLicenseLapsed = lapsed;
-        },
-        isOutboundMailActive: () => outboundMail.isOutboundMailActive(),
-        sendOutboundEmail: (message) => outboundMail.sendOutboundEmail(message),
-        setHostedDeploymentConfirmed: (confirmed) => {
-          config.hostedDeploymentConfirmed = confirmed;
-          pluginConfig.hostedDeploymentConfirmed = confirmed;
-          config.deploymentMode = effectiveDeploymentMode(config);
-          pluginConfig.deploymentMode = config.deploymentMode;
-        },
-      });
+      const registration = plugin.register(
+        buildEnterprisePluginContext({
+          app,
+          config,
+          pluginConfig,
+          resolveUserId,
+          resolveUserIdAllowUnboundDevice,
+          postgres,
+          redis: options.redis,
+          publicAppBaseUrl: options.publicAppBaseUrl ?? config.publicAppBaseUrl,
+          resolvePublicAppBaseUrl: deps.mailSettingsService
+            ? () => deps.mailSettingsService!.publicAppBaseUrl()
+            : undefined,
+          emailTemplates: options.emailTemplates,
+          geoIp: options.geoIp,
+          repositories: {
+            workspaces: workspacesRepository,
+            vaults: options.vaultsRepository,
+          },
+          services: {
+            vaultSharingService: deps.vaultSharingService,
+          },
+          outboundMail,
+          sessionService: deps.sessionService,
+          resolveSessionAllowUnboundDevice,
+          onSessionRecoveryProved: (method) => {
+            logger.info("session recovery proved", { method });
+          },
+        }),
+      );
       if (plugin.capsuleAccessSettings) {
         registerCapsuleAccessSettingsProvider(plugin.capsuleAccessSettings);
       }

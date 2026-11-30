@@ -39,7 +39,10 @@ import { PasskeyDeviceApprovalService } from "./webauthn/passkey-device-approval
 import { WebAuthnCredentialsRepository } from "./webauthn/repository.ts";
 import { VaultUnlockBootstrapService } from "./account/vault-unlock-bootstrap.ts";
 import { VaultService } from "./vault/service.ts";
-import { VaultSharingService } from "./vault-sharing/service.ts";
+import {
+  pickVaultSharingRuntimeConfig,
+  VaultSharingService,
+} from "./vault-sharing/service.ts";
 import { ItemCategoryPreferencesService } from "./item-category-preferences/service.ts";
 import { ItemTemplatesService } from "./item-templates/service.ts";
 import { ItemPurgeService } from "./item-purge/service.ts";
@@ -230,7 +233,7 @@ async function main(): Promise<void> {
   const vaultSharingService = new VaultSharingService({
     db: storage.postgres,
     vaults: storage.repositories.vaults,
-    config,
+    config: pickVaultSharingRuntimeConfig(config),
     log: logger,
   });
   const vaultService = new VaultService({

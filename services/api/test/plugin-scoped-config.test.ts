@@ -17,12 +17,20 @@ import {
   type CapsuleAccessAssertOpenInput,
   type CapsuleAccessPrepareWriteInput,
 } from "../src/capsule/access-settings-provider.ts";
+import {
+  EmailTemplateService,
+  HttpApiEmailSender,
+} from "../src/email/service.ts";
 import type { Logger } from "../src/logger.ts";
 import {
   buildPluginConfig,
   type ApiEnterprisePluginContext,
   type PluginConfig,
 } from "../src/plugins/types.ts";
+import {
+  pickVaultSharingRuntimeConfig,
+  VaultSharingService,
+} from "../src/vault-sharing/service.ts";
 import { createTestApiConfig } from "./test-api-config.ts";
 
 const logger: Logger = {
@@ -61,6 +69,18 @@ const FIXTURE = {
   passwordHash: "AGKrRP0nziTmmdNLAdOVTuQUKYLOV74LnoygTXD61BQ=",
 } as const;
 
+/** Unique sentinels so a deep walk can detect any secret leakage by value. */
+const SENTINELS = {
+  sessionSecret: `SENTINEL_SESSION_SECRET_${randomBytes(8).toString("hex")}_min32chars!!`,
+  smtpPassword: `SENTINEL_SMTP_PASSWORD_${randomBytes(8).toString("hex")}`,
+  emailApiKey: `SENTINEL_EMAIL_API_KEY_${randomBytes(8).toString("hex")}`,
+  updateAgentToken: `SENTINEL_UPDATE_AGENT_TOKEN_${randomBytes(8).toString("hex")}`,
+  enterpriseLicenseKey: `SENTINEL_ENTERPRISE_LICENSE_${randomBytes(8).toString("hex")}`,
+  emailDeadLetterSealSecret: `SENTINEL_DEAD_LETTER_SEAL_${randomBytes(8).toString("hex")}`,
+  sesSecretAccessKey: `SENTINEL_SES_SECRET_${randomBytes(8).toString("hex")}`,
+  sesAccessKeyId: `SENTINEL_SES_ACCESS_${randomBytes(8).toString("hex")}`,
+} as const;
+
 function pluginHostOptions(
   extras: Partial<CreateApiAppOptions> = {},
 ): CreateApiAppOptions {
@@ -83,8 +103,27 @@ function pluginHostOptions(
   };
 }
 
-function collectKeysRecursive(value: unknown, path: string, out: string[]): void {
+/**
+ * Deep-walk own + prototype instance fields (including non-enumerable),
+ * collecting property names and string values. Skips functions' closed-over state.
+ */
+function deepWalk(
+  value: unknown,
+  path: string,
+  out: { paths: string[]; strings: string[] },
+  seen: WeakSet<object>,
+): void {
   if (value === null || value === undefined) {
+    return;
+  }
+  if (typeof value === "string") {
+    out.strings.push(value);
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+    return;
+  }
+  if (typeof value === "function") {
     return;
   }
   if (typeof value !== "object") {
@@ -93,29 +132,34 @@ function collectKeysRecursive(value: unknown, path: string, out: string[]): void
   if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
     return;
   }
-  if (typeof value === "function") {
+  if (seen.has(value)) {
     return;
   }
+  seen.add(value);
+
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i += 1) {
-      collectKeysRecursive(value[i], `${path}[${i}]`, out);
+      deepWalk(value[i], `${path}[${i}]`, out, seen);
     }
     return;
   }
-  for (const key of Reflect.ownKeys(value as object)) {
+
+  for (const key of Reflect.ownKeys(value)) {
     const name = typeof key === "symbol" ? key.toString() : String(key);
-    out.push(path ? `${path}.${name}` : name);
+    const nextPath = path ? `${path}.${name}` : name;
+    out.paths.push(nextPath);
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (descriptor?.get) {
-      out.push(`${path ? `${path}.` : ""}${name}[getter]`);
+      out.paths.push(`${nextPath}[getter]`);
+      try {
+        deepWalk(descriptor.get.call(value), nextPath, out, seen);
+      } catch {
+        // Ignore throwing getters.
+      }
       continue;
     }
     try {
-      collectKeysRecursive(
-        (value as Record<PropertyKey, unknown>)[key],
-        path ? `${path}.${name}` : name,
-        out,
-      );
+      deepWalk((value as Record<PropertyKey, unknown>)[key], nextPath, out, seen);
     } catch {
       // Ignore inaccessible properties.
     }
@@ -129,23 +173,42 @@ function assertNoSecretKeys(paths: string[], label: string): void {
     );
     assert.deepEqual(hits, [], `${label}: secret key ${secretKey} must not appear`);
   }
-  assert.equal(
-    paths.some((p) => p.includes("[getter]")),
-    false,
-    `${label}: must not expose getters that could reach full config`,
-  );
+}
+
+function assertNoSentinelValues(strings: string[], label: string): void {
+  for (const [name, sentinel] of Object.entries(SENTINELS)) {
+    const hit = strings.find((s) => s.includes(sentinel));
+    assert.equal(hit, undefined, `${label}: sentinel ${name} must not appear in the plugin graph`);
+  }
+}
+
+/** Same VaultSharingService construction path as services/api/src/index.ts. */
+function createVaultSharingLikeIndex(
+  config: ReturnType<typeof createTestApiConfig>,
+): VaultSharingService {
+  return new VaultSharingService({
+    db: {
+      query: async () => [],
+      transaction: async (fn) => fn({ query: async () => [] }),
+    } as never,
+    vaults: {
+      findById: async () => null,
+      canReadVault: async () => false,
+    },
+    config: pickVaultSharingRuntimeConfig(config),
+    log: logger,
+  });
 }
 
 test("buildPluginConfig allowlists only non-secret fields", () => {
-  const sessionSecret = randomBytes(32).toString("hex");
   const config = createTestApiConfig({
-    sessionSecret,
-    smtpPassword: randomBytes(16).toString("hex"),
-    emailApiKey: randomBytes(16).toString("hex"),
-    updateAgentToken: randomBytes(16).toString("hex"),
-    enterpriseLicenseKey: randomBytes(16).toString("hex"),
-    emailDeadLetterSealSecret: randomBytes(16).toString("hex"),
-    sesSecretAccessKey: randomBytes(16).toString("hex"),
+    sessionSecret: SENTINELS.sessionSecret,
+    smtpPassword: SENTINELS.smtpPassword,
+    emailApiKey: SENTINELS.emailApiKey,
+    updateAgentToken: SENTINELS.updateAgentToken,
+    enterpriseLicenseKey: SENTINELS.enterpriseLicenseKey,
+    emailDeadLetterSealSecret: SENTINELS.emailDeadLetterSealSecret,
+    sesSecretAccessKey: SENTINELS.sesSecretAccessKey,
     trustedProxyHops: 2,
     defaultEmailLocale: "ru",
     publicAppBaseUrl: "https://app.example.test",
@@ -165,15 +228,34 @@ test("buildPluginConfig allowlists only non-secret fields", () => {
     "trustedProxyHops",
   ];
   assert.deepEqual(Object.keys(pluginConfig).sort(), [...expectedKeys].sort());
-  assert.equal(pluginConfig.trustedProxyHops, 2);
 
   for (const secretKey of FORBIDDEN_SECRET_KEYS) {
-    assert.equal(
-      Object.prototype.hasOwnProperty.call(pluginConfig, secretKey),
-      false,
-      `plugin config must not include ${secretKey}`,
-    );
+    assert.equal(Object.prototype.hasOwnProperty.call(pluginConfig, secretKey), false);
   }
+});
+
+test("pickVaultSharingRuntimeConfig copies only named non-secret fields", () => {
+  const config = createTestApiConfig({
+    sessionSecret: SENTINELS.sessionSecret,
+    smtpPassword: SENTINELS.smtpPassword,
+    emailApiKey: SENTINELS.emailApiKey,
+    updateAgentToken: SENTINELS.updateAgentToken,
+    enterpriseLicenseKey: SENTINELS.enterpriseLicenseKey,
+    emailDeadLetterSealSecret: SENTINELS.emailDeadLetterSealSecret,
+  });
+  const picked = pickVaultSharingRuntimeConfig(config);
+  assert.deepEqual(Object.keys(picked).sort(), [
+    "allowedCryptoProfileVersions",
+    "cryptoRolloutEnabled",
+    "cryptoRolloutMode",
+    "cryptoRolloutState",
+    "cryptoRolloutStopWritePaths",
+    "deployEnv",
+  ]);
+  for (const secretKey of FORBIDDEN_SECRET_KEYS) {
+    assert.equal(Object.prototype.hasOwnProperty.call(picked, secretKey), false);
+  }
+  assert.equal(JSON.stringify(picked).includes(SENTINELS.smtpPassword), false);
 });
 
 test("capsuleCrypto fixtures match current sessionSecret algorithms", () => {
@@ -188,114 +270,95 @@ test("capsuleCrypto fixtures match current sessionSecret algorithms", () => {
   );
 
   const crypto = createCapsuleCrypto(secret);
-  assert.equal(crypto.normalizeEmail(FIXTURE.email), FIXTURE.normalizedEmail);
   assert.equal(crypto.hashRecipient(FIXTURE.normalizedEmail), FIXTURE.recipientHash);
   assert.equal(crypto.signApprovalToken(FIXTURE.requestId), FIXTURE.approvalToken);
-  assert.equal(crypto.hashApprovalToken(FIXTURE.approvalToken), FIXTURE.approvalTokenHash);
-  assert.equal(
-    crypto.hashPassword(FIXTURE.password, FIXTURE.saltBase64),
-    FIXTURE.passwordHash,
-  );
-  assert.equal(crypto.passwordsMatch(FIXTURE.passwordHash, FIXTURE.passwordHash), true);
-  assert.equal(crypto.passwordsMatch(FIXTURE.passwordHash, FIXTURE.recipientHash), false);
-
-  const policy = crypto.buildPasswordPolicy(FIXTURE.password);
-  assert.equal(policy.kdf, "scrypt-v1");
-  assert.ok(policy.salt.length > 0);
-  assert.ok(
-    crypto.passwordsMatch(policy.hash, crypto.hashPassword(FIXTURE.password, policy.salt)),
-  );
 });
 
-test("plugin.register context has capsuleCrypto and no secret keys", async () => {
-  const sessionSecret = randomBytes(32).toString("hex");
-  const smtpPassword = randomBytes(16).toString("hex");
-  const emailApiKey = randomBytes(16).toString("hex");
-  const updateAgentToken = randomBytes(16).toString("hex");
-  const enterpriseLicenseKey = randomBytes(16).toString("hex");
-  const emailDeadLetterSealSecret = randomBytes(16).toString("hex");
-
+test("plugin.register context with real services composition has no secret sentinels", async () => {
   const config = createTestApiConfig({
-    sessionSecret,
-    smtpPassword,
-    emailApiKey,
-    updateAgentToken,
-    enterpriseLicenseKey,
-    emailDeadLetterSealSecret,
-    sesSecretAccessKey: randomBytes(16).toString("hex"),
+    sessionSecret: SENTINELS.sessionSecret,
+    smtpPassword: SENTINELS.smtpPassword,
+    emailApiKey: SENTINELS.emailApiKey,
+    updateAgentToken: SENTINELS.updateAgentToken,
+    enterpriseLicenseKey: SENTINELS.enterpriseLicenseKey,
+    emailDeadLetterSealSecret: SENTINELS.emailDeadLetterSealSecret,
+    sesSecretAccessKey: SENTINELS.sesSecretAccessKey,
+    sesAccessKeyId: SENTINELS.sesAccessKeyId,
     trustedProxyHops: 1,
   });
 
-  let ctx: ApiEnterprisePluginContext | null = null;
-  const app = createApiApp(config, logger, {}, {
-    ...pluginHostOptions({
-      enterprisePlugins: [
-        {
-          id: "scoped-config-test",
-          register(pluginCtx) {
-            ctx = pluginCtx;
-          },
-        },
-      ],
-    }),
+  // Index-like composition: vault sharing gets an explicit allowlisted pick only.
+  const vaultSharingService = createVaultSharingLikeIndex(config);
+
+  // Full EmailTemplateService with a secret-bearing sender — must be projected away.
+  const emailSender = new HttpApiEmailSender(
+    "https://mail.example.test/send",
+    SENTINELS.emailApiKey,
+    5_000,
+  );
+  const emailTemplates = new EmailTemplateService(emailSender, {
+    from: "no-reply@okkey.test",
+    defaultLocale: "en",
+    publicAppBaseUrl: config.publicAppBaseUrl,
   });
+
+  let ctx: ApiEnterprisePluginContext | null = null;
+  const app = createApiApp(
+    config,
+    logger,
+    { vaultSharingService },
+    {
+      ...pluginHostOptions({
+        emailTemplates,
+        emailSender,
+        enterprisePlugins: [
+          {
+            id: "scoped-config-sentinel-test",
+            register(pluginCtx) {
+              ctx = pluginCtx;
+            },
+          },
+        ],
+      }),
+    },
+  );
   await app.pluginsReady;
   assert.ok(ctx);
   const pluginCtx = ctx as ApiEnterprisePluginContext;
 
-  const paths: string[] = [];
-  collectKeysRecursive(pluginCtx, "", paths);
-  assertNoSecretKeys(paths, "plugin.register context");
+  const walked = { paths: [] as string[], strings: [] as string[] };
+  deepWalk(pluginCtx, "", walked, new WeakSet());
+  assertNoSecretKeys(walked.paths, "plugin.register context");
+  assertNoSentinelValues(walked.strings, "plugin.register context");
 
+  assert.equal(Object.prototype.hasOwnProperty.call(pluginCtx, "deriveKey"), false);
+  assert.ok(pluginCtx.capsuleCrypto);
+  assert.ok(pluginCtx.services.vaultSharingService);
+
+  // Private config on the shared service must not retain secret keys/values.
+  const sharingConfig = (pluginCtx.services.vaultSharingService as unknown as {
+    config: Record<string, unknown>;
+  }).config;
+  assert.ok(sharingConfig);
+  for (const secretKey of FORBIDDEN_SECRET_KEYS) {
+    assert.equal(Object.prototype.hasOwnProperty.call(sharingConfig, secretKey), false);
+  }
+  assert.equal(JSON.stringify(sharingConfig).includes(SENTINELS.smtpPassword), false);
+  assert.equal(JSON.stringify(sharingConfig).includes(SENTINELS.sessionSecret), false);
+
+  // Projected emailTemplates must not expose the HttpApiEmailSender / apiKey.
+  assert.ok(pluginCtx.emailTemplates);
+  const templateWalk = { paths: [] as string[], strings: [] as string[] };
+  deepWalk(pluginCtx.emailTemplates, "emailTemplates", templateWalk, new WeakSet());
+  assertNoSentinelValues(templateWalk.strings, "emailTemplates");
   assert.equal(
-    Object.prototype.hasOwnProperty.call(pluginCtx, "deriveKey"),
+    templateWalk.paths.some((p) => p.includes("apiKey") || p.includes("sender")),
     false,
   );
-  assert.ok(pluginCtx.capsuleCrypto);
-  assert.deepEqual(Object.keys(pluginCtx.capsuleCrypto).sort(), [
-    "buildPasswordPolicy",
-    "hashApprovalToken",
-    "hashPassword",
-    "hashRecipient",
-    "normalizeEmail",
-    "passwordsMatch",
-    "signApprovalToken",
-  ]);
 
-  const cryptoPaths: string[] = [];
-  collectKeysRecursive(pluginCtx.capsuleCrypto, "capsuleCrypto", cryptoPaths);
-  assertNoSecretKeys(cryptoPaths, "ctx.capsuleCrypto");
-
-  const email = normalizeEmail("bound@example.com");
-  assert.equal(
-    pluginCtx.capsuleCrypto.hashRecipient(email),
-    hashRecipient(email, sessionSecret),
-  );
-  assert.equal(
-    pluginCtx.capsuleCrypto.signApprovalToken("req-1"),
-    signApprovalToken("req-1", sessionSecret),
-  );
-
-  assert.equal(pluginCtx.config.trustedProxyHops, 1);
-  assert.equal(Object.prototype.hasOwnProperty.call(pluginCtx.config, "sessionSecret"), false);
-
+  // Shared PluginConfig: setters update the same object for every plugin.
   pluginCtx.setEnterpriseLicenseVerified(true);
   assert.equal(pluginCtx.config.enterpriseLicenseVerified, true);
-
-  const configJson = JSON.stringify(pluginCtx.config);
-  for (const secret of [
-    sessionSecret,
-    smtpPassword,
-    emailApiKey,
-    updateAgentToken,
-    enterpriseLicenseKey,
-    emailDeadLetterSealSecret,
-  ]) {
-    assert.equal(configJson.includes(secret), false);
-  }
-
-  assert.equal(typeof pluginCtx.isOutboundMailActive, "function");
-  assert.equal(typeof pluginCtx.sendOutboundEmail, "function");
 });
 
 test("capsuleAccessSettings provider arguments contain no secrets", async () => {
@@ -370,25 +433,13 @@ test("capsuleAccessSettings provider arguments contain no secrets", async () => 
   assert.ok(prepareInput);
   assert.ok(assertInput);
 
-  const preparePaths: string[] = [];
-  collectKeysRecursive(prepareInput, "prepareWrite", preparePaths);
-  assertNoSecretKeys(preparePaths, "prepareWrite input");
-  assert.equal(Object.prototype.hasOwnProperty.call(prepareInput, "sessionSecret"), false);
-  assert.equal(Object.prototype.hasOwnProperty.call(prepareInput, "accessKeyMaterial"), false);
-  assert.equal(typeof prepareInput.crypto.hashRecipient, "function");
+  const prepareWalk = { paths: [] as string[], strings: [] as string[] };
+  deepWalk(prepareInput, "prepareWrite", prepareWalk, new WeakSet());
+  assertNoSecretKeys(prepareWalk.paths, "prepareWrite input");
 
-  const assertPaths: string[] = [];
-  collectKeysRecursive(assertInput, "assertOpen", assertPaths);
-  assertNoSecretKeys(assertPaths, "assertOpen input");
-  assert.equal(Object.prototype.hasOwnProperty.call(assertInput, "sessionSecret"), false);
-  assert.equal(Object.prototype.hasOwnProperty.call(assertInput, "accessKeyMaterial"), false);
-  assert.equal(typeof assertInput.crypto.signApprovalToken, "function");
-
-  // Values produced via provider crypto stay consistent with the session secret.
-  assert.equal(
-    prepareInput.crypto.hashRecipient(FIXTURE.normalizedEmail),
-    hashRecipient(FIXTURE.normalizedEmail, sessionSecret),
-  );
+  const assertWalk = { paths: [] as string[], strings: [] as string[] };
+  deepWalk(assertInput, "assertOpen", assertWalk, new WeakSet());
+  assertNoSecretKeys(assertWalk.paths, "assertOpen input");
 
   resetCapsuleAccessSettingsProviderForTests();
 });

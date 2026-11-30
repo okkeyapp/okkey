@@ -118,22 +118,44 @@ export interface UpdateVaultMemberRoleInput {
   clientCreatedAt?: string;
 }
 
+/** Non-secret crypto / rollout fields used by vault sharing (never credentials). */
+export type VaultSharingRuntimeConfig = Pick<
+  ApiConfig,
+  | "allowedCryptoProfileVersions"
+  | "deployEnv"
+  | "cryptoRolloutMode"
+  | "cryptoRolloutEnabled"
+  | "cryptoRolloutState"
+  | "cryptoRolloutStopWritePaths"
+>;
+
+/**
+ * Copy only vault-sharing fields by name.
+ * Never spread a full {@link ApiConfig} — that would retain secret keys at runtime.
+ */
+export function pickVaultSharingRuntimeConfig(
+  config?: Partial<VaultSharingRuntimeConfig> | null,
+): VaultSharingRuntimeConfig {
+  return {
+    allowedCryptoProfileVersions: config?.allowedCryptoProfileVersions
+      ? [...config.allowedCryptoProfileVersions]
+      : [2],
+    deployEnv: config?.deployEnv ?? "dev",
+    cryptoRolloutMode: config?.cryptoRolloutMode ?? "compat",
+    cryptoRolloutEnabled: config?.cryptoRolloutEnabled ?? true,
+    cryptoRolloutState: config?.cryptoRolloutState ?? "resume",
+    cryptoRolloutStopWritePaths: config?.cryptoRolloutStopWritePaths
+      ? [...config.cryptoRolloutStopWritePaths]
+      : [],
+  };
+}
+
 export interface VaultSharingServiceDeps {
   db: QueryExecutor & {
     transaction<T>(fn: (tx: QueryExecutor) => Promise<T>): Promise<T>;
   };
   vaults: Pick<VaultsRepository, "findById" | "canReadVault">;
-  config?: Partial<
-    Pick<
-      ApiConfig,
-      | "allowedCryptoProfileVersions"
-      | "deployEnv"
-      | "cryptoRolloutMode"
-      | "cryptoRolloutEnabled"
-      | "cryptoRolloutState"
-      | "cryptoRolloutStopWritePaths"
-    >
-  >;
+  config?: Partial<VaultSharingRuntimeConfig>;
   log?: Logger;
 }
 
@@ -155,29 +177,13 @@ const ROTATION_REQUEST_FINGERPRINT_META_KEY = "rotation_request_fingerprint";
 export class VaultSharingService {
   private readonly db: VaultSharingServiceDeps["db"];
   private readonly vaults: VaultSharingServiceDeps["vaults"];
-  private readonly config: Pick<
-    ApiConfig,
-    | "allowedCryptoProfileVersions"
-    | "deployEnv"
-    | "cryptoRolloutMode"
-    | "cryptoRolloutEnabled"
-    | "cryptoRolloutState"
-    | "cryptoRolloutStopWritePaths"
-  >;
+  private readonly config: VaultSharingRuntimeConfig;
   private readonly log: Logger | undefined;
 
   constructor(deps: VaultSharingServiceDeps) {
     this.db = deps.db;
     this.vaults = deps.vaults;
-    this.config = {
-      allowedCryptoProfileVersions: [2],
-      deployEnv: "dev",
-      cryptoRolloutMode: "compat",
-      cryptoRolloutEnabled: true,
-      cryptoRolloutState: "resume",
-      cryptoRolloutStopWritePaths: [],
-      ...deps.config,
-    };
+    this.config = pickVaultSharingRuntimeConfig(deps.config);
     this.log = deps.log;
   }
 
