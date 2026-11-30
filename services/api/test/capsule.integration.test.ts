@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { hostedTestConfig } from "./test-api-config.ts";
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { testEntityId } from "./test-entity-id.ts";
 import test from "node:test";
@@ -608,16 +607,6 @@ test("integration: deactivate then activate restores public access after view li
   assert.equal(secondOpen.viewCount, 1);
 });
 
-function hashCapsulePassword(password: string, saltBase64: string, secret: string): string {
-  const salt = Buffer.from(saltBase64, "base64");
-  const derived = scryptSync(
-    password,
-    Buffer.concat([salt, createHash("sha256").update(secret).digest()]),
-    32,
-  );
-  return Buffer.from(derived).toString("base64");
-}
-
 class CapsuleHttpResponse {
   statusCode = 200;
   body = "";
@@ -657,15 +646,14 @@ test("integration: password capsule stays usable after downgrade and paid edits 
   await storage.postgres.query("UPDATE workspaces SET plan_tier = 'TEAM' WHERE id = $1", [workspaceId]);
 
   registerCapsuleAccessSettingsProvider({
-    prepareWrite: async ({ input, sessionSecret }) => {
+    prepareWrite: async ({ input, crypto }) => {
       const password = input.password ?? "";
       if (password.length < 4) {
         throw new CapsuleServiceError("CAPSULE_BAD_REQUEST", 400, "password must be at least 4 characters");
       }
-      const salt = randomBytes(16).toString("base64");
       return {
         accessPolicy: {
-          password: { kdf: "scrypt-v1", salt, hash: hashCapsulePassword(password, salt, sessionSecret) },
+          password: crypto.buildPasswordPolicy(password),
         },
         activateAt: null,
         deactivateAt: null,
@@ -677,7 +665,7 @@ test("integration: password capsule stays usable after downgrade and paid edits 
         approvalRequired: undefined as unknown as boolean,
       };
     },
-    assertOpen: async ({ capsule, password, sessionSecret }) => {
+    assertOpen: async ({ capsule, password, crypto }) => {
       const policy = capsule.accessPolicy as { password?: { salt?: string; hash?: string } } | null;
       const stored = policy?.password;
       if (!stored?.hash || !stored.salt) {
@@ -686,9 +674,7 @@ test("integration: password capsule stays usable after downgrade and paid edits 
       if (!password) {
         throw new CapsuleServiceError("CAPSULE_PASSWORD_REQUIRED", 401, "password required");
       }
-      const actual = Buffer.from(hashCapsulePassword(password, stored.salt, sessionSecret), "base64");
-      const expected = Buffer.from(stored.hash, "base64");
-      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      if (!crypto.passwordsMatch(stored.hash, crypto.hashPassword(password, stored.salt))) {
         throw new CapsuleServiceError("CAPSULE_PASSWORD_INVALID", 403, "password invalid");
       }
       return { approvalRequestId: null };
