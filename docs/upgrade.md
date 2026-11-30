@@ -31,6 +31,18 @@ If `OKKEY_INSTALL_DIR` is not `~/okkey`, `cd` there and use that directory's low
 
 For this release, `<tag>` is `1.0.0-beta.3` and the git tag is `v1.0.0-beta.3`.
 
+## Optional reverse proxy
+
+Starting with 1.0.0-beta.4 the optional self-host proxy uses nginx 1.30.8. That closes CVE-2026-123007 and CVE-2026-123633 (HTTP/2). See the [nginx security advisories](https://nginx.org/en/security_advisories.html). Pulling the core `api`, `web`, and `worker` images does not update the proxy: copy the new `proxy` directory from git tag `v1.0.0-beta.4` and rebuild it:
+
+```bash
+cd ~/okkey
+docker compose -p okkey -f docker-compose.prod.yml -f proxy/docker-compose.proxy.yml \
+  --env-file .env up -d --build proxy
+```
+
+If you run your own nginx with HTTP/2 in front of Okkey, use nginx 1.30.7 or later, or 1.31.9 or later.
+
 ## Self-host system updates
 
 The production Compose file runs an `update-agent` service (same API image; Docker socket mounted only there). The API checks a core update feed. When `OKKEY_UPDATE_CORE_FEED_URL` is empty, the default is `https://github.com/okkeyapp/okkey/releases/latest/download/feed.json`. That feed lists signed `.okpkg` packages (for example `okkey-1.0.0-beta.3.okpkg` on the [v1.0.0-beta.3](https://github.com/okkeyapp/okkey/releases/tag/v1.0.0-beta.3) release).
