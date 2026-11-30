@@ -29,6 +29,7 @@ import {
   createWorkspaceVaultItemsReadController,
   findWorkspaceFolderPathById,
   formatTagSearchQuery,
+  listCachedWorkspaceVaultItems,
   loginItemMatchesTab,
   itemPlaintextToExtensionListRecord,
   refreshWorkspaceFoldersCachesForIds,
@@ -90,7 +91,17 @@ import {
   openWebDeepLink,
   readActiveTabUrl,
 } from "../../lib/deepLinks";
-import { formatExtensionPopupError } from "../../lib/apiErrors";
+import { formatExtensionPopupError, isServerUnreachableError } from "../../lib/apiErrors";
+import {
+  buildExtensionOfflineVaultUiSnapshot,
+  extensionOfflineVaultUiSnapshotIsUsable,
+  pickOfflineWorkspaceId,
+  readExtensionOfflineVaultUiSnapshot,
+  resolveExtensionOfflineVaultHeader,
+  vaultFromOfflineSnapshot,
+  workspaceFromOfflineSnapshot,
+  writeExtensionOfflineVaultUiSnapshot,
+} from "../../lib/extensionOfflineVaultUi";
 import { touchExtensionUnlockSession } from "../../lib/extensionVaultSession";
 import { initExtensionCrypto } from "../../lib/initExtensionCrypto";
 import {
@@ -435,6 +446,8 @@ export function VaultPopup(props: VaultPopupProps) {
   const [profilesReady, setProfilesReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** True when the popup is painting from encrypted offline cache / IDB (API unreachable). */
+  const [serverOffline, setServerOffline] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<ExtensionListFilter>("all");
   const [sort, setSort] = useState<ExtensionListSort>("date_desc");
@@ -453,39 +466,113 @@ export function VaultPopup(props: VaultPopupProps) {
   const foldersLoadGenRef = useRef(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const suggestionsAutoDoneRef = useRef(false);
+  /** Last-known vaults per workspace for the encrypted offline UI snapshot. */
+  const offlineVaultsByWsRef = useRef<Map<string, Vault[]>>(new Map());
 
   const noteActivity = useCallback(() => {
     void touchExtensionUnlockSession(userId);
     onActivity?.();
   }, [onActivity, userId]);
 
-  const loadWorkspaces = useCallback(async () => {
-    const list = await core.listWorkspaces();
-    setWorkspaces(list);
-    const stored = await readStoredCurrentWorkspaceId(userId);
-    const next =
-      (stored && list.some((w) => w.id === stored) ? stored : null) ??
-      list[0]?.id ??
-      null;
-    setWorkspaceId(next);
-    if (next) {
-      await writeStoredCurrentWorkspaceId(userId, next);
-    }
+  const persistOfflineVaultUiSnapshot = useCallback(
+    async (list: readonly Workspace[], currentId: string | null) => {
+      try {
+        await initExtensionCrypto();
+        const snapshot = buildExtensionOfflineVaultUiSnapshot({
+          workspaces: list,
+          currentWorkspaceId: currentId,
+          vaultsByWorkspaceId: offlineVaultsByWsRef.current,
+        });
+        await writeExtensionOfflineVaultUiSnapshot({
+          userId,
+          vaultKey: secrets.vaultKey,
+          snapshot,
+        });
+      } catch {
+        /* offline snapshot is best-effort */
+      }
+    },
+    [secrets.vaultKey, userId],
+  );
 
-    // API-first rematerialize for every workspace (same path as web refresh):
-    // personal-events from version 0 → decrypt → tree. No local-IDB reseal.
-    // Current workspace still loads via loadFolders on open / switch.
-    const shareCRaw = secrets.passwordShareC;
-    if (shareCRaw && shareCRaw.byteLength === 32 && list.length > 0) {
-      const shareC = new Uint8Array(shareCRaw);
-      void refreshWorkspaceFoldersCachesForIds({
-        core,
+  const loadWorkspaces = useCallback(async () => {
+    try {
+      const list = await core.listWorkspaces();
+      setServerOffline(false);
+      setError(null);
+      setWorkspaces(list);
+      const stored = await readStoredCurrentWorkspaceId(userId);
+      const next =
+        (stored && list.some((w) => w.id === stored) ? stored : null) ??
+        list[0]?.id ??
+        null;
+      setWorkspaceId(next);
+      if (next) {
+        await writeStoredCurrentWorkspaceId(userId, next);
+      }
+      void persistOfflineVaultUiSnapshot(list, next);
+
+      // API-first rematerialize for every workspace (same path as web refresh):
+      // personal-events from version 0 → decrypt → tree. No local-IDB reseal.
+      // Current workspace still loads via loadFolders on open / switch.
+      const shareCRaw = secrets.passwordShareC;
+      if (shareCRaw && shareCRaw.byteLength === 32 && list.length > 0) {
+        const shareC = new Uint8Array(shareCRaw);
+        void refreshWorkspaceFoldersCachesForIds({
+          core,
+          userId,
+          passwordShareC: shareC,
+          workspaceIds: list.map((workspace) => workspace.id),
+        }).catch(() => undefined);
+      }
+    } catch (err: unknown) {
+      if (err instanceof ApiRequestError && err.status === 401) {
+        onUnauthorized?.();
+        return;
+      }
+      if (!isServerUnreachableError(err)) {
+        throw err;
+      }
+      setServerOffline(true);
+      await initExtensionCrypto();
+      const snapshot = await readExtensionOfflineVaultUiSnapshot({
         userId,
-        passwordShareC: shareC,
-        workspaceIds: list.map((workspace) => workspace.id),
-      }).catch(() => undefined);
+        vaultKey: secrets.vaultKey,
+      });
+      if (!extensionOfflineVaultUiSnapshotIsUsable(snapshot)) {
+        setWorkspaces([]);
+        setWorkspaceId(null);
+        setVaults([]);
+        setItems([]);
+        setError(formatExtensionPopupError(err, t));
+        setLoading(false);
+        return;
+      }
+      const list = snapshot.workspaces.map(workspaceFromOfflineSnapshot);
+      offlineVaultsByWsRef.current = new Map(
+        Object.entries(snapshot.vaultsByWorkspaceId).map(([workspaceId, vaults]) => [
+          workspaceId,
+          vaults.map(vaultFromOfflineSnapshot),
+        ]),
+      );
+      const stored = await readStoredCurrentWorkspaceId(userId);
+      const next = pickOfflineWorkspaceId(snapshot, stored);
+      setWorkspaces(list);
+      setWorkspaceId(next);
+      setError(null);
+      if (next) {
+        await writeStoredCurrentWorkspaceId(userId, next);
+      }
     }
-  }, [core, secrets.passwordShareC, userId]);
+  }, [
+    core,
+    onUnauthorized,
+    persistOfflineVaultUiSnapshot,
+    secrets.passwordShareC,
+    secrets.vaultKey,
+    t,
+    userId,
+  ]);
 
   const loadFolders = useCallback(
     async (wsId: string) => {
@@ -640,10 +727,50 @@ export function VaultPopup(props: VaultPopupProps) {
     [core, onUnauthorized, secrets.passwordShareC, userId],
   );
 
+  const applyOfflineItemsForWorkspace = useCallback(
+    async (wsId: string): Promise<{ vaultCount: number; itemCount: number }> => {
+      await initExtensionCrypto();
+      const cachedVaults = offlineVaultsByWsRef.current.get(wsId) ?? [];
+      const cachedItems = await listCachedWorkspaceVaultItems({ userId, workspaceId: wsId });
+      // Prefer encrypted snapshot vault metadata; fall back to distinct vault ids from items.
+      const vaultIds = new Set<string>([
+        ...cachedVaults.map((vault) => vault.id),
+        ...cachedItems.map((item) => item.vaultId),
+      ]);
+      const nextVaults =
+        cachedVaults.length > 0
+          ? cachedVaults
+          : [...vaultIds].map((vaultId) =>
+              vaultFromOfflineSnapshot({
+                id: vaultId,
+                workspaceId: wsId,
+                name: vaultId,
+                description: "",
+                icon: "🗄️",
+                isPersonal: false,
+                cryptoVersion: 2,
+              }),
+            );
+      setVaults(nextVaults);
+      setItems(cachedItems);
+      setProfilesByVaultId(new Map());
+      setProfilesReady(false);
+      setVaultKeyById(new Map());
+      // Read-only offline: no live items controller / mutations until reconnect remounts.
+      disposeRef.current?.();
+      disposeRef.current = null;
+      itemsControllerRef.current = null;
+      return { vaultCount: nextVaults.length, itemCount: cachedItems.length };
+    },
+    [userId],
+  );
+
   const loadItems = useCallback(
     async (wsId: string) => {
       setLoading(true);
-      setError(null);
+      if (!serverOffline) {
+        setError(null);
+      }
       disposeRef.current?.();
       disposeRef.current = null;
       try {
@@ -651,7 +778,11 @@ export function VaultPopup(props: VaultPopupProps) {
         // path-less initWasm race ahead of the explicit extension asset URL.
         await initExtensionCrypto();
         const nextVaults = await core.listWorkspaceVaults(wsId);
+        setServerOffline(false);
+        setError(null);
         setVaults(nextVaults);
+        offlineVaultsByWsRef.current.set(wsId, nextVaults);
+        void persistOfflineVaultUiSnapshot(workspaces, wsId);
         const controller = createWorkspaceVaultItemsReadController({
           core,
           userId,
@@ -701,6 +832,18 @@ export function VaultPopup(props: VaultPopupProps) {
           onUnauthorized?.();
           return;
         }
+        if (isServerUnreachableError(err)) {
+          setServerOffline(true);
+          const painted = await applyOfflineItemsForWorkspace(wsId);
+          // With cached workspace/vault/item data, match the online layout (read-only).
+          // Only keep the localized offline banner when nothing usable is cached.
+          setError(
+            painted.vaultCount > 0 || painted.itemCount > 0 || workspaces.length > 0
+              ? null
+              : formatExtensionPopupError(err, t),
+          );
+          return;
+        }
         setError(formatExtensionPopupError(err, t));
         setItems([]);
         setVaults([]);
@@ -709,7 +852,18 @@ export function VaultPopup(props: VaultPopupProps) {
         setLoading(false);
       }
     },
-    [core, encryptedPrivateKeyPayload, onUnauthorized, secrets.vaultKey, t, userId],
+    [
+      applyOfflineItemsForWorkspace,
+      core,
+      encryptedPrivateKeyPayload,
+      onUnauthorized,
+      persistOfflineVaultUiSnapshot,
+      secrets.vaultKey,
+      serverOffline,
+      t,
+      userId,
+      workspaces,
+    ],
   );
 
   useEffect(() => {
@@ -733,9 +887,9 @@ export function VaultPopup(props: VaultPopupProps) {
 
   // Mirror web WorkspaceFoldersContext: folder sync is independent of item read
   // so an items failure cannot wipe the sidebar, and share-C / crypto are ready
-  // before personal-events decrypt.
+  // before personal-events decrypt. Skip while painting from the offline cache.
   useEffect(() => {
-    if (!workspaceId) {
+    if (!workspaceId || serverOffline) {
       return;
     }
     void loadFolders(workspaceId);
@@ -748,7 +902,7 @@ export function VaultPopup(props: VaultPopupProps) {
       foldersDisposeRef.current?.();
       foldersDisposeRef.current = null;
     };
-  }, [workspaceId, loadFolders]);
+  }, [workspaceId, loadFolders, serverOffline]);
 
   useEffect(() => {
     if (!workspaceId) {
@@ -1081,6 +1235,21 @@ export function VaultPopup(props: VaultPopupProps) {
   };
 
   const currentWorkspace = workspaces.find((w) => w.id === workspaceId) ?? null;
+  const offlineHeader = resolveExtensionOfflineVaultHeader({
+    serverOffline,
+    currentWorkspaceName: currentWorkspace?.name,
+  });
+  const workspaceHeaderTitle =
+    offlineHeader.titleMode === "workspace" && currentWorkspace
+      ? currentWorkspace.name
+      : offlineHeader.titleMode === "offline"
+        ? t("extension.vault.offlineHeader")
+        : t("extension.vault.workspace");
+  const workspaceHeaderSubtitle = currentWorkspace
+    ? planTierLabel(currentWorkspace.planTier, t)
+    : offlineHeader.showEmailFallback
+      ? (identity?.email ?? "")
+      : "";
   const vaultScopeMeta = vaultFilterId ? vaults.find((v) => v.id === vaultFilterId) : null;
 
   const findFolderLabel = useCallback((nodes: readonly WorkspaceFolderNode[], id: string): string => {
@@ -1338,13 +1507,13 @@ export function VaultPopup(props: VaultPopupProps) {
             <>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold leading-5 text-foreground">
-                  {currentWorkspace?.name ?? t("extension.vault.workspace")}
+                  {workspaceHeaderTitle}
                 </p>
-                <p className="truncate text-xs font-normal leading-4 text-muted-foreground">
-                  {currentWorkspace
-                    ? planTierLabel(currentWorkspace.planTier, t)
-                    : (identity?.email ?? "")}
-                </p>
+                {workspaceHeaderSubtitle ? (
+                  <p className="truncate text-xs font-normal leading-4 text-muted-foreground">
+                    {workspaceHeaderSubtitle}
+                  </p>
+                ) : null}
               </div>
               <WorkspaceSwitcherChevronsIcon className="size-4 shrink-0 text-muted-foreground" />
             </>

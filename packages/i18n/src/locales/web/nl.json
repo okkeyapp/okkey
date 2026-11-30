@@ -1896,6 +1896,7 @@
   "extension.vault.filterArchived": "Gearchiveerd",
   "extension.vault.empty": "Geen items",
   "extension.vault.noServerConnection": "Geen verbinding met de server",
+  "extension.vault.offlineHeader": "Offline",
   "extension.vault.selectItem": "Selecteer een item",
   "extension.vault.editInWeb": "Bewerken in web",
   "extension.vault.capsules": "capsules",

@@ -1937,6 +1937,7 @@
   "extension.vault.filterArchived": "Архив",
   "extension.vault.empty": "Нет записей",
   "extension.vault.noServerConnection": "Нет соединения с сервером",
+  "extension.vault.offlineHeader": "Офлайн",
   "extension.vault.selectItem": "Выберите запись",
   "extension.vault.editInWeb": "Редактировать в web",
   "extension.vault.capsules": "Капсулы",

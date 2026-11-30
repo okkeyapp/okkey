@@ -16,6 +16,10 @@ import {
   EXTENSION_NO_SERVER_CONNECTION_I18N_KEY,
   formatExtensionPopupError,
 } from "../../lib/apiErrors";
+import {
+  extensionOfflineVaultUiSnapshotIsUsable,
+  resolveExtensionOfflineVaultHeader,
+} from "../../lib/extensionOfflineVaultUi";
 
 describe("popup boot when server is unreachable", () => {
   it("shows the lock screen when an encrypted vault cache is present", () => {
@@ -107,5 +111,28 @@ describe("popup boot when server is unreachable", () => {
         t,
       ),
     ).toBe("FORBIDDEN");
+  });
+
+  it("paints cached workspace offline and avoids Workspace+email without cache", () => {
+    expect(
+      resolveExtensionOfflineVaultHeader({
+        serverOffline: true,
+        currentWorkspaceName: "Home",
+      }),
+    ).toEqual({ titleMode: "workspace", showEmailFallback: false });
+    expect(
+      resolveExtensionOfflineVaultHeader({
+        serverOffline: true,
+        currentWorkspaceName: null,
+      }),
+    ).toEqual({ titleMode: "offline", showEmailFallback: false });
+    expect(
+      extensionOfflineVaultUiSnapshotIsUsable({
+        version: 1,
+        currentWorkspaceId: null,
+        workspaces: [],
+        vaultsByWorkspaceId: {},
+      }),
+    ).toBe(false);
   });
 });

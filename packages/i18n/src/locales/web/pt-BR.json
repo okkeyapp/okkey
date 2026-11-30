@@ -1896,6 +1896,7 @@
   "extension.vault.filterArchived": "Arquivado",
   "extension.vault.empty": "Nenhum item",
   "extension.vault.noServerConnection": "Sem conexão com o servidor",
+  "extension.vault.offlineHeader": "Offline",
   "extension.vault.selectItem": "Selecione um item",
   "extension.vault.editInWeb": "Editar na web",
   "extension.vault.capsules": "Cápsulas",
