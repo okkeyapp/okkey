@@ -1316,6 +1316,18 @@ export default function ItemsListLeftPane({
             onOpenChange={setFilterMenuOpen}
           />
 
+          {filter === "recently_deleted" && purgeableTrashRows.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={requestEmptyTrash}
+            >
+              {t("web.items.list.emptyTrash")}
+            </Button>
+          ) : null}
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
