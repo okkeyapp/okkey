@@ -1,14 +1,19 @@
 /**
  * Popup boot routing when device trust cannot be confirmed because the server
- * is unreachable. Offline unlock is allowed only when a previously signed-in
- * account left a usable encrypted vault cache on this device.
+ * is unreachable. Offline unlock is allowed only when:
+ * - the failure is genuine unreachability (transport / timeout / 5xx), and
+ * - a previously signed-in account left a usable encrypted vault cache here.
+ *
+ * Auth answers (401 / 403 / 404) and explicit blocked/rejected/pending trust
+ * outcomes never use this path.
  *
  * Security: this never treats a server session as valid for network actions.
  * Unlock still requires the user secret (PRF / PIN wrap / master password) to
- * decrypt the local cache. No key material is persisted by this helper.
+ * decrypt the local cache — or an already-fresh chrome.storage.session unlock
+ * record under the existing idle-timeout rules (no new persistence).
  */
 
-export type ExtensionTrustErrorBootScreen = "unlock" | "sign-in";
+export type ExtensionTrustErrorBootScreen = "unlock" | "sign-in" | "error";
 
 export type ExtensionPopupScreen =
   | "loading"
@@ -35,12 +40,16 @@ export function extensionVaultCacheIsUsable(
 }
 
 /**
- * Map a transient device-trust failure to the popup screen.
- * Cache present → lock screen; no cache → sign-in (same as a wiped account).
+ * Map a device-trust `error` snapshot to the popup screen.
+ * Offline lock/sign-in only when `serverUnreachable`; otherwise keep the error UI.
  */
 export function resolveExtensionTrustErrorBoot(input: {
   hasLocalVaultCache: boolean;
+  serverUnreachable: boolean;
 }): ExtensionTrustErrorBootScreen {
+  if (!input.serverUnreachable) {
+    return "error";
+  }
   return input.hasLocalVaultCache ? "unlock" : "sign-in";
 }
 
@@ -51,8 +60,11 @@ export function resolveExtensionTrustErrorBoot(input: {
 export function shouldPollExtensionTrustRecovery(input: {
   screen: ExtensionPopupScreen;
   trustStatus: string | null | undefined;
+  serverUnreachable?: boolean;
 }): boolean {
   return (
-    (input.screen === "unlock" || input.screen === "vault") && input.trustStatus === "error"
+    (input.screen === "unlock" || input.screen === "vault") &&
+    input.trustStatus === "error" &&
+    input.serverUnreachable === true
   );
 }

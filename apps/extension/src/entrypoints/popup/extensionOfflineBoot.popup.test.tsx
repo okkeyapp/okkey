@@ -19,19 +19,48 @@ describe("popup boot when server is unreachable", () => {
         encrypted_private_key: { payload: "ciphertext" },
       }),
     ).toBe(true);
-    expect(resolveExtensionTrustErrorBoot({ hasLocalVaultCache: true })).toBe("unlock");
+    expect(
+      resolveExtensionTrustErrorBoot({
+        hasLocalVaultCache: true,
+        serverUnreachable: true,
+      }),
+    ).toBe("unlock");
   });
 
   it("shows sign-in when no encrypted vault cache exists", () => {
     expect(extensionVaultCacheIsUsable(null)).toBe(false);
-    expect(resolveExtensionTrustErrorBoot({ hasLocalVaultCache: false })).toBe("sign-in");
+    expect(
+      resolveExtensionTrustErrorBoot({
+        hasLocalVaultCache: false,
+        serverUnreachable: true,
+      }),
+    ).toBe("sign-in");
   });
 
-  it("polls trust recovery on unlock/vault until the server is reachable again", () => {
-    expect(shouldPollExtensionTrustRecovery({ screen: "unlock", trustStatus: "error" })).toBe(
-      true,
-    );
-    expect(shouldPollExtensionTrustRecovery({ screen: "vault", trustStatus: "error" })).toBe(true);
+  it("does not fail open to offline unlock for non-unreachable trust errors", () => {
+    expect(
+      resolveExtensionTrustErrorBoot({
+        hasLocalVaultCache: true,
+        serverUnreachable: false,
+      }),
+    ).toBe("error");
+  });
+
+  it("polls trust recovery on unlock/vault only after unreachable trust error", () => {
+    expect(
+      shouldPollExtensionTrustRecovery({
+        screen: "unlock",
+        trustStatus: "error",
+        serverUnreachable: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldPollExtensionTrustRecovery({
+        screen: "unlock",
+        trustStatus: "error",
+        serverUnreachable: false,
+      }),
+    ).toBe(false);
     expect(shouldPollExtensionTrustRecovery({ screen: "unlock", trustStatus: "trusted" })).toBe(
       false,
     );

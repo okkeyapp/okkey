@@ -121,12 +121,26 @@ test("popup boot: unreachable server + encrypted vault cache → lock screen", (
     extensionVaultCacheIsUsable({ encrypted_private_key: { payload: encrypted.payload } }),
     true,
   );
-  assert.equal(resolveExtensionTrustErrorBoot({ hasLocalVaultCache: true }), "unlock");
+  assert.equal(
+    resolveExtensionTrustErrorBoot({ hasLocalVaultCache: true, serverUnreachable: true }),
+    "unlock",
+  );
 });
 
 test("popup boot: unreachable server + no vault cache → sign-in", () => {
   assert.equal(extensionVaultCacheIsUsable(null), false);
-  assert.equal(resolveExtensionTrustErrorBoot({ hasLocalVaultCache: false }), "sign-in");
+  assert.equal(
+    resolveExtensionTrustErrorBoot({ hasLocalVaultCache: false, serverUnreachable: true }),
+    "sign-in",
+  );
+});
+
+test("popup boot: 401/403/404-style failures never map to offline unlock", () => {
+  // Auth failures are thrown before boot routing; non-unreachable errors stay on error UI.
+  assert.equal(
+    resolveExtensionTrustErrorBoot({ hasLocalVaultCache: true, serverUnreachable: false }),
+    "error",
+  );
 });
 
 test("offline PIN unlock decrypts vault material from the local wrap only", async () => {
@@ -304,11 +318,19 @@ test("offline master-password path keeps the local encrypted vault cache when bo
 
 test("recovery: poll while offline unlock/vault, stop once trust is trusted again", () => {
   assert.equal(
-    shouldPollExtensionTrustRecovery({ screen: "unlock", trustStatus: "error" }),
+    shouldPollExtensionTrustRecovery({
+      screen: "unlock",
+      trustStatus: "error",
+      serverUnreachable: true,
+    }),
     true,
   );
   assert.equal(
-    shouldPollExtensionTrustRecovery({ screen: "vault", trustStatus: "error" }),
+    shouldPollExtensionTrustRecovery({
+      screen: "vault",
+      trustStatus: "error",
+      serverUnreachable: true,
+    }),
     true,
   );
   // Server reachable again — resume normal trusted session flow.

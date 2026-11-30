@@ -42,6 +42,7 @@ import {
 import { Toaster } from "../../components/toaster";
 import { AUTOFILL_MSG } from "../../lib/autofillMessages";
 import { createCoreClient, isUnauthorizedApiError } from "../../lib/api";
+import { isSessionOrDeviceAuthFailure } from "../../lib/apiErrors";
 import { applyExtensionStoredTheme } from "../../lib/applyExtensionTheme";
 import {
   buildExtensionAuthStartUrl,
@@ -428,18 +429,23 @@ export function PopupApp() {
         }
         setScreen("unlock");
       } else if (snapshot.status === "error") {
-        // Transient listDevices / network failure. With a local encrypted vault
-        // cache, fail open to the lock screen (same offline unlock model as web
-        // after idle lock). Without a cache, show sign-in — never unlock empty.
-        const bundle = userId ? await readExtensionVaultBundle(userId) : null;
-        const hasLocalVaultCache = extensionVaultCacheIsUsable(bundle);
-        const bootScreen = resolveExtensionTrustErrorBoot({ hasLocalVaultCache });
+        // Offline unlock only when listDevices failed as unreachable (transport /
+        // timeout / 5xx). Auth answers are thrown earlier; other server errors
+        // keep the error screen (Back → wipe → sign-in).
+        const bootScreen = resolveExtensionTrustErrorBoot({
+          hasLocalVaultCache: extensionVaultCacheIsUsable(
+            userId ? await readExtensionVaultBundle(userId) : null,
+          ),
+          serverUnreachable: snapshot.serverUnreachable === true,
+        });
         if (bootScreen === "unlock" && userId) {
           // Already unlocked offline — do not tear down vault on a poll that still fails.
           if (unlockSecretsRef.current) {
             setError(null);
             return;
           }
+          // Same chrome.storage.session idle rules as trusted boot — no new
+          // persistence and no timeout extension; stale session → lock screen.
           const restored = await tryRestoreUnlockSession(userId);
           if (restored) {
             return;
@@ -452,13 +458,25 @@ export function PopupApp() {
           setScreen("unlock");
           return;
         }
+        if (bootScreen === "sign-in") {
+          wipeUnlockSecrets(unlockSecretsRef.current);
+          unlockSecretsRef.current = null;
+          setUnlockSecrets(null);
+          setEncryptedPrivateKeyPayload(null);
+          void clearExtensionSessionArea();
+          setError(null);
+          setScreen("server");
+          return;
+        }
         wipeUnlockSecrets(unlockSecretsRef.current);
         unlockSecretsRef.current = null;
         setUnlockSecrets(null);
         setEncryptedPrivateKeyPayload(null);
         void clearExtensionSessionArea();
-        setError(null);
-        setScreen("server");
+        const message = snapshot.errorMessage ?? "Device registration failed";
+        setError(message);
+        toast.error(message);
+        setScreen("error");
       } else if (snapshot.status === "pending" || snapshot.status === "checking") {
         // Defense in depth: unlock secrets must not survive lost device trust
         // (e.g. web revoke → re-pending) even if resolve already cleared session.
@@ -493,7 +511,7 @@ export function PopupApp() {
         });
         await applyTrustSnapshot(snapshot, userId);
         void loadIdentity(apiBaseUrl, accessToken, userId).catch(async (err: unknown) => {
-          if (!isUnauthorizedApiError(err)) {
+          if (!isSessionOrDeviceAuthFailure(err)) {
             return;
           }
           // Profile stays closed until the device is trusted. Device list already
@@ -504,7 +522,7 @@ export function PopupApp() {
           await wipeLocalAndReset();
         });
       } catch (err: unknown) {
-        if (isUnauthorizedApiError(err)) {
+        if (isSessionOrDeviceAuthFailure(err) || isUnauthorizedApiError(err)) {
           await wipeLocalAndReset();
           return;
         }
@@ -716,11 +734,15 @@ export function PopupApp() {
     return () => window.clearInterval(timer);
   }, [screen, profile, session, trust?.deviceId, applyTrustSnapshot]);
 
-  // Offline unlock: when trust failed at popup open but a local cache exists,
-  // keep probing so a reachable server restores the normal trusted flow.
+  // Offline unlock: when trust failed as unreachable at popup open but a local
+  // cache exists, keep probing so a reachable server restores trusted flow.
   useEffect(() => {
     if (
-      !shouldPollExtensionTrustRecovery({ screen, trustStatus: trust?.status }) ||
+      !shouldPollExtensionTrustRecovery({
+        screen,
+        trustStatus: trust?.status,
+        serverUnreachable: trust?.serverUnreachable,
+      }) ||
       !profile ||
       !session
     ) {
@@ -732,7 +754,7 @@ export function PopupApp() {
       });
     }, 4_000);
     return () => window.clearInterval(timer);
-  }, [screen, profile, session, trust?.status, refreshTrust]);
+  }, [screen, profile, session, trust?.status, trust?.serverUnreachable, refreshTrust]);
 
   useEffect(() => {
     if (screen !== "pending" || !profile || !session) {

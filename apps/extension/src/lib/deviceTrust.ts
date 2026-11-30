@@ -10,7 +10,11 @@ import { deviceShareB64ForRegister } from "@okkey/vault/device-share-wire";
 import { loadSplitKeyShareWrapKey } from "@okkey/vault/split-key-share-wrap-store";
 import type { DeviceListItemDto, DeviceRegisterResponseDto } from "@okkey/types";
 
-import { isUnauthorizedApiError } from "./apiErrors.ts";
+import {
+  isServerUnreachableError,
+  isSessionOrDeviceAuthFailure,
+  isUnauthorizedApiError,
+} from "./apiErrors.ts";
 import { parseBrowserEnvironment } from "./browserEnvironment.ts";
 import {
   claimExtensionShareDelivery,
@@ -59,6 +63,12 @@ export type DeviceTrustSnapshot = {
   needsRecovery?: boolean;
   /** Pending install lost its one-time key and must be approved again. */
   needsShareReapproval?: boolean;
+  /**
+   * When `status === "error"`: true only for transport failure / timeout / 5xx.
+   * Auth answers (401/403/404) are thrown instead. Other server-side failures
+   * leave this unset/false so the popup does not fail open to offline unlock.
+   */
+  serverUnreachable?: boolean;
 };
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -294,8 +304,8 @@ export async function resolveExtensionDeviceTrust(
   try {
     listed = await core.listDevices(fingerprint);
   } catch (error: unknown) {
-    // Let the popup wipe local state on expired/revoked Bearer tokens.
-    if (isUnauthorizedApiError(error)) {
+    // Expired/revoked Bearer, forbidden, or unknown device — wipe; never offline unlock.
+    if (isSessionOrDeviceAuthFailure(error)) {
       throw error;
     }
     return {
@@ -303,6 +313,7 @@ export async function resolveExtensionDeviceTrust(
       deviceId: null,
       approverDevices: [],
       errorMessage: error instanceof Error ? error.message : String(error),
+      serverUnreachable: isServerUnreachableError(error),
     };
   }
 
