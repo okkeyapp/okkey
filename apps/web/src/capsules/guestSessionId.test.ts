@@ -17,6 +17,15 @@ function memoryStorage(initial?: Record<string, string>): Pick<Storage, "getItem
   };
 }
 
+describe("isGuestSessionId", () => {
+  it("accepts UUID only and rejects legacy guest- tokens", () => {
+    expect(isGuestSessionId("550e8400-e29b-41d4-a716-446655440000")).toBe(true);
+    expect(isGuestSessionId("guest-1730000000000-k3j8s2abcd")).toBe(false);
+    expect(isGuestSessionId("guest-session-soft-abc")).toBe(false);
+    expect(isGuestSessionId("not-a-session")).toBe(false);
+  });
+});
+
 describe("createGuestSessionId", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -82,6 +91,16 @@ describe("getOrCreateGuestSessionId", () => {
     });
     const created = getOrCreateGuestSessionId("capsule-1", storage);
     expect(isGuestSessionId(created)).toBe(true);
+    expect(storage.getItem("okkey:capsule-guest:capsule-1")).toBe(created);
+  });
+
+  it("replaces a legacy guest- token stored in sessionStorage", () => {
+    const storage = memoryStorage({
+      "okkey:capsule-guest:capsule-1": "guest-1730000000000-k3j8s2abcd",
+    });
+    const created = getOrCreateGuestSessionId("capsule-1", storage);
+    expect(isGuestSessionId(created)).toBe(true);
+    expect(created).not.toMatch(/^guest-/i);
     expect(storage.getItem("okkey:capsule-guest:capsule-1")).toBe(created);
   });
 

@@ -1,11 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./browserEnvironment", async () => {
   const actual = await vi.importActual<typeof import("./browserEnvironment")>("./browserEnvironment");
   return actual;
 });
 
-import { getOrCreateDeviceFingerprint } from "./deviceFingerprint";
+import {
+  DeviceFingerprintCryptoUnavailableError,
+  getOrCreateDeviceFingerprint,
+  randomInstallId,
+} from "./deviceFingerprint";
 import {
   DEVICE_FINGERPRINT_KEY,
   VAULT_BUNDLE_STORAGE_KEY,
@@ -96,5 +100,41 @@ describe("getOrCreateDeviceFingerprint", () => {
 
     expect(getOrCreateDeviceFingerprint()).toBe(COARSE);
     expect(storage.snapshot().get(DEVICE_FINGERPRINT_KEY)).toBe(COARSE);
+  });
+});
+
+describe("randomInstallId", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("uses randomUUID when available and never calls Math.random", () => {
+    const mathSpy = vi.spyOn(Math, "random");
+    const id = randomInstallId({
+      randomUUID: () => "550e8400-e29b-41d4-a716-446655440000",
+    } as Crypto);
+    expect(id).toBe("550e8400e29b41d4");
+    expect(mathSpy).not.toHaveBeenCalled();
+  });
+
+  it("uses getRandomValues when randomUUID is missing", () => {
+    const getRandomValues = vi.fn((array: Uint8Array) => {
+      for (let index = 0; index < array.length; index += 1) {
+        array[index] = index + 1;
+      }
+      return array;
+    });
+    const mathSpy = vi.spyOn(Math, "random");
+    const id = randomInstallId({ getRandomValues } as unknown as Crypto);
+    expect(getRandomValues).toHaveBeenCalled();
+    expect(id).toBe("0102030405060708");
+    expect(mathSpy).not.toHaveBeenCalled();
+  });
+
+  it("throws when getRandomValues is missing and never calls Math.random", () => {
+    const mathSpy = vi.spyOn(Math, "random");
+    expect(() => randomInstallId(null)).toThrow(DeviceFingerprintCryptoUnavailableError);
+    expect(() => randomInstallId({} as Crypto)).toThrow(DeviceFingerprintCryptoUnavailableError);
+    expect(mathSpy).not.toHaveBeenCalled();
   });
 });

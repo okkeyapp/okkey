@@ -8,6 +8,13 @@ import {
 
 export { isLegacyHexFingerprint } from "@okkey/types";
 
+export class DeviceFingerprintCryptoUnavailableError extends Error {
+  constructor() {
+    super("Web Crypto is required to create a device install id");
+    this.name = "DeviceFingerprintCryptoUnavailableError";
+  }
+}
+
 /**
  * Per-install device identity for this browser profile.
  * The user-agent prefix stays `{web_app|mobile_app|desktop_app|extension}-{browser}-{os}-{os_version}`
@@ -41,7 +48,10 @@ export function getOrCreateDeviceFingerprint(): string {
     const created = `${coarse}.${randomInstallId()}`;
     storage.setItem(DEVICE_FINGERPRINT_KEY, created);
     return created;
-  } catch {
+  } catch (error) {
+    if (error instanceof DeviceFingerprintCryptoUnavailableError) {
+      throw error;
+    }
     return coarse;
   }
 }
@@ -75,14 +85,22 @@ function profileOwnsRegisteredDevice(storage: Pick<Storage, "getItem" | "key" | 
   return false;
 }
 
-function randomInstallId(): string {
-  const bytes = new Uint8Array(8);
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let index = 0; index < bytes.length; index += 1) {
-      bytes[index] = Math.floor(Math.random() * 256);
-    }
+function defaultCryptoApi(): Crypto | null {
+  return typeof globalThis.crypto !== "undefined" ? globalThis.crypto : null;
+}
+
+/**
+ * 16 hex chars from Web Crypto only. Never uses Math.random.
+ * Pass `null` (or an object without randomUUID/getRandomValues) when Web Crypto is unavailable.
+ */
+export function randomInstallId(cryptoApi: Crypto | null = defaultCryptoApi()): string {
+  if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
+    return cryptoApi.randomUUID().replace(/-/g, "").slice(0, 16);
   }
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (cryptoApi && typeof cryptoApi.getRandomValues === "function") {
+    const bytes = new Uint8Array(8);
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  throw new DeviceFingerprintCryptoUnavailableError();
 }

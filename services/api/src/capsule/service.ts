@@ -18,6 +18,7 @@ import {
 } from "@okkey/types";
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import { getCapsuleAccessSettingsProvider } from "./access-settings-provider.ts";
+import { parseGuestSessionId } from "./guest-session-id.ts";
 import type { ApiConfig } from "../config.ts";
 import { workspaceHasPlanFeature, workspacePlanFeatureWriteDecision } from "../plan-entitlements.ts";
 import {
@@ -971,6 +972,12 @@ export class CapsuleService {
   ): Promise<OpenCapsuleResponse> {
     await this.consumeOpenRateLimit(requestIp);
     assertSafeCapsuleKeyTransportMode(keyTransportMode);
+    const guestSession = parseGuestSessionId(guestSessionId);
+    if (guestSession.kind === "invalid") {
+      throw new CapsuleServiceError("INVALID_GUEST_SESSION_ID", 400, "guestSessionId is invalid");
+    }
+    const normalizedGuestSessionId =
+      guestSession.kind === "value" ? guestSession.id : undefined;
     let sessionRecipientEmail = recipientEmail;
     if (requesterUserId && this.users) {
       const requester = await this.users.findById(requesterUserId);
@@ -1001,7 +1008,7 @@ export class CapsuleService {
         recipientEmail: sessionRecipientEmail,
         approvalToken,
         requesterUserId,
-        guestSessionId,
+        guestSessionId: normalizedGuestSessionId,
         requestIp,
       });
 
