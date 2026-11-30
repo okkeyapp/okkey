@@ -1,6 +1,7 @@
 import type { WorkspaceCapsulePolicies } from "@okkey/types";
 
 import type { QueryExecutor } from "../storage/postgres.ts";
+import type { CapsuleCrypto } from "./access-crypto.ts";
 
 /** Fields of a capsule create/update that belong to access settings. */
 export type CapsuleAccessWriteBody = {
@@ -42,11 +43,10 @@ export type CapsuleAccessPrepareWriteInput = {
   actorId: string;
   policies: WorkspaceCapsulePolicies;
   /**
-   * Hex-encoded HKDF-SHA256 material for password / recipient hashing.
-   * Same bytes as `ctx.deriveKey("okkey/plugin/capsule-access/v1")`.
-   * Never the raw API session secret.
+   * Bound capsule-access crypto (same algorithms as historical sessionSecret hashing).
+   * Never includes the session secret or other credentials.
    */
-  accessKeyMaterial: string;
+  crypto: CapsuleCrypto;
   input: CapsuleAccessWriteBody;
   /** Present on update. Includes the stored access_policy JSON. */
   existing?: {
@@ -71,11 +71,10 @@ export type CapsuleAccessAssertOpenInput = {
   guestSessionId?: string;
   requestIp: string;
   /**
-   * Hex-encoded HKDF-SHA256 material for password / recipient / approval hashing.
-   * Same bytes as `ctx.deriveKey("okkey/plugin/capsule-access/v1")`.
-   * Never the raw API session secret.
+   * Bound capsule-access crypto (same algorithms as historical sessionSecret hashing).
+   * Never includes the session secret or other credentials.
    */
-  accessKeyMaterial: string;
+  crypto: CapsuleCrypto;
   redis: {
     setIfNotExistsWithTtl(key: string, value: string, ttlSeconds: number): Promise<boolean>;
     incr(key: string): Promise<number>;

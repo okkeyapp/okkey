@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   isCapsuleAllowedForMember,
   isCapsuleTypeAllowed,
@@ -19,7 +19,15 @@ import {
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import { getCapsuleAccessSettingsProvider } from "./access-settings-provider.ts";
 import type { ApiConfig } from "../config.ts";
-import { derivePluginKey } from "../plugins/plugin-config.ts";
+import {
+  createCapsuleCrypto,
+  hashPassword,
+  hashRecipient,
+  normalizeEmail,
+  passwordsMatch,
+  type CapsuleCrypto,
+  type CapsulePasswordPolicy,
+} from "./access-crypto.ts";
 import { workspaceHasPlanFeature, workspacePlanFeatureWriteDecision } from "../plan-entitlements.ts";
 import {
   PlanQuotaExceededError,
@@ -143,11 +151,7 @@ interface CapsuleRow {
   updated_at: string;
 }
 
-interface PasswordPolicy {
-  kdf: "scrypt-v1";
-  salt: string;
-  hash: string;
-}
+type PasswordPolicy = CapsulePasswordPolicy;
 
 interface CapsuleAccessPolicy {
   password?: PasswordPolicy;
@@ -204,6 +208,7 @@ export class CapsuleService {
   private readonly storageQuota: CapsuleServiceDeps["storageQuota"];
   private readonly geoIp?: GeoIpLookup;
   private readonly log: Logger | undefined;
+  private readonly capsuleCrypto: CapsuleCrypto;
 
   constructor(deps: CapsuleServiceDeps) {
     this.db = deps.db;
@@ -220,6 +225,7 @@ export class CapsuleService {
     this.storageQuota = deps.storageQuota;
     this.geoIp = deps.geoIp;
     this.log = deps.log;
+    this.capsuleCrypto = createCapsuleCrypto(this.config.sessionSecret);
   }
 
   async resolveRequesterContext(input: {
@@ -1423,7 +1429,7 @@ export class CapsuleService {
         mode: args.mode,
         actorId: args.actorId,
         policies: args.policies,
-        accessKeyMaterial: this.capsuleAccessKeyMaterial(),
+        crypto: this.capsuleCrypto,
         input,
         existing: args.existing,
       });
@@ -1524,17 +1530,10 @@ export class CapsuleService {
       requesterUserId: input.requesterUserId,
       guestSessionId: input.guestSessionId,
       requestIp: input.requestIp,
-      accessKeyMaterial: this.capsuleAccessKeyMaterial(),
+      crypto: this.capsuleCrypto,
       redis: this.redis,
       passwordAttemptWindowSeconds: this.config.capsuleRateLimitWindowSeconds,
     });
-  }
-
-  /** Hex of `deriveKey("okkey/plugin/capsule-access/v1")` for the access-settings provider. */
-  private capsuleAccessKeyMaterial(): string {
-    return derivePluginKey(this.config.sessionSecret, "okkey/plugin/capsule-access/v1").toString(
-      "hex",
-    );
   }
 
   private async assertActorCapabilityForWrite(
@@ -2038,9 +2037,7 @@ function validatePassword(capsule: CapsuleRow, password: string | undefined, sec
       "password required",
     );
   }
-  const expected = Buffer.from(policy.password.hash, "base64");
-  const actual = Buffer.from(hashPassword(password, policy.password.salt, secret), "base64");
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+  if (!passwordsMatch(policy.password.hash, hashPassword(password, policy.password.salt, secret))) {
     throw new CapsuleServiceError("CAPSULE_PASSWORD_INVALID", 403, "password invalid");
   }
 }
@@ -2101,20 +2098,6 @@ function validateRecipient(
       "recipient is not allowed",
     );
   }
-}
-
-function hashPassword(password: string, saltBase64: string, secret: string): string {
-  const salt = Buffer.from(saltBase64, "base64");
-  const derived = scryptSync(password, Buffer.concat([salt, createHash("sha256").update(secret).digest()]), 32);
-  return Buffer.from(derived).toString("base64");
-}
-
-function normalizeEmail(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function hashRecipient(email: string, secret: string): string {
-  return createHash("sha256").update(`capsule-recipient:${email}:${secret}`).digest("base64");
 }
 
 function parseUserAgent(userAgent: string | undefined): { deviceLabel: string; platform: string } {

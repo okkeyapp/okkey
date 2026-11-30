@@ -11,18 +11,15 @@ import type { CapsuleAccessSettingsProvider } from "../capsule/access-settings-p
 import type { FixedWindowCounterRedis } from "../storage/fixed-window-counter.ts";
 import type { VaultSharingService } from "../vault-sharing/service.ts";
 import type { PluginOutboundEmailMessage } from "./outbound-mail.ts";
-import type { PluginConfig, PluginDeriveKeyLabel } from "./plugin-config.ts";
+import type { PluginConfig } from "./plugin-config.ts";
+import type { CapsuleCrypto } from "../capsule/access-crypto.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
 
-export type { PluginOutboundEmailMessage, PluginConfig, PluginDeriveKeyLabel };
-export {
-  PLUGIN_DERIVE_KEY_LABELS,
-  buildPluginConfig,
-  createPluginDeriveKey,
-  derivePluginKey,
-} from "./plugin-config.ts";
+export type { PluginOutboundEmailMessage, PluginConfig, CapsuleCrypto };
+export { buildPluginConfig } from "./plugin-config.ts";
+export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
 
 export type ApiEnterprisePluginContext = {
   app: HttpApp;
@@ -33,10 +30,10 @@ export type ApiEnterprisePluginContext = {
    */
   config: PluginConfig;
   /**
-   * HKDF-SHA256 key for a known plugin label (see {@link PluginDeriveKeyLabel}).
-   * Capsule-access approval material: `deriveKey("okkey/plugin/capsule-access/v1")`.
+   * Bound capsule-access crypto (password / recipient / approval hashing).
+   * Same algorithms historically keyed by `sessionSecret`; the secret is not exposed.
    */
-  deriveKey(label: PluginDeriveKeyLabel): Buffer;
+  capsuleCrypto: CapsuleCrypto;
   /**
    * User id for a trusted device session.
    * An unbound or not-yet-trusted device does not resolve.

@@ -136,9 +136,9 @@ import {
 } from "./routes/workspace-built-in-profiles.ts";
 import { markCallerSessionRecoveryProved } from "./plugins/recovery-session.ts";
 import { createPluginOutboundMailApi } from "./plugins/outbound-mail.ts";
+import { createCapsuleCrypto } from "./capsule/access-crypto.ts";
 import {
   buildPluginConfig,
-  createPluginDeriveKey,
   type ApiEnterprisePlugin,
   type ApiEnterprisePluginContext,
 } from "./plugins/types.ts";
@@ -1631,11 +1631,11 @@ export function createApiApp(
         fallbackFrom: config.emailFrom,
       });
       const pluginConfig = buildPluginConfig(config);
-      const deriveKey = createPluginDeriveKey(config.sessionSecret);
+      const capsuleCrypto = createCapsuleCrypto(config.sessionSecret);
       const registration = plugin.register({
         app,
         config: pluginConfig,
-        deriveKey,
+        capsuleCrypto,
         resolveUserId,
         resolveUserIdAllowUnboundDevice,
         markSessionRecoveryProved: (req, input) => {
