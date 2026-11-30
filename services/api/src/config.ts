@@ -257,6 +257,22 @@ export interface ApiConfig {
    * - `google`: explicit opt-in; uses Google's favicon service.
    */
   faviconProvider: FaviconProvider;
+  /**
+   * Per-plugin outbound mail sends allowed per rolling minute
+   * (`PLUGIN_OUTBOUND_MAIL_RATE_LIMIT_PER_MINUTE`).
+   */
+  pluginOutboundMailRateLimitPerMinute: number;
+  /**
+   * Per-plugin outbound mail sends allowed per rolling day
+   * (`PLUGIN_OUTBOUND_MAIL_RATE_LIMIT_PER_DAY`).
+   */
+  pluginOutboundMailRateLimitPerDay: number;
+  /**
+   * Extra recipient emails plugins may send to
+   * (`PLUGIN_OUTBOUND_MAIL_RECIPIENT_ALLOWLIST`, comma-separated).
+   * Instance user/admin emails are always allowed in addition to this list.
+   */
+  pluginOutboundMailRecipientAllowlist: string[];
 }
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -723,6 +739,17 @@ export function loadConfig(): ApiConfig {
       300,
     ),
     faviconProvider: parseFaviconProvider(process.env.FAVICON_PROVIDER),
+    pluginOutboundMailRateLimitPerMinute: parsePositiveInt(
+      process.env.PLUGIN_OUTBOUND_MAIL_RATE_LIMIT_PER_MINUTE,
+      10,
+    ),
+    pluginOutboundMailRateLimitPerDay: parsePositiveInt(
+      process.env.PLUGIN_OUTBOUND_MAIL_RATE_LIMIT_PER_DAY,
+      200,
+    ),
+    pluginOutboundMailRecipientAllowlist: parseCsvList(
+      process.env.PLUGIN_OUTBOUND_MAIL_RECIPIENT_ALLOWLIST,
+    ),
     allowedCryptoProfileVersions,
     cryptoRolloutMode,
     cryptoRolloutEnabled,

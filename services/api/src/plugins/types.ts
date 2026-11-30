@@ -138,6 +138,8 @@ export type ApiEnterprisePluginContext = {
   /**
    * Send mail through the same outbound sender and effective From as Core OTP / invite mail.
    * Bounded connect/send timeout; never accepts or returns SMTP credentials.
+   * Per-plugin rate limits and recipient allowlist apply (instance users/admins
+   * plus optional env allowlist). Policy failures throw `PluginOutboundMailError`.
    */
   sendOutboundEmail(message: PluginOutboundEmailMessage): Promise<void>;
   /**
@@ -160,4 +162,10 @@ export interface ApiEnterprisePlugin {
    * Core calls this during create, update, and open.
    */
   capsuleAccessSettings?: CapsuleAccessSettingsProvider;
+  /**
+   * Optional. Fired after SMTP is enabled/tested successfully — the same moment
+   * pending invitations are resent — so the plugin can flush pending outbound mail.
+   * Backwards compatible: omit when unused.
+   */
+  onOutboundMailActivated?(): void | Promise<void>;
 }

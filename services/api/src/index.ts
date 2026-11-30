@@ -61,6 +61,7 @@ import {
 } from "./workspace-members/service.ts";
 import { WorkspaceSharedVaultsService } from "./workspace-shared-vaults/service.ts";
 import { loadEnterprisePlugins } from "./plugins/load-enterprise-plugins.ts";
+import { notifyPluginsOutboundMailActivated } from "./plugins/outbound-mail.ts";
 import {
   KeyFieldFileStorage,
   loadKeyFieldFileStorageConfigFromEnv,
@@ -90,6 +91,8 @@ async function main(): Promise<void> {
   });
   // Lazily bound after WorkspaceMembersService is constructed (pending-invite flush on SMTP activate).
   let deliverPendingInvites: (() => Promise<void>) | null = null;
+  // Lazily bound after enterprise plugins load (same moment as pending-invite flush).
+  let notifyOutboundMailActivated: (() => Promise<void>) | null = null;
   const mailSettings = new MailSettingsService({
     store: new PostgresServerMailSettingsStore(storage.postgres),
     config,
@@ -102,6 +105,9 @@ async function main(): Promise<void> {
     onSmtpActivated: async () => {
       if (deliverPendingInvites) {
         await deliverPendingInvites();
+      }
+      if (notifyOutboundMailActivated) {
+        await notifyOutboundMailActivated();
       }
     },
   });
@@ -338,6 +344,9 @@ async function main(): Promise<void> {
     config.enterpriseModulesEnabled = false;
   }
   const enterprisePlugins = enterpriseLoad.plugins;
+  notifyOutboundMailActivated = async () => {
+    await notifyPluginsOutboundMailActivated(enterprisePlugins, logger);
+  };
   const workspaceSharedVaultsService = new WorkspaceSharedVaultsService({
     vaults: storage.repositories.vaults,
     workspaces: storage.repositories.workspaces,
@@ -603,6 +612,7 @@ async function main(): Promise<void> {
     vaultsRepository: storage.repositories.vaults,
     emailTemplates,
     emailSender,
+    usersFindByEmail: (email) => storage.repositories.users.findByEmail(email),
     publicAppBaseUrl: config.publicAppBaseUrl,
     redis: storage.redis,
     geoIp,

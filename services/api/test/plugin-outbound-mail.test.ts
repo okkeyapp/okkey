@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createApiApp } from "../src/app.ts";
 import { deriveSmtpPasswordKey, sealSecret } from "../src/crypto/server-aes.ts";
 import { wipeSecretBytes } from "../src/crypto/secret-lifecycle.ts";
+import { createMemoryRateCounter } from "../src/device/approval-status-rate-limit.ts";
 import {
   RuntimeEmailSender,
   type EmailMessage,
@@ -20,9 +21,11 @@ import type {
 } from "../src/mail-settings/types.ts";
 import {
   createPluginOutboundMailApi,
+  notifyPluginsOutboundMailActivated,
+  PluginOutboundMailError,
   type PluginOutboundEmailMessage,
 } from "../src/plugins/outbound-mail.ts";
-import type { ApiEnterprisePluginContext } from "../src/plugins/types.ts";
+import type { ApiEnterprisePlugin, ApiEnterprisePluginContext } from "../src/plugins/types.ts";
 import { createTestApiConfig } from "./test-api-config.ts";
 
 const SECRET_PASSWORD = "smtp-db-secret-do-not-leak";
@@ -85,9 +88,16 @@ function activeMailRow(config: ReturnType<typeof createTestApiConfig>): ServerMa
   };
 }
 
+function allowRecipient(email: string): (candidate: string) => Promise<{ email: string } | null> {
+  const normalized = email.trim().toLowerCase();
+  return async (candidate) =>
+    candidate.trim().toLowerCase() === normalized ? { email: candidate } : null;
+}
+
 test("createPluginOutboundMailApi: logger provider without mail settings is inactive", async () => {
   const api = createPluginOutboundMailApi({
     config: createTestApiConfig({ emailProvider: "logger" }),
+    pluginId: "test-plugin",
     fallbackFrom: "no-reply@okkey.local",
   });
   assert.equal(await api.isOutboundMailActive(), false);
@@ -133,9 +143,11 @@ test("createPluginOutboundMailApi: verified DB mail settings are active and send
 
   const api = createPluginOutboundMailApi({
     config,
+    pluginId: "license-plugin",
     mailSettings,
     emailSender: runtimeSender,
     fallbackFrom: config.emailFrom,
+    findUserByEmail: allowRecipient("recipient@example.com"),
   });
 
   assert.equal(await api.isOutboundMailActive(), true);
@@ -189,9 +201,11 @@ test("createPluginOutboundMailApi: hanging send is hard-timed out", async () => 
   };
   const api = createPluginOutboundMailApi({
     config: createTestApiConfig({ emailProvider: "smtp", smtpHost: "smtp.example.com" }),
+    pluginId: "timeout-plugin",
     emailSender,
     fallbackFrom: "no-reply@okkey.local",
     sendTimeoutMs: 40,
+    findUserByEmail: allowRecipient("a@example.com"),
   });
   await assert.rejects(
     () =>
@@ -204,6 +218,212 @@ test("createPluginOutboundMailApi: hanging send is hard-timed out", async () => 
     (error: unknown) =>
       error instanceof Error && /timed out after/i.test(error.message),
   );
+});
+
+test("createPluginOutboundMailApi: rate limit per plugin returns typed error and sends nothing", async () => {
+  const sent: EmailMessage[] = [];
+  const emailSender: EmailSender = {
+    async send(message) {
+      sent.push(message);
+    },
+  };
+  const counter = createMemoryRateCounter();
+  const api = createPluginOutboundMailApi({
+    config: createTestApiConfig({
+      pluginOutboundMailRateLimitPerMinute: 2,
+      pluginOutboundMailRateLimitPerDay: 100,
+    }),
+    pluginId: "rate-limited-plugin",
+    emailSender,
+    fallbackFrom: "no-reply@okkey.local",
+    rateLimitCounter: counter,
+    rateLimitPerMinute: 2,
+    findUserByEmail: allowRecipient("admin@example.com"),
+  });
+
+  await api.sendOutboundEmail({
+    to: "admin@example.com",
+    subject: "one",
+    text: "t",
+    html: "<p>t</p>",
+  });
+  await api.sendOutboundEmail({
+    to: "admin@example.com",
+    subject: "two",
+    text: "t",
+    html: "<p>t</p>",
+  });
+  assert.equal(sent.length, 2);
+
+  await assert.rejects(
+    () =>
+      api.sendOutboundEmail({
+        to: "admin@example.com",
+        subject: "three",
+        text: "t",
+        html: "<p>t</p>",
+      }),
+    (error: unknown) =>
+      error instanceof PluginOutboundMailError &&
+      error.code === "PLUGIN_OUTBOUND_MAIL_RATE_LIMITED" &&
+      error.statusCode === 429,
+  );
+  assert.equal(sent.length, 2);
+
+  const otherPlugin = createPluginOutboundMailApi({
+    config: createTestApiConfig({
+      pluginOutboundMailRateLimitPerMinute: 2,
+      pluginOutboundMailRateLimitPerDay: 100,
+    }),
+    pluginId: "other-plugin",
+    emailSender,
+    fallbackFrom: "no-reply@okkey.local",
+    rateLimitCounter: counter,
+    rateLimitPerMinute: 2,
+    findUserByEmail: allowRecipient("admin@example.com"),
+  });
+  await otherPlugin.sendOutboundEmail({
+    to: "admin@example.com",
+    subject: "other",
+    text: "t",
+    html: "<p>t</p>",
+  });
+  assert.equal(sent.length, 3);
+});
+
+test("createPluginOutboundMailApi: daily rate limit returns typed error and sends nothing", async () => {
+  const sent: EmailMessage[] = [];
+  const emailSender: EmailSender = {
+    async send(message) {
+      sent.push(message);
+    },
+  };
+  const api = createPluginOutboundMailApi({
+    config: createTestApiConfig(),
+    pluginId: "daily-limited-plugin",
+    emailSender,
+    fallbackFrom: "no-reply@okkey.local",
+    rateLimitCounter: createMemoryRateCounter(),
+    rateLimitPerMinute: 100,
+    rateLimitPerDay: 1,
+    findUserByEmail: allowRecipient("admin@example.com"),
+  });
+
+  await api.sendOutboundEmail({
+    to: "admin@example.com",
+    subject: "day-one",
+    text: "t",
+    html: "<p>t</p>",
+  });
+  await assert.rejects(
+    () =>
+      api.sendOutboundEmail({
+        to: "admin@example.com",
+        subject: "day-two",
+        text: "t",
+        html: "<p>t</p>",
+      }),
+    (error: unknown) =>
+      error instanceof PluginOutboundMailError &&
+      error.code === "PLUGIN_OUTBOUND_MAIL_RATE_LIMITED",
+  );
+  assert.equal(sent.length, 1);
+});
+
+test("createPluginOutboundMailApi: recipient outside allowlist returns typed error and sends nothing", async () => {
+  const sent: EmailMessage[] = [];
+  const emailSender: EmailSender = {
+    async send(message) {
+      sent.push(message);
+    },
+  };
+  const api = createPluginOutboundMailApi({
+    config: createTestApiConfig({
+      pluginOutboundMailRecipientAllowlist: ["allowed@example.com"],
+    }),
+    pluginId: "allowlist-plugin",
+    emailSender,
+    fallbackFrom: "no-reply@okkey.local",
+    findUserByEmail: allowRecipient("admin@example.com"),
+  });
+
+  await assert.rejects(
+    () =>
+      api.sendOutboundEmail({
+        to: "stranger@evil.example",
+        subject: "blocked",
+        text: "t",
+        html: "<p>t</p>",
+      }),
+    (error: unknown) =>
+      error instanceof PluginOutboundMailError &&
+      error.code === "PLUGIN_OUTBOUND_MAIL_RECIPIENT_NOT_ALLOWED" &&
+      error.statusCode === 403 &&
+      !String(error.message).includes(SECRET_PASSWORD),
+  );
+  assert.equal(sent.length, 0);
+
+  await api.sendOutboundEmail({
+    to: "admin@example.com",
+    subject: "user ok",
+    text: "t",
+    html: "<p>t</p>",
+  });
+  await api.sendOutboundEmail({
+    to: "Allowed@example.com",
+    subject: "allowlist ok",
+    text: "t",
+    html: "<p>t</p>",
+  });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0]?.to, "admin@example.com");
+  assert.equal(sent[1]?.to, "Allowed@example.com");
+});
+
+test("notifyPluginsOutboundMailActivated: optional hook fires for plugins that define it", async () => {
+  const events: string[] = [];
+  const plugins: ApiEnterprisePlugin[] = [
+    {
+      id: "with-hook",
+      register() {},
+      async onOutboundMailActivated() {
+        events.push("with-hook");
+      },
+    },
+    {
+      id: "without-hook",
+      register() {},
+    },
+    {
+      id: "failing-hook",
+      register() {},
+      async onOutboundMailActivated() {
+        events.push("failing-hook-start");
+        throw new Error(`smtp password was ${SECRET_PASSWORD}`);
+      },
+    },
+    {
+      id: "after-failure",
+      register() {},
+      async onOutboundMailActivated() {
+        events.push("after-failure");
+      },
+    },
+  ];
+
+  const warnings: Array<{ message: string; fields: Record<string, unknown> }> = [];
+  await notifyPluginsOutboundMailActivated(plugins, {
+    warn(message, fields) {
+      warnings.push({ message, fields: (fields ?? {}) as Record<string, unknown> });
+    },
+  });
+
+  assert.deepEqual(events, ["with-hook", "failing-hook-start", "after-failure"]);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0]?.message, "plugin onOutboundMailActivated failed");
+  assert.equal(warnings[0]?.fields.pluginId, "failing-hook");
+  assert.equal("cause" in (warnings[0]?.fields ?? {}), false);
+  assert.equal(JSON.stringify(warnings).includes(SECRET_PASSWORD), false);
 });
 
 test("ApiEnterprisePluginContext wires outbound mail without exposing SMTP secrets", async () => {
@@ -252,6 +472,7 @@ test("ApiEnterprisePluginContext wires outbound mail without exposing SMTP secre
         listAccessibleByUser: async () => [],
       },
       emailSender,
+      usersFindByEmail: allowRecipient("plugin@example.com"),
       enterprisePlugins: [
         {
           id: "outbound-mail-test",
@@ -279,6 +500,20 @@ test("ApiEnterprisePluginContext wires outbound mail without exposing SMTP secre
   assert.equal(sent.length, 1);
   assert.equal(sent[0]?.from, "db-from@example.com");
   assert.equal(sent[0]?.to, "plugin@example.com");
+
+  await assert.rejects(
+    () =>
+      pluginCtx.sendOutboundEmail({
+        to: "outsider@example.com",
+        subject: "blocked",
+        text: "body",
+        html: "<p>body</p>",
+      }),
+    (error: unknown) =>
+      error instanceof PluginOutboundMailError &&
+      error.code === "PLUGIN_OUTBOUND_MAIL_RECIPIENT_NOT_ALLOWED",
+  );
+  assert.equal(sent.length, 1);
 
   const surface = JSON.stringify({
     keys: Object.keys(pluginCtx).sort(),
@@ -325,4 +560,20 @@ test("ApiEnterprisePluginContext: logger without mail settings reports inactive"
   await app.pluginsReady;
   assert.ok(ctx);
   assert.equal(await (ctx as ApiEnterprisePluginContext).isOutboundMailActive(), false);
+});
+
+test("ApiEnterprisePlugin.onOutboundMailActivated is optional and typed", () => {
+  const withHook: ApiEnterprisePlugin = {
+    id: "typed-hook",
+    register() {},
+    onOutboundMailActivated() {
+      return undefined;
+    },
+  };
+  const withoutHook: ApiEnterprisePlugin = {
+    id: "typed-no-hook",
+    register() {},
+  };
+  assert.equal(typeof withHook.onOutboundMailActivated, "function");
+  assert.equal(withoutHook.onOutboundMailActivated, undefined);
 });
