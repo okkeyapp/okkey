@@ -2102,7 +2102,7 @@
   "web.productTour.step3.title": "Configurações do espaço de trabalho",
   "web.productTour.step3.body": "Gerencie cofres, membros e preferências de espaço de trabalho aqui.",
   "web.productTour.step4.title": "Dados pessoais",
-  "web.productTour.step4.body": "Criamos um item de dados pessoais para preenchimento automático. Preencha, salve ou feche quando terminar.",
+  "web.productTour.step4.body": "Criamos um item Dados pessoais para preenchimento automático em outros sites. Preencha todos os campos e salve o item.",
   "auth.setup.title": "Configuração inicial",
   "auth.setup.description": "Digite o código de configuração de uso único da saída da instalação ou dos logs da API.",
   "auth.setup.codeLabel": "Código de configuração",

@@ -2102,7 +2102,7 @@
   "web.productTour.step3.title": "Paramètres de l’espace de travail",
   "web.productTour.step3.body": "Gérez ici les coffres, les membres et les préférences de l’espace de travail.",
   "web.productTour.step4.title": "Données personnelles",
-  "web.productTour.step4.body": "Nous avons créé un élément Données personnelles pour le remplissage automatique. Remplissez-le, enregistrez ou fermez lorsque vous avez terminé.",
+  "web.productTour.step4.body": "Nous avons créé un élément Données personnelles pour le remplissage automatique sur d’autres sites. Remplissez tous les champs et enregistrez l’élément.",
   "auth.setup.title": "Configuration initiale",
   "auth.setup.description": "Saisissez le code de configuration à usage unique issu de la sortie d’installation ou des journaux de l’API.",
   "auth.setup.codeLabel": "Code de configuration",
