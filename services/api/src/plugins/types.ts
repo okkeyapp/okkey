@@ -2,7 +2,6 @@ import type { IncomingMessage } from "node:http";
 
 import type { PlanFeature, PlanFeatureWriteDecision } from "@okkey/types";
 
-import type { ApiConfig } from "../config.ts";
 import type { WorkspacePlanEntitlementSource } from "../plan-entitlements.ts";
 import type { EmailTemplateService } from "../email/service.ts";
 import type { HttpApp } from "../http.ts";
@@ -12,15 +11,32 @@ import type { CapsuleAccessSettingsProvider } from "../capsule/access-settings-p
 import type { FixedWindowCounterRedis } from "../storage/fixed-window-counter.ts";
 import type { VaultSharingService } from "../vault-sharing/service.ts";
 import type { PluginOutboundEmailMessage } from "./outbound-mail.ts";
+import type { PluginConfig, PluginDeriveKeyLabel } from "./plugin-config.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
 
-export type { PluginOutboundEmailMessage };
+export type { PluginOutboundEmailMessage, PluginConfig, PluginDeriveKeyLabel };
+export {
+  PLUGIN_DERIVE_KEY_LABELS,
+  buildPluginConfig,
+  createPluginDeriveKey,
+  derivePluginKey,
+} from "./plugin-config.ts";
 
 export type ApiEnterprisePluginContext = {
   app: HttpApp;
-  config: ApiConfig;
+  /**
+   * Allowlisted non-secret config for plugins.
+   * Does not include credentials, session secrets, or sealing keys.
+   * Mutable license / deployment flags stay in sync via the setters below.
+   */
+  config: PluginConfig;
+  /**
+   * HKDF-SHA256 key for a known plugin label (see {@link PluginDeriveKeyLabel}).
+   * Capsule-access approval material: `deriveKey("okkey/plugin/capsule-access/v1")`.
+   */
+  deriveKey(label: PluginDeriveKeyLabel): Buffer;
   /**
    * User id for a trusted device session.
    * An unbound or not-yet-trusted device does not resolve.

@@ -136,7 +136,12 @@ import {
 } from "./routes/workspace-built-in-profiles.ts";
 import { markCallerSessionRecoveryProved } from "./plugins/recovery-session.ts";
 import { createPluginOutboundMailApi } from "./plugins/outbound-mail.ts";
-import type { ApiEnterprisePlugin, ApiEnterprisePluginContext } from "./plugins/types.ts";
+import {
+  buildPluginConfig,
+  createPluginDeriveKey,
+  type ApiEnterprisePlugin,
+  type ApiEnterprisePluginContext,
+} from "./plugins/types.ts";
 import type { QueryExecutor } from "./storage/postgres.ts";
 import type { WorkspaceBuiltInRolesService } from "./workspace-roles/list-service.ts";
 import type { WorkspaceBuiltInProfilesService } from "./workspace-profiles/list-service.ts";
@@ -1625,9 +1630,12 @@ export function createApiApp(
         emailSender: options.emailSender,
         fallbackFrom: config.emailFrom,
       });
+      const pluginConfig = buildPluginConfig(config);
+      const deriveKey = createPluginDeriveKey(config.sessionSecret);
       const registration = plugin.register({
         app,
-        config,
+        config: pluginConfig,
+        deriveKey,
         resolveUserId,
         resolveUserIdAllowUnboundDevice,
         markSessionRecoveryProved: (req, input) => {
@@ -1662,18 +1670,23 @@ export function createApiApp(
           workspacePlanFeatureWriteDecision(config, workspace, feature),
         setEnterpriseLicenseVerified: (verified) => {
           config.enterpriseLicenseVerified = verified;
+          pluginConfig.enterpriseLicenseVerified = verified;
           if (verified) {
             config.enterpriseLicenseLapsed = false;
+            pluginConfig.enterpriseLicenseLapsed = false;
           }
         },
         setEnterpriseLicenseLapsed: (lapsed) => {
           config.enterpriseLicenseLapsed = lapsed;
+          pluginConfig.enterpriseLicenseLapsed = lapsed;
         },
         isOutboundMailActive: () => outboundMail.isOutboundMailActive(),
         sendOutboundEmail: (message) => outboundMail.sendOutboundEmail(message),
         setHostedDeploymentConfirmed: (confirmed) => {
           config.hostedDeploymentConfirmed = confirmed;
+          pluginConfig.hostedDeploymentConfirmed = confirmed;
           config.deploymentMode = effectiveDeploymentMode(config);
+          pluginConfig.deploymentMode = config.deploymentMode;
         },
       });
       if (plugin.capsuleAccessSettings) {
