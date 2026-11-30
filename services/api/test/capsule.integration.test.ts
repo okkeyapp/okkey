@@ -785,11 +785,13 @@ test("integration: password capsule stays usable after downgrade and paid edits 
 
 /**
  * Recipients-only and approval capsules after EE access-settings / provider are gone.
- * Core hashAccessWrite stores recipient hashes; open without a provider still enforces them.
- * approval_required without a provider returns FEATURE_NOT_AVAILABLE on open.
+ * Hosted TEAM unlocks capsuleAccessSettings (plan_tier); core hashAccessWrite stores
+ * recipient hashes when no provider is bound. After FREE downgrade + provider reset,
+ * open still enforces those hashes. approval_required without a provider returns
+ * FEATURE_NOT_AVAILABLE on open.
  */
 test("integration: recipients-only capsule stays usable after modules off; approval_required is denied", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -815,7 +817,7 @@ test("integration: recipients-only capsule stays usable after modules off; appro
   assert.ok(workspaceId);
   await storage.postgres.query("UPDATE workspaces SET plan_tier = 'TEAM' WHERE id = $1", [workspaceId]);
 
-  // No provider: TEAM has capsuleAccessSettings, so create uses core hashAccessWrite.
+  // No provider: hosted TEAM has capsuleAccessSettings, so create uses core hashAccessWrite.
   resetCapsuleAccessSettingsProviderForTests();
 
   const capsules = new CapsuleService({
