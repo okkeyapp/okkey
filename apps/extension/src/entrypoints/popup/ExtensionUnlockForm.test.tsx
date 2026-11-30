@@ -18,8 +18,10 @@ vi.mock("../../lib/initExtensionCrypto", () => ({
   initExtensionCrypto: vi.fn(async () => {}),
 }));
 
+const readExtensionPinUnlockWrap = vi.hoisted(() => vi.fn(async () => null as null | object));
+
 vi.mock("../../lib/extensionDeviceUnlockStore", () => ({
-  readExtensionPinUnlockWrap: vi.fn(async () => null),
+  readExtensionPinUnlockWrap,
 }));
 
 vi.mock("../../lib/pinRateLimit", () => ({
@@ -28,6 +30,10 @@ vi.mock("../../lib/pinRateLimit", () => ({
   recordPinFailure: () => ({ locked: false }),
 }));
 
+import {
+  resetUnwrapUnlockMaterialWithPinForTests,
+  setUnwrapUnlockMaterialWithPinForTests,
+} from "./testStubs/okkeyCrypto";
 import { ExtensionUnlockForm } from "./ExtensionUnlockForm";
 
 function t(key: string): string {
@@ -37,11 +43,15 @@ function t(key: string): string {
 describe("ExtensionUnlockForm biometric lock screen", () => {
   afterEach(() => {
     cleanup();
+    resetUnwrapUnlockMaterialWithPinForTests();
   });
 
   beforeEach(() => {
     tryUnlockExtensionWithBiometrics.mockReset();
     tryUnlockExtensionWithBiometrics.mockResolvedValue({ ok: false, code: "cancelled" });
+    readExtensionPinUnlockWrap.mockReset();
+    readExtensionPinUnlockWrap.mockResolvedValue(null);
+    resetUnwrapUnlockMaterialWithPinForTests();
   });
 
   it("does not show biometric option when wrap is missing", async () => {
@@ -222,5 +232,70 @@ describe("ExtensionUnlockForm biometric lock screen", () => {
     await waitFor(() => {
       expect(tryUnlockExtensionWithBiometrics).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("offline PIN unlock unwraps the local wrap and calls onUnlocked", async () => {
+    const vaultKey = new Uint8Array([9, 8, 7]);
+    const passwordShareC = new Uint8Array([6, 5, 4]);
+    readExtensionPinUnlockWrap.mockResolvedValue({
+      kdfSaltB64: "c2FsdA",
+      ciphertextB64: "Y2lwaGVy",
+    });
+    setUnwrapUnlockMaterialWithPinForTests(async () => ({ vaultKey, passwordShareC }));
+    const onUnlocked = vi.fn(async () => true);
+    const onMasterPasswordUnlock = vi.fn(async () => {});
+    render(
+      <ExtensionUnlockForm
+        userId="user-1"
+        identityBar={null}
+        biometricEnabled={false}
+        hasBioWrap={false}
+        pinEnabled={true}
+        hasPinWrap={true}
+        unlockEpoch={1}
+        t={t}
+        onUnlocked={onUnlocked}
+        onMasterPasswordUnlock={onMasterPasswordUnlock}
+      />,
+    );
+    // Six single-digit cells; filling all digits auto-submits the local PIN unwrap.
+    const digits = await screen.findAllByLabelText("auth.otp.digitAriaLabel");
+    expect(digits).toHaveLength(6);
+    for (let i = 0; i < 6; i++) {
+      fireEvent.change(digits[i]!, { target: { value: String(i + 1) } });
+    }
+    await waitFor(() => {
+      expect(onUnlocked).toHaveBeenCalledTimes(1);
+    });
+    expect(onUnlocked.mock.calls[0]?.[0]).toEqual({ vaultKey, passwordShareC });
+    expect(onMasterPasswordUnlock).not.toHaveBeenCalled();
+    expect(tryUnlockExtensionWithBiometrics).not.toHaveBeenCalled();
+  });
+
+  it("offline master-password unlock submits locally without biometrics", async () => {
+    const onUnlocked = vi.fn(async () => true);
+    const onMasterPasswordUnlock = vi.fn(async () => {});
+    render(
+      <ExtensionUnlockForm
+        userId="user-1"
+        identityBar={null}
+        biometricEnabled={false}
+        hasBioWrap={false}
+        pinEnabled={false}
+        hasPinWrap={false}
+        unlockEpoch={1}
+        t={t}
+        onUnlocked={onUnlocked}
+        onMasterPasswordUnlock={onMasterPasswordUnlock}
+      />,
+    );
+    const password = await screen.findByLabelText("unlock.masterPassword");
+    fireEvent.change(password, { target: { value: "correct horse battery" } });
+    fireEvent.submit(password.closest("form")!);
+    await waitFor(() => {
+      expect(onMasterPasswordUnlock).toHaveBeenCalledWith("correct horse battery");
+    });
+    expect(onUnlocked).not.toHaveBeenCalled();
+    expect(tryUnlockExtensionWithBiometrics).not.toHaveBeenCalled();
   });
 });

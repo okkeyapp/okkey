@@ -42,6 +42,7 @@ import {
 import { Toaster } from "../../components/toaster";
 import { AUTOFILL_MSG } from "../../lib/autofillMessages";
 import { createCoreClient, isUnauthorizedApiError } from "../../lib/api";
+import { formatExtensionPopupError, isSessionOrDeviceAuthFailure } from "../../lib/apiErrors";
 import { applyExtensionStoredTheme } from "../../lib/applyExtensionTheme";
 import {
   buildExtensionAuthStartUrl,
@@ -76,6 +77,12 @@ import {
   upgradeExtensionMlDsaIdentity,
   wipeUnlockSecrets,
 } from "../../lib/extensionUnlock";
+import {
+  extensionVaultCacheIsUsable,
+  resolveExtensionTrustErrorBoot,
+  shouldPollExtensionTrustRecovery,
+  shouldReloadVaultAfterTrustRecovery,
+} from "../../lib/extensionOfflineBoot";
 import { initExtensionCrypto } from "../../lib/initExtensionCrypto";
 import {
   loadExtensionLocale,
@@ -211,6 +218,8 @@ export function PopupApp() {
   const [pinEnabled, setPinEnabled] = useState(false);
   const [hasPinWrap, setHasPinWrap] = useState(false);
   const [unlockEpoch, setUnlockEpoch] = useState(0);
+  /** Bumps when trust recovers while already unlocked so VaultPopup remounts and reloads data. */
+  const [vaultReloadEpoch, setVaultReloadEpoch] = useState(0);
   const [unlockSecrets, setUnlockSecrets] = useState<UnlockWithMasterPasswordResult | null>(null);
   const [encryptedPrivateKeyPayload, setEncryptedPrivateKeyPayload] = useState<string | null>(null);
   const [vaultIdleLockMs, setVaultIdleLockMs] = useState(DEFAULT_EXTENSION_IDLE_LOCK_MS);
@@ -409,6 +418,18 @@ export function PopupApp() {
       }
       setTrust(snapshot);
       if (snapshot.status === "trusted") {
+        // Trust recovered while already unlocked (offline unlock → server back).
+        // Keep in-memory secrets (no second biometric / PIN) and remount vault data.
+        if (
+          shouldReloadVaultAfterTrustRecovery({
+            nextTrustStatus: snapshot.status,
+            hasUnlockSecrets: Boolean(unlockSecretsRef.current),
+          })
+        ) {
+          setError(null);
+          setVaultReloadEpoch((n) => n + 1);
+          return;
+        }
         if (userId) {
           const restored = await tryRestoreUnlockSession(userId);
           if (restored) {
@@ -417,7 +438,45 @@ export function PopupApp() {
         }
         setScreen("unlock");
       } else if (snapshot.status === "error") {
-        // Drop unlock / pending-save material; keep account session so the user can retry.
+        // Offline unlock only when listDevices failed as unreachable (transport /
+        // timeout / 5xx). Auth answers are thrown earlier; other server errors
+        // keep the error screen (Back → wipe → sign-in).
+        const bootScreen = resolveExtensionTrustErrorBoot({
+          hasLocalVaultCache: extensionVaultCacheIsUsable(
+            userId ? await readExtensionVaultBundle(userId) : null,
+          ),
+          serverUnreachable: snapshot.serverUnreachable === true,
+        });
+        if (bootScreen === "unlock" && userId) {
+          // Already unlocked offline — do not tear down vault on a poll that still fails.
+          if (unlockSecretsRef.current) {
+            setError(null);
+            return;
+          }
+          // Same chrome.storage.session idle rules as trusted boot — no new
+          // persistence and no timeout extension; stale session → lock screen.
+          const restored = await tryRestoreUnlockSession(userId);
+          if (restored) {
+            return;
+          }
+          wipeUnlockSecrets(unlockSecretsRef.current);
+          unlockSecretsRef.current = null;
+          setUnlockSecrets(null);
+          setEncryptedPrivateKeyPayload(null);
+          setError(null);
+          setScreen("unlock");
+          return;
+        }
+        if (bootScreen === "sign-in") {
+          wipeUnlockSecrets(unlockSecretsRef.current);
+          unlockSecretsRef.current = null;
+          setUnlockSecrets(null);
+          setEncryptedPrivateKeyPayload(null);
+          void clearExtensionSessionArea();
+          setError(null);
+          setScreen("server");
+          return;
+        }
         wipeUnlockSecrets(unlockSecretsRef.current);
         unlockSecretsRef.current = null;
         setUnlockSecrets(null);
@@ -461,7 +520,7 @@ export function PopupApp() {
         });
         await applyTrustSnapshot(snapshot, userId);
         void loadIdentity(apiBaseUrl, accessToken, userId).catch(async (err: unknown) => {
-          if (!isUnauthorizedApiError(err)) {
+          if (!isSessionOrDeviceAuthFailure(err)) {
             return;
           }
           // Profile stays closed until the device is trusted. Device list already
@@ -472,7 +531,7 @@ export function PopupApp() {
           await wipeLocalAndReset();
         });
       } catch (err: unknown) {
-        if (isUnauthorizedApiError(err)) {
+        if (isSessionOrDeviceAuthFailure(err) || isUnauthorizedApiError(err)) {
           await wipeLocalAndReset();
           return;
         }
@@ -683,6 +742,28 @@ export function PopupApp() {
     }, 4_000);
     return () => window.clearInterval(timer);
   }, [screen, profile, session, trust?.deviceId, applyTrustSnapshot]);
+
+  // Offline unlock: when trust failed as unreachable at popup open but a local
+  // cache exists, keep probing so a reachable server restores trusted flow.
+  useEffect(() => {
+    if (
+      !shouldPollExtensionTrustRecovery({
+        screen,
+        trustStatus: trust?.status,
+        serverUnreachable: trust?.serverUnreachable,
+      }) ||
+      !profile ||
+      !session
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void refreshTrust(profile.apiBaseUrl, session.access_token, session.user_id).catch(() => {
+        /* still offline — stay on unlock/vault */
+      });
+    }, 4_000);
+    return () => window.clearInterval(timer);
+  }, [screen, profile, session, trust?.status, trust?.serverUnreachable, refreshTrust]);
 
   useEffect(() => {
     if (screen !== "pending" || !profile || !session) {
@@ -974,8 +1055,9 @@ export function PopupApp() {
           toast.error(t("clientUpgrade.title"), { description: t("clientUpgrade.body") });
           return;
         }
-        const message = err instanceof Error ? err.message : String(err);
-        toast.error(t("unlock.errorTitle"), { description: message });
+        toast.error(t("unlock.errorTitle"), {
+          description: formatExtensionPopupError(err, t),
+        });
       }
     },
     [finishUnlockWithSecrets, profile, session, t],
@@ -1281,6 +1363,7 @@ export function PopupApp() {
     return (
       <PopupFrame>
         <VaultPopup
+          key={`vault-${vaultReloadEpoch}`}
           core={vaultCore}
           userId={session.user_id}
           accessToken={session.access_token}
