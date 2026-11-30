@@ -76,6 +76,11 @@ import {
   upgradeExtensionMlDsaIdentity,
   wipeUnlockSecrets,
 } from "../../lib/extensionUnlock";
+import {
+  extensionVaultCacheIsUsable,
+  resolveExtensionTrustErrorBoot,
+  shouldPollExtensionTrustRecovery,
+} from "../../lib/extensionOfflineBoot";
 import { initExtensionCrypto } from "../../lib/initExtensionCrypto";
 import {
   loadExtensionLocale,
@@ -409,6 +414,12 @@ export function PopupApp() {
       }
       setTrust(snapshot);
       if (snapshot.status === "trusted") {
+        // Trust recovered while already unlocked (offline unlock → server back).
+        // Do not force the lock screen and drop in-memory secrets.
+        if (unlockSecretsRef.current) {
+          setError(null);
+          return;
+        }
         if (userId) {
           const restored = await tryRestoreUnlockSession(userId);
           if (restored) {
@@ -417,16 +428,37 @@ export function PopupApp() {
         }
         setScreen("unlock");
       } else if (snapshot.status === "error") {
-        // Drop unlock / pending-save material; keep account session so the user can retry.
+        // Transient listDevices / network failure. With a local encrypted vault
+        // cache, fail open to the lock screen (same offline unlock model as web
+        // after idle lock). Without a cache, show sign-in — never unlock empty.
+        const bundle = userId ? await readExtensionVaultBundle(userId) : null;
+        const hasLocalVaultCache = extensionVaultCacheIsUsable(bundle);
+        const bootScreen = resolveExtensionTrustErrorBoot({ hasLocalVaultCache });
+        if (bootScreen === "unlock" && userId) {
+          // Already unlocked offline — do not tear down vault on a poll that still fails.
+          if (unlockSecretsRef.current) {
+            setError(null);
+            return;
+          }
+          const restored = await tryRestoreUnlockSession(userId);
+          if (restored) {
+            return;
+          }
+          wipeUnlockSecrets(unlockSecretsRef.current);
+          unlockSecretsRef.current = null;
+          setUnlockSecrets(null);
+          setEncryptedPrivateKeyPayload(null);
+          setError(null);
+          setScreen("unlock");
+          return;
+        }
         wipeUnlockSecrets(unlockSecretsRef.current);
         unlockSecretsRef.current = null;
         setUnlockSecrets(null);
         setEncryptedPrivateKeyPayload(null);
         void clearExtensionSessionArea();
-        const message = snapshot.errorMessage ?? "Device registration failed";
-        setError(message);
-        toast.error(message);
-        setScreen("error");
+        setError(null);
+        setScreen("server");
       } else if (snapshot.status === "pending" || snapshot.status === "checking") {
         // Defense in depth: unlock secrets must not survive lost device trust
         // (e.g. web revoke → re-pending) even if resolve already cleared session.
@@ -683,6 +715,24 @@ export function PopupApp() {
     }, 4_000);
     return () => window.clearInterval(timer);
   }, [screen, profile, session, trust?.deviceId, applyTrustSnapshot]);
+
+  // Offline unlock: when trust failed at popup open but a local cache exists,
+  // keep probing so a reachable server restores the normal trusted flow.
+  useEffect(() => {
+    if (
+      !shouldPollExtensionTrustRecovery({ screen, trustStatus: trust?.status }) ||
+      !profile ||
+      !session
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void refreshTrust(profile.apiBaseUrl, session.access_token, session.user_id).catch(() => {
+        /* still offline — stay on unlock/vault */
+      });
+    }, 4_000);
+    return () => window.clearInterval(timer);
+  }, [screen, profile, session, trust?.status, refreshTrust]);
 
   useEffect(() => {
     if (screen !== "pending" || !profile || !session) {
