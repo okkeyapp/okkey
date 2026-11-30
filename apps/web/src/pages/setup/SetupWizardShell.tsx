@@ -3,19 +3,27 @@ import {
   authShellRootClassName,
   BodyGradient,
   cn,
+  PopupMobileMenu,
+  popupChromeSurfaceClassName,
+  popupFooterActionsClassName,
+  popupFooterShadowClassName,
   safeAreaPaddingClassName,
+  ScrollArea,
+  type PopupMenu,
 } from "@okkey/ui";
+import { useRef, type ComponentType, type ReactNode, type SVGProps } from "react";
+
 import {
-  Check,
-  KeyRound,
-  Lock,
-  Mail,
-  Server,
-  Shield,
-  UserRound,
-  type LucideIcon,
-} from "lucide-react";
-import type { ReactNode } from "react";
+  useRadixScrollAreaScrolled,
+  useRadixScrollAreaScrollEdges,
+} from "../../hooks/useRadixScrollAreaScrolled";
+import {
+  SetupMailIcon,
+  SetupRecoveryKeyIcon,
+  SetupServerIcon,
+  SetupShieldCheckIcon,
+  SetupWorkspaceIcon,
+} from "./setupWizardIcons";
 
 export type SetupWizardNavStep = "mail" | "server" | "owner" | "password" | "recovery";
 
@@ -27,13 +35,21 @@ export const SETUP_WIZARD_NAV_STEPS: readonly SetupWizardNavStep[] = [
   "recovery",
 ] as const;
 
-const STEP_ICONS: Record<SetupWizardNavStep, LucideIcon> = {
-  mail: Mail,
-  server: Server,
-  owner: UserRound,
-  password: Lock,
-  recovery: KeyRound,
+const STEP_ICONS: Record<SetupWizardNavStep, ComponentType<SVGProps<SVGSVGElement>>> = {
+  mail: SetupMailIcon,
+  server: SetupServerIcon,
+  owner: SetupWorkspaceIcon,
+  password: SetupShieldCheckIcon,
+  recovery: SetupRecoveryKeyIcon,
 };
+
+/** Content card chrome — independent from the transparent sidebar. */
+const setupContentChromeClassName = cn(
+  "rounded-xl bg-background text-foreground",
+  "shadow-[0_1px_3px_hsl(var(--shadow)/0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]",
+  "max-md:rounded-none max-md:shadow-none",
+  "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+);
 
 type SetupWizardShellProps = {
   activeStep: SetupWizardNavStep;
@@ -52,8 +68,8 @@ function stepIndex(step: SetupWizardNavStep): number {
 }
 
 /**
- * Post-code setup wizard chrome: auth gradient background, centered max-width
- * container with a step sidebar (collapses on narrow screens).
+ * Setup wizard: transparent independent sidebar + content card with border/shadow.
+ * Only the content column scrolls; footer stays in the content card.
  */
 export function SetupWizardShell({
   activeStep,
@@ -65,6 +81,32 @@ export function SetupWizardShell({
   children,
   footer,
 }: SetupWizardShellProps) {
+  const contentScrollAreaRef = useRef<HTMLDivElement>(null);
+  const headerScrolled = useRadixScrollAreaScrolled(contentScrollAreaRef, 0);
+  const scrollEdges = useRadixScrollAreaScrollEdges(contentScrollAreaRef, activeStep);
+  const hasDescription = description != null && description !== "";
+
+  const menu: PopupMenu = {
+    label: t("web.setupWizard.shellTitle"),
+    activeItemId: activeStep,
+    items: SETUP_WIZARD_NAV_STEPS.map((step) => {
+      const index = stepIndex(step);
+      const reachable = index <= reachableIndex;
+      const Icon = STEP_ICONS[step];
+      return {
+        id: step,
+        label: t(`web.setupWizard.step.${step}.title`),
+        icon: <Icon className="size-4" />,
+        disabled: !reachable,
+        onSelect: () => {
+          if (reachable) {
+            onSelectStep(step);
+          }
+        },
+      };
+    }),
+  };
+
   return (
     <div
       className={cn(
@@ -72,106 +114,107 @@ export function SetupWizardShell({
         authShellRootClassName,
         safeAreaPaddingClassName,
       )}
+      data-testid="setup-wizard-shell"
     >
       <BodyGradient />
-      <div className="relative z-[1] flex min-h-0 flex-1 flex-col overflow-y-auto px-[30px] py-[30px]">
+      <div className="relative z-[1] flex min-h-0 w-full flex-1 flex-col items-center justify-center p-[15px] max-md:p-0">
         <div
           className={cn(
-            "mx-auto flex w-full max-w-[1200px] flex-1 flex-col overflow-hidden rounded-2xl",
-            "border border-border bg-card text-card-foreground shadow-sm",
-            "lg:flex-row",
+            "mx-auto flex h-[calc(100dvh-30px)] w-full max-w-[min(900px,calc(100vw-30px))]",
+            "max-md:mx-0 max-md:h-dvh max-md:max-w-none",
           )}
-          data-testid="setup-wizard-shell"
         >
           <aside
-            className="flex w-full shrink-0 flex-col gap-4 border-b border-border p-4 lg:w-[280px] lg:border-b-0 lg:border-r lg:p-5"
+            className="hidden w-60 shrink-0 self-start p-2 md:block"
             aria-label={t("web.setupWizard.sidebarAria")}
           >
-            <div className="flex items-center gap-2 px-1">
-              <Shield className="size-5 shrink-0 text-copy-secondary" aria-hidden />
-              <div className="min-w-0">
-                <p className="okkey-small font-semibold text-copy-primary">
-                  {t("web.setupWizard.shellTitle")}
-                </p>
-                <p className="text-xs text-copy-secondary">{t("web.setupWizard.shellSubtitle")}</p>
-              </div>
+            <div className="h-8 min-w-0 px-2 text-xs font-medium leading-8 text-muted-foreground">
+              <span className="block truncate">{t("web.setupWizard.shellTitle")}</span>
             </div>
-
-            <nav className="min-w-0">
-              <ol className="flex flex-row gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
-                {SETUP_WIZARD_NAV_STEPS.map((step) => {
-                  const index = stepIndex(step);
-                  const active = step === activeStep;
-                  const completed = index < reachableIndex && !active;
-                  const reachable = index <= reachableIndex;
-                  const Icon = STEP_ICONS[step];
-                  return (
-                    <li key={step} className="min-w-[11rem] shrink-0 lg:min-w-0">
-                      <button
-                        type="button"
-                        disabled={!reachable}
-                        aria-current={active ? "step" : undefined}
-                        onClick={() => {
-                          if (reachable) {
-                            onSelectStep(step);
-                          }
-                        }}
-                        className={cn(
-                          "flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
-                          active && "bg-muted",
-                          !active && reachable && "hover:bg-muted/70",
-                          !reachable && "cursor-not-allowed opacity-50",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border",
-                            active && "border-border bg-background text-copy-primary",
-                            completed && "border-transparent bg-primary/10 text-primary",
-                            !active && !completed && "border-border text-copy-secondary",
-                          )}
-                        >
-                          {completed ? (
-                            <Check className="size-4" aria-hidden />
-                          ) : (
-                            <Icon className="size-4" aria-hidden />
-                          )}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium text-copy-primary">
-                            {t(`web.setupWizard.step.${step}.title`)}
-                          </span>
-                          <span className="mt-0.5 block text-xs text-copy-secondary">
-                            {t(`web.setupWizard.step.${step}.description`)}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </nav>
+            <ul className="flex min-w-0 flex-col gap-1">
+              {SETUP_WIZARD_NAV_STEPS.map((step) => {
+                const index = stepIndex(step);
+                const active = step === activeStep;
+                const reachable = index <= reachableIndex;
+                const Icon = STEP_ICONS[step];
+                return (
+                  <li key={step}>
+                    <button
+                      type="button"
+                      disabled={!reachable}
+                      aria-current={active ? "step" : undefined}
+                      onClick={() => {
+                        if (reachable) {
+                          onSelectStep(step);
+                        }
+                      }}
+                      className={cn(
+                        "flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground outline-none transition-[background-color,color]",
+                        "hover:bg-[rgba(0,0,0,0.05)] focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-[rgba(255,255,255,0.08)]",
+                        active && "bg-[rgba(0,0,0,0.05)] font-medium dark:bg-[rgba(255,255,255,0.08)]",
+                        !reachable && "pointer-events-none opacity-50",
+                      )}
+                    >
+                      <Icon className="size-4 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {t(`web.setupWizard.step.${step}.title`)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </aside>
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <header className="flex flex-col gap-1 border-b border-border px-5 py-4 sm:px-8 sm:py-5">
-              <div className="flex items-center gap-2 text-copy-secondary">
-                {(() => {
-                  const Icon = STEP_ICONS[activeStep];
-                  return <Icon className="size-4 shrink-0" aria-hidden />;
-                })()}
-                <span className="okkey-small">{t(`web.setupWizard.step.${activeStep}.title`)}</span>
-              </div>
-              <h1 className="text-2xl font-semibold tracking-tight text-copy-primary">{title}</h1>
-              {description != null && description !== "" ? (
-                <p className="okkey-body max-w-2xl text-copy-secondary">{description}</p>
-              ) : null}
-            </header>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6">
-              {children}
+          <div className={setupContentChromeClassName}>
+            <div
+              className={cn(
+                popupChromeSurfaceClassName,
+                headerScrolled &&
+                  "shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_0_0_rgb(255_255_255/0.12)]",
+                "hidden shrink-0 px-4 pb-4 pt-4 md:block",
+              )}
+            >
+              <h1 id="setup-wizard-title" className="text-base font-semibold leading-6 text-foreground">
+                {title}
+              </h1>
             </div>
+
+            <div
+              className={cn(
+                popupChromeSurfaceClassName,
+                headerScrolled &&
+                  "shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_0_0_rgb(255_255_255/0.12)]",
+                "shrink-0 border-b border-border px-4 pb-4 pt-4 md:hidden",
+              )}
+            >
+              <PopupMobileMenu menu={menu} />
+            </div>
+
+            <ScrollArea ref={contentScrollAreaRef} className="min-h-0 flex-1 max-h-full">
+              <div className="px-4 pt-4 md:hidden">
+                <h1 className="text-base font-semibold leading-6 text-foreground">{title}</h1>
+              </div>
+              {hasDescription ? (
+                <div className="px-4 pb-6 pt-2 md:pt-0">
+                  <p className="text-sm leading-5 text-muted-foreground">{description}</p>
+                </div>
+              ) : null}
+              <div className={cn("px-4 pb-4", hasDescription ? "pt-0" : "pt-4")}>{children}</div>
+            </ScrollArea>
+
             {footer != null ? (
-              <div className="border-t border-border px-5 py-4 sm:px-8">{footer}</div>
+              <div
+                className={cn(
+                  popupChromeSurfaceClassName,
+                  popupFooterShadowClassName(scrollEdges.fromBottom),
+                  "flex w-full min-w-0 shrink-0 flex-wrap items-center justify-end gap-2",
+                  "max-sm:flex-col max-sm:items-stretch",
+                  "px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] md:pb-4",
+                )}
+              >
+                <div className={popupFooterActionsClassName}>{footer}</div>
+              </div>
             ) : null}
           </div>
         </div>

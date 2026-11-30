@@ -180,8 +180,11 @@ async function advanceToPasswordStep() {
 
   const email = await screen.findByLabelText("web.setupWizard.ownerEmail");
   fireEvent.change(email, { target: { value: "owner@example.com" } });
-  fireEvent.change(screen.getByLabelText("web.setupWizard.workspaceName"), {
+  fireEvent.change(screen.getByLabelText("web.workspaceSettings.general.nameLabel"), {
     target: { value: "Acme" },
+  });
+  fireEvent.change(screen.getByLabelText("web.setupWizard.firstName"), {
+    target: { value: "Ada" },
   });
   fireEvent.click(screen.getByRole("button", { name: "web.setupWizard.ownerNext" }));
 

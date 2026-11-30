@@ -1,3 +1,4 @@
+import { ApiRequestError } from "@okkey/api";
 import {
   buildRegistrationCryptoArtifacts,
   deriveLoginKey,
@@ -21,20 +22,22 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
+  cn,
   Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SettingsFieldRow,
   Spinner,
 } from "@okkey/ui";
+import { clearSplitKeyShareWrapKey, persistSplitKeyShareWrapKey } from "@okkey/vault";
 import { Check, Copy, Download } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type SVGProps } from "react";
 import { flushSync } from "react-dom";
 import { Navigate, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { clearSplitKeyShareWrapKey, persistSplitKeyShareWrapKey } from "@okkey/vault";
 
 import { createAuthenticatedCoreClient } from "../../api/client";
 import AppShellLayout from "../../components/app-shell/AppShellLayout";
@@ -61,6 +64,7 @@ import {
   type SetupSmtpProviderDto,
 } from "../../setup/setupApi";
 import { SETUP_CODE_LENGTH, SetupCodeInput } from "./SetupCodeInput";
+import SetupInviteEmailsTagsInput from "./SetupInviteEmailsTagsInput";
 import {
   SETUP_WIZARD_NAV_STEPS,
   SetupWizardShell,
@@ -77,6 +81,39 @@ import {
   setupLogoUploadDecision,
   shouldWipeLogoMaterialsOnUnmount,
 } from "./setupLogoUpload";
+
+/** Same practical check as setup API `isValidEmail` / invite tags. */
+function isValidOwnerEmail(email: string): boolean {
+  const trimmed = email.trim();
+  return trimmed.length > 0 && trimmed.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
+function isValidSmtpPort(port: string): boolean {
+  const trimmed = port.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const n = Number(trimmed);
+  return Number.isInteger(n) && n >= 1 && n <= 65535;
+}
+
+/** Destructive chrome for required-field errors (blur / submit). */
+function inputErrorClassName(show: boolean): string | undefined {
+  return show
+    ? "border-destructive shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] focus-visible:ring-0"
+    : undefined;
+}
+
+type MailTestRequiredField = "smtpHost" | "smtpPort" | "emailFrom" | "testRecipient";
+
+type MailTestFieldErrors = Record<MailTestRequiredField, boolean>;
+
+const EMPTY_MAIL_TEST_FIELD_ERRORS: MailTestFieldErrors = {
+  smtpHost: false,
+  smtpPort: false,
+  emailFrom: false,
+  testRecipient: false,
+};
 
 type WizardStep =
   | "code"
@@ -109,6 +146,10 @@ const TLS_MODES: SmtpTlsMode[] = ["none", "starttls", "tls"];
 const TEST_EMAIL_TIMEOUT_SECONDS = 30;
 const TEST_EMAIL_CLIENT_TIMEOUT_MS = TEST_EMAIL_TIMEOUT_SECONDS * 1000 + 1_500;
 const RECOVERY_COPY_SUCCESS_MS = 3000;
+
+function FieldDivider() {
+  return <div className="my-4 border-t border-border" aria-hidden />;
+}
 
 function RequirementCheckIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -166,15 +207,20 @@ export default function SetupWizardPage() {
   const [testing, setTesting] = useState(false);
   const [testSecondsLeft, setTestSecondsLeft] = useState(TEST_EMAIL_TIMEOUT_SECONDS);
   const [testFailedMessage, setTestFailedMessage] = useState<string | null>(null);
+  const [mailTestFieldErrors, setMailTestFieldErrors] = useState<MailTestFieldErrors>(
+    EMPTY_MAIL_TEST_FIELD_ERRORS,
+  );
 
   const [publicAppUrl, setPublicAppUrl] = useState("");
 
   const [ownerEmail, setOwnerEmail] = useState("");
+  /** Show email field error chrome after blur with an invalid value; cleared on focus. */
+  const [ownerEmailShowError, setOwnerEmailShowError] = useState(false);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
   const [tileColor, setTileColor] = useState(DEFAULT_WORKSPACE_TILE_COLOR);
-  const [inviteEmails, setInviteEmails] = useState("");
+  const [inviteEmails, setInviteEmails] = useState<string[]>([]);
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
   const [logoFileName, setLogoFileName] = useState<string | null>(null);
   const logoPlaintextRef = useRef<Uint8Array | null>(null);
@@ -324,6 +370,7 @@ export default function SetupWizardPage() {
       smtp_tls_mode: smtpTlsMode,
       smtp_username: smtpUsername.trim(),
       email_from: emailFrom.trim(),
+      public_app_url: publicAppUrl.trim(),
       ...(smtpPassword.trim() ? { password: smtpPassword.trim() } : {}),
     };
   }
@@ -383,15 +430,32 @@ export default function SetupWizardPage() {
     setUsernamePlaceholder(next.usernamePlaceholder);
   }
 
+  function clearMailTestFieldError(field: MailTestRequiredField) {
+    setMailTestFieldErrors((prev) => (prev[field] ? { ...prev, [field]: false } : prev));
+  }
+
+  function collectMailTestFieldErrors(): MailTestFieldErrors {
+    return {
+      smtpHost: !smtpHost.trim(),
+      smtpPort: !isValidSmtpPort(smtpPort),
+      emailFrom: !isValidOwnerEmail(emailFrom),
+      testRecipient: !isValidOwnerEmail(testRecipient),
+    };
+  }
+
   async function handleTestEmail() {
     if (!setupToken || testing || busy) {
       return;
     }
-    const recipient = testRecipient.trim() || ownerEmail.trim();
-    if (!recipient) {
-      setTestFailedMessage(t("web.setupWizard.mailRecipient"));
+    const fieldErrors = collectMailTestFieldErrors();
+    const hasFieldErrors = Object.values(fieldErrors).some(Boolean);
+    if (hasFieldErrors) {
+      setMailTestFieldErrors(fieldErrors);
+      setTestFailedMessage(null);
       return;
     }
+    const recipient = testRecipient.trim();
+    setMailTestFieldErrors(EMPTY_MAIL_TEST_FIELD_ERRORS);
     setTesting(true);
     setTestFailedMessage(null);
     let timedOut = false;
@@ -463,8 +527,8 @@ export default function SetupWizardPage() {
     }
   }
 
-  async function handleServerContinue(e: FormEvent) {
-    e.preventDefault();
+  async function handleServerContinue(e?: FormEvent) {
+    e?.preventDefault();
     if (!setupToken) {
       return;
     }
@@ -482,13 +546,17 @@ export default function SetupWizardPage() {
     }
   }
 
-  async function handleOwnerContinue(e: FormEvent) {
-    e.preventDefault();
+  async function handleOwnerContinue(e?: FormEvent) {
+    e?.preventDefault();
     if (!setupToken) {
       return;
     }
     const email = ownerEmail.trim();
-    if (!email || !workspaceName.trim()) {
+    const name = firstName.trim();
+    if (!isValidOwnerEmail(email) || !workspaceName.trim() || !name) {
+      if (!isValidOwnerEmail(email)) {
+        setError(t("auth.email.errorInvalidEmail"));
+      }
       return;
     }
     setBusy(true);
@@ -497,7 +565,7 @@ export default function SetupWizardPage() {
       const begun = await setupApi.beginRegistration(setupToken, email);
       updateLocalProfile({
         email: begun.email,
-        firstName: firstName.trim(),
+        firstName: name,
         lastName: lastName.trim(),
       });
       if (!testRecipient.trim()) {
@@ -520,7 +588,18 @@ export default function SetupWizardPage() {
       setRegistrationAuthStateId(begun.auth_state_id);
       setResumeMode(false);
       setStep("password");
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiRequestError) {
+        const code = err.body.error;
+        if (code === "INVALID_EMAIL") {
+          setError(t("auth.email.errorInvalidEmail"));
+          return;
+        }
+        if (code === "EMAIL_TAKEN") {
+          setError(t("auth.registration.errorAlreadyRegistered"));
+          return;
+        }
+      }
       setError(t("auth.setup.errorGeneric"));
     } finally {
       setBusy(false);
@@ -649,8 +728,8 @@ export default function SetupWizardPage() {
     }
   }
 
-  async function handlePasswordSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handlePasswordSubmit(e?: FormEvent) {
+    e?.preventDefault();
     if (!authStateId || busy) {
       return;
     }
@@ -833,8 +912,7 @@ export default function SetupWizardPage() {
     });
     try {
       const invitations = inviteEmails
-        .split(/[\n,;]+/)
-        .map((line) => line.trim())
+        .map((email) => email.trim().toLowerCase())
         .filter(Boolean)
         .map((email) => ({ email, role_builtin_id: "user" as const }));
       const finished = await setupApi.finish(setupToken, {
@@ -1066,204 +1144,329 @@ export default function SetupWizardPage() {
       ) : null}
 
       {step === "enrollFailed" || step === "registerFailed" ? (
-        <div className="flex w-full flex-col gap-6" data-testid="setup-device-registration-failed">
-          <Button
-            type="button"
-            className="w-full"
-            disabled={busy}
-            onClick={() => void retryDeviceRegistration()}
-          >
-            {t("web.setupWizard.deviceRegistration.retry")}
-          </Button>
-        </div>
+        <div data-testid="setup-device-registration-failed" />
       ) : null}
 
       {step === "mail" ? (
-        <div className="flex w-full flex-col gap-6" data-testid="setup-mail-step">
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.setupWizard.mailProvider")}</span>
-            <Select value={providerId} onValueChange={applyProvider} disabled={busy || testing}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {providers.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {t(`web.setupWizard.provider.${p.id}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.workspaceSettings.serverMail.smtpHost")}</span>
-            <Input value={smtpHost} onChange={(e) => setSmtpHost(e.target.value)} disabled={busy || testing} />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.workspaceSettings.serverMail.smtpPort")}</span>
-            <Input value={smtpPort} onChange={(e) => setSmtpPort(e.target.value)} disabled={busy || testing} />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.workspaceSettings.serverMail.tlsMode")}</span>
-            <Select
-              value={smtpTlsMode}
-              onValueChange={(v) => setSmtpTlsMode(v as SmtpTlsMode)}
-              disabled={busy || testing}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {TLS_MODES.map((mode) => (
-                  <SelectItem key={mode} value={mode}>
-                    {t(`web.workspaceSettings.serverMail.tls.${mode}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.workspaceSettings.serverMail.username")}</span>
-            <Input
-              value={smtpUsername}
-              onChange={(e) => setSmtpUsername(e.target.value)}
-              placeholder={usernamePlaceholder || undefined}
-              disabled={busy || testing}
-              autoComplete="username"
-            />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.workspaceSettings.serverMail.password")}</span>
-            <Input
-              type="password"
-              value={smtpPassword}
-              onChange={(e) => setSmtpPassword(e.target.value)}
-              placeholder={passwordSet ? "••••••••" : undefined}
-              disabled={busy || testing}
-              autoComplete="new-password"
-            />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.workspaceSettings.serverMail.emailFrom")}</span>
-            <Input value={emailFrom} onChange={(e) => setEmailFrom(e.target.value)} disabled={busy || testing} />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <label
-              htmlFor="setup-mail-recipient"
-              className="okkey-small font-medium text-copy-primary"
-            >
+        <div className="flex flex-col" data-testid="setup-mail-step">
+          <Alert
+            variant={smtpActive ? "info" : "error"}
+            className="mb-4"
+            data-testid="setup-mail-status"
+          >
+            <AlertDescription>
+              {smtpActive
+                ? t("web.workspaceSettings.serverMail.statusActive")
+                : t("web.workspaceSettings.serverMail.statusInactive")}
+            </AlertDescription>
+          </Alert>
+
+          <SettingsFieldRow
+            control={
+              <Select value={providerId} onValueChange={applyProvider} disabled={busy || testing}>
+                <SelectTrigger id="setup-mail-provider" className="h-9 w-full shrink-0 sm:w-[250px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {t(`web.setupWizard.provider.${p.id}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+          >
+            <label htmlFor="setup-mail-provider" className="text-sm font-medium text-foreground">
+              {t("web.setupWizard.mailProvider")}
+            </label>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-mail-host"
+                className={cn(
+                  "w-full shrink-0 sm:w-[250px]",
+                  inputErrorClassName(mailTestFieldErrors.smtpHost),
+                )}
+                value={smtpHost}
+                autoComplete="off"
+                disabled={busy || testing}
+                required
+                aria-invalid={mailTestFieldErrors.smtpHost || undefined}
+                onFocus={() => clearMailTestFieldError("smtpHost")}
+                onChange={(e) => {
+                  setSmtpHost(e.target.value);
+                  if (e.target.value.trim()) {
+                    clearMailTestFieldError("smtpHost");
+                  }
+                }}
+              />
+            }
+          >
+            <label htmlFor="setup-mail-host" className="text-sm font-medium text-foreground">
+              {t("web.workspaceSettings.serverMail.smtpHost")}
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("web.workspaceSettings.serverMail.smtpHostDescription")}
+            </p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-mail-port"
+                className={cn(
+                  "w-full shrink-0 sm:w-[150px]",
+                  inputErrorClassName(mailTestFieldErrors.smtpPort),
+                )}
+                inputMode="numeric"
+                value={smtpPort}
+                disabled={busy || testing}
+                required
+                aria-invalid={mailTestFieldErrors.smtpPort || undefined}
+                onFocus={() => clearMailTestFieldError("smtpPort")}
+                onChange={(e) => {
+                  const next = e.target.value.replace(/[^\d]/g, "");
+                  setSmtpPort(next);
+                  if (isValidSmtpPort(next)) {
+                    clearMailTestFieldError("smtpPort");
+                  }
+                }}
+              />
+            }
+          >
+            <label htmlFor="setup-mail-port" className="text-sm font-medium text-foreground">
+              {t("web.workspaceSettings.serverMail.smtpPort")}
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("web.workspaceSettings.serverMail.smtpPortDescription")}
+            </p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Select
+                value={smtpTlsMode}
+                onValueChange={(v) => setSmtpTlsMode(v as SmtpTlsMode)}
+                disabled={busy || testing}
+              >
+                <SelectTrigger id="setup-mail-tls" className="h-9 w-full shrink-0 sm:w-[150px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TLS_MODES.map((mode) => (
+                    <SelectItem key={mode} value={mode}>
+                      {t(`web.workspaceSettings.serverMail.tls.${mode}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+          >
+            <label htmlFor="setup-mail-tls" className="text-sm font-medium text-foreground">
+              {t("web.workspaceSettings.serverMail.tlsMode")}
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("web.workspaceSettings.serverMail.tlsModeDescription")}
+            </p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-mail-username"
+                className="w-full shrink-0 sm:w-[250px]"
+                value={smtpUsername}
+                placeholder={usernamePlaceholder || undefined}
+                autoComplete="username"
+                disabled={busy || testing}
+                onChange={(e) => setSmtpUsername(e.target.value)}
+              />
+            }
+          >
+            <label htmlFor="setup-mail-username" className="text-sm font-medium text-foreground">
+              {t("web.workspaceSettings.serverMail.username")}
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("web.workspaceSettings.serverMail.usernameDescription")}
+            </p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-mail-password"
+                type="password"
+                className="w-full shrink-0 sm:w-[250px]"
+                value={smtpPassword}
+                placeholder={passwordSet ? "••••••••" : undefined}
+                autoComplete="new-password"
+                disabled={busy || testing}
+                onChange={(e) => setSmtpPassword(e.target.value)}
+              />
+            }
+          >
+            <label htmlFor="setup-mail-password" className="text-sm font-medium text-foreground">
+              {t("web.workspaceSettings.serverMail.password")}
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("web.workspaceSettings.serverMail.passwordDescription")}
+            </p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-mail-from"
+                type="email"
+                className={cn(
+                  "w-full shrink-0 sm:w-[250px]",
+                  inputErrorClassName(mailTestFieldErrors.emailFrom),
+                )}
+                value={emailFrom}
+                autoComplete="off"
+                disabled={busy || testing}
+                required
+                aria-invalid={mailTestFieldErrors.emailFrom || undefined}
+                onFocus={() => clearMailTestFieldError("emailFrom")}
+                onChange={(e) => {
+                  setEmailFrom(e.target.value);
+                  if (isValidOwnerEmail(e.target.value)) {
+                    clearMailTestFieldError("emailFrom");
+                  }
+                }}
+              />
+            }
+          >
+            <label htmlFor="setup-mail-from" className="text-sm font-medium text-foreground">
+              {t("web.workspaceSettings.serverMail.emailFrom")}
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("web.workspaceSettings.serverMail.emailFromDescription")}
+            </p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-mail-public-url"
+                type="url"
+                className="w-full shrink-0 sm:w-[250px]"
+                value={publicAppUrl}
+                autoComplete="off"
+                disabled={busy || testing}
+                onChange={(e) => setPublicAppUrl(e.target.value)}
+              />
+            }
+          >
+            <label htmlFor="setup-mail-public-url" className="text-sm font-medium text-foreground">
+              {t("web.workspaceSettings.serverMail.publicAppUrl")}
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("web.workspaceSettings.serverMail.publicAppUrlDescription")}
+            </p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-mail-recipient"
+                type="email"
+                className={cn(
+                  "w-full shrink-0 sm:w-[250px]",
+                  inputErrorClassName(mailTestFieldErrors.testRecipient),
+                )}
+                value={testRecipient}
+                autoComplete="email"
+                disabled={busy || testing}
+                required
+                aria-invalid={mailTestFieldErrors.testRecipient || undefined}
+                onFocus={() => clearMailTestFieldError("testRecipient")}
+                onChange={(e) => {
+                  setTestRecipient(e.target.value);
+                  if (isValidOwnerEmail(e.target.value)) {
+                    clearMailTestFieldError("testRecipient");
+                  }
+                }}
+              />
+            }
+          >
+            <label htmlFor="setup-mail-recipient" className="text-sm font-medium text-foreground">
               {t("web.setupWizard.mailRecipient")}
             </label>
-            <Input
-              id="setup-mail-recipient"
-              type="email"
-              value={testRecipient}
-              onChange={(e) => setTestRecipient(e.target.value)}
-              disabled={busy || testing}
-              autoComplete="email"
-            />
-          </div>
+          </SettingsFieldRow>
+
           {testFailedMessage ? (
-            <Alert variant="error">
-              <AlertDescription>{testFailedMessage}</AlertDescription>
+            <Alert variant="error" className="mt-6" data-testid="setup-mail-test-failed">
+              <AlertTitle>{t("web.workspaceSettings.serverMail.testFailedTitle")}</AlertTitle>
+              <AlertDescription>
+                <p>{testFailedMessage}</p>
+                <p className="mt-2">{t("web.workspaceSettings.serverMail.testFailedBody")}</p>
+              </AlertDescription>
             </Alert>
           ) : null}
-          {smtpActive ? (
-            <Alert variant="info">
-              <AlertDescription>{t("web.workspaceSettings.serverMail.statusActive")}</AlertDescription>
-            </Alert>
-          ) : null}
-          <div className="flex flex-wrap gap-3">
-            <Button type="button" onClick={() => void handleTestEmail()} disabled={busy || testing}>
+
+          <div className="mt-8 flex w-full items-center justify-end gap-2">
+            <Button
+              type="button"
+              className="h-9 px-3"
+              disabled={busy || testing}
+              onClick={() => void handleTestEmail()}
+            >
               {testing
                 ? t("web.workspaceSettings.serverMail.testingCountdown", { seconds: testSecondsLeft })
                 : t("web.setupWizard.mailTest")}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => void handleSkipMail()} disabled={busy || testing}>
-              {t("web.setupWizard.mailSkip")}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => void handleMailContinue()} disabled={busy || testing}>
-              {t("web.setupWizard.mailNext")}
             </Button>
           </div>
         </div>
       ) : null}
 
       {step === "server" ? (
-        <form onSubmit={handleServerContinue} className="flex w-full flex-col gap-6">
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.setupWizard.publicAppUrl")}</span>
-            <Input
-              id="setup-public-app-url"
-              value={publicAppUrl}
-              onChange={(e) => setPublicAppUrl(e.target.value)}
-              placeholder="https://vault.example.com"
-              disabled={busy}
-            />
-          </div>
-          <Button type="submit" disabled={busy}>
-            {t("web.setupWizard.ownerNext")}
-          </Button>
-        </form>
+        <div className="flex flex-col">
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-public-app-url"
+                className="w-full shrink-0 sm:w-[250px]"
+                value={publicAppUrl}
+                placeholder="https://vault.example.com"
+                disabled={busy}
+                onChange={(e) => setPublicAppUrl(e.target.value)}
+              />
+            }
+          >
+            <label htmlFor="setup-public-app-url" className="text-sm font-medium text-foreground">
+              {t("web.setupWizard.publicAppUrl")}
+            </label>
+            <p className="text-sm text-muted-foreground">
+              {t("web.workspaceSettings.serverMail.publicAppUrlDescription")}
+            </p>
+          </SettingsFieldRow>
+        </div>
       ) : null}
 
       {step === "owner" ? (
-        <form onSubmit={handleOwnerContinue} className="flex w-full flex-col gap-6">
-          <div className="flex w-full flex-col gap-2">
-            <label htmlFor="setup-owner-email" className="okkey-small font-medium text-copy-primary">
-              {t("web.setupWizard.ownerEmail")}
-            </label>
-            <Input
-              id="setup-owner-email"
-              type="email"
-              value={ownerEmail}
-              onChange={(e) => setOwnerEmail(e.target.value)}
-              required
-              disabled={busy}
-              autoComplete="email"
-            />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <label htmlFor="setup-first-name" className="okkey-small font-medium text-copy-primary">
-              {t("web.setupWizard.firstName")}
-            </label>
-            <Input
-              id="setup-first-name"
-              value={firstName}
-              onChange={(e) => setFirstName(e.target.value)}
-              disabled={busy}
-            />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <label htmlFor="setup-last-name" className="okkey-small font-medium text-copy-primary">
-              {t("web.setupWizard.lastName")}
-            </label>
-            <Input
-              id="setup-last-name"
-              value={lastName}
-              onChange={(e) => setLastName(e.target.value)}
-              disabled={busy}
-            />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <label htmlFor="setup-workspace-name" className="okkey-small font-medium text-copy-primary">
-              {t("web.setupWizard.workspaceName")}
-            </label>
-            <Input
-              id="setup-workspace-name"
-              value={workspaceName}
-              onChange={(e) => setWorkspaceName(e.target.value)}
-              required
-              disabled={busy}
-            />
-          </div>
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.setupWizard.workspaceColor")}</span>
-            <WorkspaceTileColorPicker value={tileColor} t={t} onChange={setTileColor} disabled={busy} />
-          </div>
-          <div className="flex w-full flex-col gap-3">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.setupWizard.workspaceLogo")}</span>
-            <div className="flex flex-wrap items-center gap-4">
+        <div className="flex w-full flex-col">
+          <div className="flex flex-col gap-6">
+            <div className="flex flex-wrap items-center gap-6">
               <WorkspaceLogoTile
                 className="size-[60px] shrink-0"
                 tileColor={tileColor}
@@ -1271,7 +1474,7 @@ export default function SetupWizardPage() {
                 imageSrc={logoPreviewUrl ?? undefined}
                 loading={false}
               />
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-3">
                 <input
                   ref={logoFileInputRef}
                   type="file"
@@ -1297,50 +1500,172 @@ export default function SetupWizardPage() {
                     ? t("web.workspaceSettings.general.replaceLogo")
                     : t("web.workspaceSettings.general.uploadLogo")}
                 </Button>
-                {logoPreviewUrl ? (
-                  <Button type="button" variant="ghost" disabled={busy} onClick={() => clearPendingLogo()}>
-                    {t("web.setupWizard.logoRemove")}
+                {!logoPreviewUrl ? (
+                  <>
+                    <span className="text-base text-foreground">{t("web.workspaceSettings.general.or")}</span>
+                    <WorkspaceTileColorPicker
+                      value={tileColor}
+                      disabled={busy}
+                      t={t}
+                      onChange={setTileColor}
+                    />
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-9 px-3"
+                    disabled={busy}
+                    onClick={() => clearPendingLogo()}
+                  >
+                    {t("web.workspaceSettings.general.removeLogo")}
                   </Button>
-                ) : null}
+                )}
               </div>
             </div>
-            <p className="text-sm text-copy-secondary">
-              {logoFileName
-                ? t("web.setupWizard.logoSelected", { name: logoFileName })
-                : t("web.setupWizard.logoHint")}
-            </p>
+
+            <SettingsFieldRow
+              control={
+                <Input
+                  id="setup-workspace-name"
+                  className="w-full shrink-0 sm:w-[250px]"
+                  value={workspaceName}
+                  required
+                  disabled={busy}
+                  onChange={(e) => setWorkspaceName(e.target.value)}
+                />
+              }
+            >
+              <label htmlFor="setup-workspace-name" className="text-sm font-medium text-foreground">
+                {t("web.workspaceSettings.general.nameLabel")}
+              </label>
+              <p className="text-sm text-muted-foreground">{t("web.setupWizard.workspaceNameHint")}</p>
+            </SettingsFieldRow>
           </div>
-          <div className="flex w-full flex-col gap-2">
-            <span className="okkey-small font-medium text-copy-primary">{t("web.setupWizard.invitesLabel")}</span>
-            <textarea
-              className="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-owner-email"
+                type="email"
+                className={cn(
+                  "w-full shrink-0 sm:w-[250px]",
+                  ownerEmailShowError &&
+                    "border-destructive shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] focus-visible:ring-0",
+                )}
+                value={ownerEmail}
+                required
+                disabled={busy}
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                inputMode="email"
+                aria-invalid={ownerEmailShowError || undefined}
+                onFocus={() => {
+                  setOwnerEmailShowError(false);
+                }}
+                onBlur={() => {
+                  if (ownerEmail.trim().length > 0 && !isValidOwnerEmail(ownerEmail)) {
+                    setOwnerEmailShowError(true);
+                  }
+                }}
+                onChange={(e) => {
+                  setOwnerEmail(e.target.value);
+                  if (error) {
+                    setError(null);
+                  }
+                }}
+              />
+            }
+          >
+            <label htmlFor="setup-owner-email" className="text-sm font-medium text-foreground">
+              {t("web.setupWizard.ownerEmail")}
+            </label>
+            <p className="text-sm text-muted-foreground">{t("web.setupWizard.ownerEmailHint")}</p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-first-name"
+                className="w-full shrink-0 sm:w-[250px]"
+                value={firstName}
+                required
+                disabled={busy}
+                autoComplete="given-name"
+                onChange={(e) => setFirstName(e.target.value)}
+              />
+            }
+          >
+            <label htmlFor="setup-first-name" className="text-sm font-medium text-foreground">
+              {t("web.setupWizard.firstName")}
+            </label>
+            <p className="text-sm text-muted-foreground">{t("web.settingsPopup.general.firstNameHint")}</p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-last-name"
+                className="w-full shrink-0 sm:w-[250px]"
+                value={lastName}
+                disabled={busy}
+                autoComplete="family-name"
+                onChange={(e) => setLastName(e.target.value)}
+              />
+            }
+          >
+            <label htmlFor="setup-last-name" className="text-sm font-medium text-foreground">
+              {t("web.setupWizard.lastName")}
+            </label>
+            <p className="text-sm text-muted-foreground">{t("web.settingsPopup.general.lastNameHint")}</p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <label className="text-sm font-medium text-foreground">
+                {t("web.setupWizard.invitesLabel")}
+              </label>
+              <p className="text-sm text-muted-foreground">{t("web.setupWizard.invitesHint")}</p>
+            </div>
+            <SetupInviteEmailsTagsInput
               value={inviteEmails}
-              onChange={(e) => setInviteEmails(e.target.value)}
-              placeholder={t("web.setupWizard.invitesHint")}
               disabled={busy}
+              removeTagAriaLabel={(tag) => t("web.setupWizard.invitesRemoveTagAria", { tag })}
+              inputAriaLabel={t("web.setupWizard.invitesInputAria")}
+              onChange={setInviteEmails}
             />
           </div>
-          <Button type="submit" disabled={busy || !ownerEmail.trim() || !workspaceName.trim()}>
-            {t("web.setupWizard.ownerNext")}
-          </Button>
-        </form>
+        </div>
       ) : null}
 
       {step === "password" ? (
-        <form onSubmit={handlePasswordSubmit} className="flex w-full flex-col gap-6">
-          <div className="flex flex-col gap-3">
-            <label htmlFor="setup-master-password" className="okkey-small font-medium text-copy-primary">
+        <div className="flex flex-col">
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-master-password"
+                type="password"
+                className="w-full shrink-0 sm:w-[250px]"
+                value={masterPassword}
+                autoComplete="new-password"
+                disabled={busy}
+                onChange={(e) => setMasterPassword(e.target.value)}
+              />
+            }
+          >
+            <label htmlFor="setup-master-password" className="text-sm font-medium text-foreground">
               {t("auth.registration.masterPassword")}
             </label>
-            <Input
-              id="setup-master-password"
-              type="password"
-              value={masterPassword}
-              onChange={(e) => setMasterPassword(e.target.value)}
-              autoComplete="new-password"
-              disabled={busy}
-            />
-            <ul className="flex flex-col gap-1 text-sm text-copy-secondary">
+            <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
               <li className="flex items-center gap-2">
                 {masterPassword.length >= MIN_MASTER_PASSWORD_LENGTH ? (
                   <RequirementCheckIcon className="size-4 text-green-600" />
@@ -1350,43 +1675,57 @@ export default function SetupWizardPage() {
                 {t("auth.registration.reqPasswordLength", { min: MIN_MASTER_PASSWORD_LENGTH })}
               </li>
             </ul>
-          </div>
-          <div className="flex flex-col gap-3">
-            <label htmlFor="setup-repeat-master-password" className="okkey-small font-medium text-copy-primary">
-              {t("auth.registration.repeatMasterPassword")}
-            </label>
-            <Input
-              id="setup-repeat-master-password"
-              type="password"
-              value={repeatMasterPassword}
-              onChange={(e) => setRepeatMasterPassword(e.target.value)}
-              autoComplete="new-password"
-              disabled={busy}
-            />
-          </div>
-          <Button
-            type="submit"
-            disabled={
-              busy ||
-              !masterPassword ||
-              !repeatMasterPassword ||
-              !masterPasswordMeetsNewPasswordPolicy(masterPassword) ||
-              masterPassword !== repeatMasterPassword
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="setup-repeat-master-password"
+                type="password"
+                className="w-full shrink-0 sm:w-[250px]"
+                value={repeatMasterPassword}
+                autoComplete="new-password"
+                disabled={busy}
+                onChange={(e) => setRepeatMasterPassword(e.target.value)}
+              />
             }
           >
-            {t("auth.registration.submit")}
-          </Button>
-        </form>
+            <label htmlFor="setup-repeat-master-password" className="text-sm font-medium text-foreground">
+              {t("auth.registration.repeatMasterPassword")}
+            </label>
+            <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
+              <li className="flex items-center gap-2">
+                {repeatMasterPassword.length > 0 && masterPassword === repeatMasterPassword ? (
+                  <RequirementCheckIcon className="size-4 text-green-600" />
+                ) : (
+                  <RequirementCrossIcon className="size-4 text-destructive" />
+                )}
+                {repeatMasterPassword.length > 0 && masterPassword === repeatMasterPassword
+                  ? t("web.setupWizard.passwordsMatch")
+                  : t("web.setupWizard.passwordsMismatch")}
+              </li>
+            </ul>
+          </SettingsFieldRow>
+        </div>
       ) : null}
 
       {step === "recovery" && recoverySecret ? (
         <div className="flex w-full flex-col gap-6">
           <div className="flex items-start gap-3 rounded-md border border-border bg-muted/40 p-4">
             <RecoveryInfoTriangleIcon className="mt-0.5 size-5 shrink-0" />
-            <p className="text-sm text-copy-secondary">{t("auth.registration.recovery.description")}</p>
+            <p className="text-sm text-muted-foreground">{t("auth.registration.recovery.description")}</p>
           </div>
-          <p className="break-all font-mono text-sm text-copy-primary">{recoverySecret}</p>
-          <div className="flex flex-wrap gap-3">
+          <div className="rounded-lg bg-secondary p-4">
+            <p
+              className="break-all text-center font-mono text-base leading-6 text-foreground"
+              title={recoverySecret}
+            >
+              {recoverySecret}
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-end gap-3">
             <Button type="button" variant="outline" onClick={() => void handleRecoveryCopy()}>
               {recoveryCopied ? <Check className="size-4" /> : <Copy className="size-4" />}
               {recoveryCopied ? t("web.keyForm.copied") : t("auth.registration.recovery.copy")}
@@ -1396,22 +1735,96 @@ export default function SetupWizardPage() {
               {t("auth.registration.recovery.downloadPdf")}
             </Button>
           </div>
-          <Button type="button" disabled={!recoveryExported || busy} onClick={() => void handleFinish()}>
-            {t("web.setupWizard.finish")}
-          </Button>
         </div>
       ) : null}
 
       {step === "recovery" && !recoverySecret && recoveryExported ? (
         <div className="flex w-full flex-col gap-6">
           {/* Hint is shown once via SetupWizardShell description (resumeFinishHint). */}
-          <Button type="button" disabled={busy} onClick={() => void handleFinish()}>
-            {t("web.setupWizard.finish")}
-          </Button>
         </div>
       ) : null}
     </>
   );
+
+  const footerBusy = busy || testing;
+  const stepFooter =
+    step === "mail" ? (
+      <>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 px-3"
+          disabled={footerBusy}
+          onClick={() => void handleSkipMail()}
+        >
+          {t("web.setupWizard.mailSkip")}
+        </Button>
+        <Button
+          type="button"
+          className="h-9 px-3"
+          disabled={footerBusy}
+          onClick={() => void handleMailContinue()}
+        >
+          {t("web.setupWizard.mailNext")}
+        </Button>
+      </>
+    ) : step === "server" ? (
+      <Button
+        type="button"
+        className="h-9 px-3"
+        disabled={busy}
+        onClick={() => void handleServerContinue()}
+      >
+        {t("web.setupWizard.ownerNext")}
+      </Button>
+    ) : step === "owner" ? (
+      <Button
+        type="button"
+        className="h-9 px-3"
+        disabled={
+          busy ||
+          !isValidOwnerEmail(ownerEmail) ||
+          !workspaceName.trim() ||
+          !firstName.trim()
+        }
+        onClick={() => void handleOwnerContinue()}
+      >
+        {t("web.setupWizard.ownerNext")}
+      </Button>
+    ) : step === "password" ? (
+      <Button
+        type="button"
+        className="h-9 px-3"
+        disabled={
+          busy ||
+          !masterPassword ||
+          !repeatMasterPassword ||
+          !masterPasswordMeetsNewPasswordPolicy(masterPassword) ||
+          masterPassword !== repeatMasterPassword
+        }
+        onClick={() => void handlePasswordSubmit()}
+      >
+        {t("auth.registration.submit")}
+      </Button>
+    ) : step === "recovery" && (recoverySecret || recoveryExported) ? (
+      <Button
+        type="button"
+        className="h-9 px-3"
+        disabled={!recoveryExported || busy}
+        onClick={() => void handleFinish()}
+      >
+        {t("web.setupWizard.finish")}
+      </Button>
+    ) : step === "enrollFailed" || step === "registerFailed" ? (
+      <Button
+        type="button"
+        className="h-9 px-3"
+        disabled={busy}
+        onClick={() => void retryDeviceRegistration()}
+      >
+        {t("web.setupWizard.deviceRegistration.retry")}
+      </Button>
+    ) : null;
 
   return (
     <SetupWizardShell
@@ -1434,6 +1847,7 @@ export default function SetupWizardPage() {
       t={t}
       title={title}
       description={description}
+      footer={stepFooter}
     >
       {stepBody}
     </SetupWizardShell>
