@@ -128,6 +128,9 @@ export function createTestApiConfig(overrides: Partial<ApiConfig> = {}): ApiConf
     webauthnOrigins: ["http://localhost:5173"],
     webauthnChallengeTtlSeconds: 300,
     faviconProvider: "direct",
+    pluginOutboundMailRateLimitPerMinute: 10,
+    pluginOutboundMailRateLimitPerDay: 200,
+    pluginOutboundMailRecipientAllowlist: [],
     ...overrides,
     // Keep effective mode consistent after overrides (confirmation / request win).
     deploymentModeRequested:

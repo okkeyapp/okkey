@@ -10,14 +10,24 @@ import type { VaultsRepository, WorkspacesRepository } from "../storage/reposito
 import type { CapsuleAccessSettingsProvider } from "../capsule/access-settings-provider.ts";
 import type { FixedWindowCounterRedis } from "../storage/fixed-window-counter.ts";
 import type { VaultSharingService } from "../vault-sharing/service.ts";
-import type { PluginOutboundEmailMessage } from "./outbound-mail.ts";
+import type {
+  PluginOutboundEmailMessage,
+  PluginOutboundMailDeadLetteredEvent,
+} from "./outbound-mail.ts";
 import type { PluginConfig } from "./plugin-config.ts";
 import type { CapsuleCrypto } from "../capsule/access-crypto.ts";
+import type { ApiEnterprisePluginWorkerContext } from "./plugin-worker-context.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
 
-export type { PluginOutboundEmailMessage, PluginConfig, CapsuleCrypto };
+export type {
+  PluginOutboundEmailMessage,
+  PluginOutboundMailDeadLetteredEvent,
+  PluginConfig,
+  CapsuleCrypto,
+  ApiEnterprisePluginWorkerContext,
+};
 export { buildPluginConfig } from "./plugin-config.ts";
 export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
 
@@ -138,6 +148,8 @@ export type ApiEnterprisePluginContext = {
   /**
    * Send mail through the same outbound sender and effective From as Core OTP / invite mail.
    * Bounded connect/send timeout; never accepts or returns SMTP credentials.
+   * Per-plugin rate limits and recipient allowlist apply (instance users/admins
+   * plus optional env allowlist). Policy failures throw `PluginOutboundMailError`.
    */
   sendOutboundEmail(message: PluginOutboundEmailMessage): Promise<void>;
   /**
@@ -160,4 +172,22 @@ export interface ApiEnterprisePlugin {
    * Core calls this during create, update, and open.
    */
   capsuleAccessSettings?: CapsuleAccessSettingsProvider;
+  /**
+   * Optional. Fired after SMTP is enabled/tested successfully — the same moment
+   * pending invitations are resent — so the plugin can flush pending outbound mail.
+   * Backwards compatible: omit when unused.
+   */
+  onOutboundMailActivated?(): void | Promise<void>;
+  /**
+   * Optional. Fired by the email worker after a job enqueued via this plugin's
+   * `sendOutboundEmail` is moved to the dead-letter list.
+   * The worker does **not** call `register()`; use `ctx` (DB / logger / scoped
+   * non-secret config) to react. Second arg is optional for older plugins.
+   * Event never includes message body, SMTP passwords, or secret-bearing errors.
+   * Hook errors must not crash the worker.
+   */
+  onOutboundMailDeadLettered?(
+    event: PluginOutboundMailDeadLetteredEvent,
+    ctx?: ApiEnterprisePluginWorkerContext,
+  ): void | Promise<void>;
 }

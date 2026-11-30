@@ -297,6 +297,11 @@ export interface CreateApiAppOptions {
    * Wired into {@link ApiEnterprisePluginContext.sendOutboundEmail}.
    */
   emailSender?: import("./email/service.ts").EmailSender;
+  /**
+   * Resolve instance users for plugin outbound recipient allowlist.
+   * Prefer `UsersRepository.findByEmail`. Fail-closed when omitted.
+   */
+  usersFindByEmail?: (email: string) => Promise<{ email: string } | null>;
   publicAppBaseUrl?: string;
   redis?: ApiEnterprisePluginContext["redis"];
   geoIp?: ApiEnterprisePluginContext["geoIp"];
@@ -1625,13 +1630,26 @@ export function createApiApp(
     }
     // One shared PluginConfig for all plugins; setters update this object and core config.
     const pluginConfig = buildPluginConfig(config);
-    const outboundMail = createPluginOutboundMailApi({
-      config,
-      mailSettings: deps.mailSettingsService,
-      emailSender: options.emailSender,
-      fallbackFrom: config.emailFrom,
-    });
+    const pluginMailRateCounter = options.redis
+      ? {
+          setIfNotExistsWithTtl: (key: string, value: string, ttlSeconds: number) =>
+            options.redis!.setIfNotExistsWithTtl(key, value, ttlSeconds),
+          incr: (key: string) => options.redis!.incr(key),
+          ttl: (key: string) => options.redis!.ttl(key),
+          expire: (key: string, seconds: number) => options.redis!.expire(key, seconds),
+        }
+      : createMemoryRateCounter();
     for (const plugin of enterprisePlugins) {
+      // Per-plugin outbound mail so rate limits and pluginSource tags stay isolated.
+      const outboundMail = createPluginOutboundMailApi({
+        config,
+        pluginId: plugin.id,
+        mailSettings: deps.mailSettingsService,
+        emailSender: options.emailSender,
+        fallbackFrom: config.emailFrom,
+        rateLimitCounter: pluginMailRateCounter,
+        findUserByEmail: options.usersFindByEmail,
+      });
       const registration = plugin.register(
         buildEnterprisePluginContext({
           app,
