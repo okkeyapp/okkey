@@ -1005,6 +1005,7 @@
   "web.capsules.public.missingKey": "Der Link enthält keinen Entschlüsselungsschlüssel. Kopieren Sie den Link über „Link kopieren“ in Okkey (er muss das Fragment #key=… enthalten) und fügen Sie die vollständige URL ein — Messenger entfernen oft den Teil nach #",
   "web.capsules.public.viewLimit": "Das Ansichtslimit dieser Kapsel wurde erreicht",
   "web.capsules.public.unavailable": "Diese Kapsel ist nicht verfügbar, nicht aktiv oder abgelaufen",
+  "web.capsules.public.cryptoUnavailable": "Dieser Browser kann keine sichere Gastsitzung erstellen. Verwenden Sie einen modernen Browser mit Web Crypto-Unterstützung oder melden Sie sich an, um fortzufahren.",
   "web.capsules.public.loginMessage": "Melden Sie sich bei Okkey an, um diese Kapsel anzusehen",
   "web.capsules.public.signIn": "Anmelden",
   "web.capsules.public.password": "Kapselpasswort",

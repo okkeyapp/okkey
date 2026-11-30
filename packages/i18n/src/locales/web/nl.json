@@ -1005,6 +1005,7 @@
   "web.capsules.public.missingKey": "De link heeft geen ontsleutelingssleutel. Kopieer de link met behulp van ‘Link kopiëren’ in Okkey (deze moet het fragment #key=… bevatten) en plak de volledige URL — berichtendiensten verwijderen vaak het gedeelte na #",
   "web.capsules.public.viewLimit": "De weergavelimiet van deze capsule is bereikt",
   "web.capsules.public.unavailable": "Deze capsule is niet beschikbaar, niet actief of is verlopen",
+  "web.capsules.public.cryptoUnavailable": "Deze browser kan geen beveiligde gastsessie maken. Gebruik een moderne browser met ondersteuning voor Web Crypto, of log in om door te gaan.",
   "web.capsules.public.loginMessage": "Log in bij Okkey om deze capsule te bekijken",
   "web.capsules.public.signIn": "Inloggen",
   "web.capsules.public.password": "Wachtwoord voor capsule",

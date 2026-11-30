@@ -1005,6 +1005,7 @@
   "web.capsules.public.missingKey": "El enlace no tiene clave de descifrado. Copie el enlace con «Copiar enlace» en Okkey (debe incluir el fragmento #key=…) y pegue la URL completa: los mensajeros suelen eliminar la parte después de #",
   "web.capsules.public.viewLimit": "Se ha alcanzado el límite de visualizaciones de esta cápsula",
   "web.capsules.public.unavailable": "Esta cápsula no está disponible, no está activa o ha caducado",
+  "web.capsules.public.cryptoUnavailable": "Este navegador no puede crear una sesión de invitado segura. Use un navegador moderno con soporte de Web Crypto o inicie sesión para continuar.",
   "web.capsules.public.loginMessage": "Inicie sesión en Okkey para ver esta cápsula",
   "web.capsules.public.signIn": "Iniciar sesión",
   "web.capsules.public.password": "Contraseña de la cápsula",
