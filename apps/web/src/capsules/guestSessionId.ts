@@ -1,13 +1,12 @@
 /**
  * Guest session ids for public capsule approval.
  * Must match server acceptance in services/api capsule guest-session-id.
+ * UUID only.
  */
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const GUEST_SESSION_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** `guest-` plus 8–120 letters, digits, or hyphens (no whitespace or controls). */
-const GUEST_SESSION_TOKEN_RE = /^guest-[a-z0-9-]{8,120}$/i;
 
 export class GuestSessionCryptoUnavailableError extends Error {
   constructor() {
@@ -20,7 +19,7 @@ export function isGuestSessionId(value: string): boolean {
   if (value.length === 0 || CONTROL_CHARS.test(value)) {
     return false;
   }
-  return GUEST_SESSION_UUID_RE.test(value) || GUEST_SESSION_TOKEN_RE.test(value);
+  return GUEST_SESSION_UUID_RE.test(value);
 }
 
 export function guestSessionStorageKey(capsuleId: string): string {
@@ -57,7 +56,8 @@ export function createGuestSessionId(cryptoApi: Crypto | null = defaultCryptoApi
 
 /**
  * Reuse a valid stored guest session id, or create one with Web Crypto.
- * Invalid stored values are replaced. Never uses Math.random.
+ * Invalid stored values (including legacy `guest-…` tokens) are replaced.
+ * Never uses Math.random.
  * Pass `null` as `cryptoApi` to simulate missing Web Crypto.
  */
 export function getOrCreateGuestSessionId(

@@ -165,6 +165,46 @@ test("openCapsule rejects unsafe key transport mode before storage access", asyn
   );
 });
 
+test("openCapsule rejects non-UUID guestSessionId before storage access", async () => {
+  const service = new CapsuleService({
+    db: {
+      transaction: async () => {
+        throw new Error("db should not be called");
+      },
+      query: async () => {
+        throw new Error("db should not be called");
+      },
+    },
+    redis: {
+      setIfNotExistsWithTtl: async () => true,
+      incr: async () => 1,
+      ttl: async () => 60,
+      expire: async () => true,
+    },
+    objectStorage: {
+      putObject: async () => {},
+      getObject: async () => null,
+    },
+    config: createTestApiConfig(),
+  });
+
+  await assert.rejects(
+    () =>
+      service.openCapsule(
+        "1156820912149501",
+        "127.0.0.1",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "guest-1730000000000-k3j8s2abcd",
+      ),
+    (err: unknown) =>
+      err instanceof CapsuleServiceError && err.code === "INVALID_GUEST_SESSION_ID",
+  );
+});
+
 test("createCapsule strict mode rejects actor without PQ capability", async () => {
   const service = new CapsuleService({
     db: {
