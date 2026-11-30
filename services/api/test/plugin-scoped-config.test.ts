@@ -235,4 +235,34 @@ test("plugin.register context has no secret keys and exposes deriveKey", async (
   }
 
   assert.throws(() => pluginCtx.deriveKey("okkey/plugin/unknown/v1" as never));
+
+  // Outbound mail surface is methods only (full ApiConfig stays in a private closure).
+  assert.equal(typeof pluginCtx.isOutboundMailActive, "function");
+  assert.equal(typeof pluginCtx.sendOutboundEmail, "function");
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(pluginCtx, "emailSender"),
+    false,
+  );
+
+  // emailTemplates on the context is a Pick of send helpers, not a config carrier.
+  if (pluginCtx.emailTemplates) {
+    const templateKeys = Object.keys(pluginCtx.emailTemplates);
+    for (const secretKey of FORBIDDEN_SECRET_KEYS) {
+      assert.equal(templateKeys.includes(secretKey), false);
+    }
+  }
+});
+
+test("capsule accessKeyMaterial matches deriveKey hex and is not sessionSecret", () => {
+  const sessionSecret = randomBytes(32).toString("hex");
+  const material = derivePluginKey(
+    sessionSecret,
+    "okkey/plugin/capsule-access/v1",
+  ).toString("hex");
+  assert.equal(material.length, 64);
+  assert.notEqual(material, sessionSecret);
+  assert.equal(
+    material,
+    derivePluginKey(sessionSecret, "okkey/plugin/capsule-access/v1").toString("hex"),
+  );
 });

@@ -657,7 +657,7 @@ test("integration: password capsule stays usable after downgrade and paid edits 
   await storage.postgres.query("UPDATE workspaces SET plan_tier = 'TEAM' WHERE id = $1", [workspaceId]);
 
   registerCapsuleAccessSettingsProvider({
-    prepareWrite: async ({ input, sessionSecret }) => {
+    prepareWrite: async ({ input, accessKeyMaterial }) => {
       const password = input.password ?? "";
       if (password.length < 4) {
         throw new CapsuleServiceError("CAPSULE_BAD_REQUEST", 400, "password must be at least 4 characters");
@@ -665,7 +665,11 @@ test("integration: password capsule stays usable after downgrade and paid edits 
       const salt = randomBytes(16).toString("base64");
       return {
         accessPolicy: {
-          password: { kdf: "scrypt-v1", salt, hash: hashCapsulePassword(password, salt, sessionSecret) },
+          password: {
+            kdf: "scrypt-v1",
+            salt,
+            hash: hashCapsulePassword(password, salt, accessKeyMaterial),
+          },
         },
         activateAt: null,
         deactivateAt: null,
@@ -677,7 +681,7 @@ test("integration: password capsule stays usable after downgrade and paid edits 
         approvalRequired: undefined as unknown as boolean,
       };
     },
-    assertOpen: async ({ capsule, password, sessionSecret }) => {
+    assertOpen: async ({ capsule, password, accessKeyMaterial }) => {
       const policy = capsule.accessPolicy as { password?: { salt?: string; hash?: string } } | null;
       const stored = policy?.password;
       if (!stored?.hash || !stored.salt) {
@@ -686,7 +690,10 @@ test("integration: password capsule stays usable after downgrade and paid edits 
       if (!password) {
         throw new CapsuleServiceError("CAPSULE_PASSWORD_REQUIRED", 401, "password required");
       }
-      const actual = Buffer.from(hashCapsulePassword(password, stored.salt, sessionSecret), "base64");
+      const actual = Buffer.from(
+        hashCapsulePassword(password, stored.salt, accessKeyMaterial),
+        "base64",
+      );
       const expected = Buffer.from(stored.hash, "base64");
       if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
         throw new CapsuleServiceError("CAPSULE_PASSWORD_INVALID", 403, "password invalid");

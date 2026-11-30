@@ -19,6 +19,7 @@ import {
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import { getCapsuleAccessSettingsProvider } from "./access-settings-provider.ts";
 import type { ApiConfig } from "../config.ts";
+import { derivePluginKey } from "../plugins/plugin-config.ts";
 import { workspaceHasPlanFeature, workspacePlanFeatureWriteDecision } from "../plan-entitlements.ts";
 import {
   PlanQuotaExceededError,
@@ -1422,7 +1423,7 @@ export class CapsuleService {
         mode: args.mode,
         actorId: args.actorId,
         policies: args.policies,
-        sessionSecret: this.config.sessionSecret,
+        accessKeyMaterial: this.capsuleAccessKeyMaterial(),
         input,
         existing: args.existing,
       });
@@ -1523,10 +1524,17 @@ export class CapsuleService {
       requesterUserId: input.requesterUserId,
       guestSessionId: input.guestSessionId,
       requestIp: input.requestIp,
-      sessionSecret: this.config.sessionSecret,
+      accessKeyMaterial: this.capsuleAccessKeyMaterial(),
       redis: this.redis,
       passwordAttemptWindowSeconds: this.config.capsuleRateLimitWindowSeconds,
     });
+  }
+
+  /** Hex of `deriveKey("okkey/plugin/capsule-access/v1")` for the access-settings provider. */
+  private capsuleAccessKeyMaterial(): string {
+    return derivePluginKey(this.config.sessionSecret, "okkey/plugin/capsule-access/v1").toString(
+      "hex",
+    );
   }
 
   private async assertActorCapabilityForWrite(

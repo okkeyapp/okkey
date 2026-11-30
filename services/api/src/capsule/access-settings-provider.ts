@@ -41,7 +41,12 @@ export type CapsuleAccessPrepareWriteInput = {
   mode: "create" | "update";
   actorId: string;
   policies: WorkspaceCapsulePolicies;
-  sessionSecret: string;
+  /**
+   * Hex-encoded HKDF-SHA256 material for password / recipient hashing.
+   * Same bytes as `ctx.deriveKey("okkey/plugin/capsule-access/v1")`.
+   * Never the raw API session secret.
+   */
+  accessKeyMaterial: string;
   input: CapsuleAccessWriteBody;
   /** Present on update. Includes the stored access_policy JSON. */
   existing?: {
@@ -65,7 +70,12 @@ export type CapsuleAccessAssertOpenInput = {
   requesterUserId?: string;
   guestSessionId?: string;
   requestIp: string;
-  sessionSecret: string;
+  /**
+   * Hex-encoded HKDF-SHA256 material for password / recipient / approval hashing.
+   * Same bytes as `ctx.deriveKey("okkey/plugin/capsule-access/v1")`.
+   * Never the raw API session secret.
+   */
+  accessKeyMaterial: string;
   redis: {
     setIfNotExistsWithTtl(key: string, value: string, ttlSeconds: number): Promise<boolean>;
     incr(key: string): Promise<number>;
