@@ -10,14 +10,22 @@ import type { VaultsRepository, WorkspacesRepository } from "../storage/reposito
 import type { CapsuleAccessSettingsProvider } from "../capsule/access-settings-provider.ts";
 import type { FixedWindowCounterRedis } from "../storage/fixed-window-counter.ts";
 import type { VaultSharingService } from "../vault-sharing/service.ts";
-import type { PluginOutboundEmailMessage } from "./outbound-mail.ts";
+import type {
+  PluginOutboundEmailMessage,
+  PluginOutboundMailDeadLetteredEvent,
+} from "./outbound-mail.ts";
 import type { PluginConfig } from "./plugin-config.ts";
 import type { CapsuleCrypto } from "../capsule/access-crypto.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
 
-export type { PluginOutboundEmailMessage, PluginConfig, CapsuleCrypto };
+export type {
+  PluginOutboundEmailMessage,
+  PluginOutboundMailDeadLetteredEvent,
+  PluginConfig,
+  CapsuleCrypto,
+};
 export { buildPluginConfig } from "./plugin-config.ts";
 export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
 
@@ -168,4 +176,13 @@ export interface ApiEnterprisePlugin {
    * Backwards compatible: omit when unused.
    */
   onOutboundMailActivated?(): void | Promise<void>;
+  /**
+   * Optional. Fired by the email worker after a job enqueued via this plugin's
+   * `sendOutboundEmail` is moved to the dead-letter list.
+   * Event never includes message body, SMTP passwords, or secret-bearing errors.
+   * Backwards compatible: omit when unused. Hook errors must not crash the worker.
+   */
+  onOutboundMailDeadLettered?(
+    event: PluginOutboundMailDeadLetteredEvent,
+  ): void | Promise<void>;
 }

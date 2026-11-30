@@ -20,8 +20,15 @@ import type {
   ServerMailSettingsStore,
 } from "../src/mail-settings/types.ts";
 import {
+  MemoryEmailQueueRedis,
+  parseEmailJob,
+  QueuedEmailSender,
+  EMAIL_QUEUE_KEY,
+} from "../src/email/queue.ts";
+import {
   createPluginOutboundMailApi,
   notifyPluginsOutboundMailActivated,
+  notifyPluginsOutboundMailDeadLettered,
   PluginOutboundMailError,
   type PluginOutboundEmailMessage,
 } from "../src/plugins/outbound-mail.ts";
@@ -190,6 +197,32 @@ test("createPluginOutboundMailApi: exposed message surface has no password field
   assert.ok(typeBlock);
   assert.equal(/password/i.test(typeBlock), false);
   assert.equal(/smtp/i.test(typeBlock), false);
+  assert.ok(/\btag\?:/.test(typeBlock));
+});
+
+test("createPluginOutboundMailApi: queue sender attaches pluginSource without body secrets", async () => {
+  const redis = new MemoryEmailQueueRedis();
+  const sender = new QueuedEmailSender(redis);
+  const api = createPluginOutboundMailApi({
+    config: createTestApiConfig({ emailProvider: "smtp", smtpHost: "smtp.example.com" }),
+    pluginId: "license-plugin",
+    emailSender: sender,
+    fallbackFrom: "no-reply@okkey.local",
+    findUserByEmail: allowRecipient("admin@example.com"),
+  });
+
+  await api.sendOutboundEmail({
+    to: "admin@example.com",
+    subject: "License reminder",
+    text: "renew soon",
+    html: "<p>renew soon</p>",
+    tag: "reminder:7",
+  });
+
+  const job = parseEmailJob(redis.peekList(EMAIL_QUEUE_KEY)[0]!);
+  assert.deepEqual(job.pluginSource, { pluginId: "license-plugin", tag: "reminder:7" });
+  assert.equal(job.message.to, "admin@example.com");
+  assert.equal(JSON.stringify(job.pluginSource).includes("renew soon"), false);
 });
 
 test("createPluginOutboundMailApi: hanging send is hard-timed out", async () => {
@@ -576,4 +609,45 @@ test("ApiEnterprisePlugin.onOutboundMailActivated is optional and typed", () => 
   };
   assert.equal(typeof withHook.onOutboundMailActivated, "function");
   assert.equal(withoutHook.onOutboundMailActivated, undefined);
+});
+
+test("notifyPluginsOutboundMailDeadLettered: only matching plugin hook runs and throw is contained", async () => {
+  const events: string[] = [];
+  const plugins: ApiEnterprisePlugin[] = [
+    {
+      id: "other-plugin",
+      register() {},
+      onOutboundMailDeadLettered() {
+        events.push("other");
+      },
+    },
+    {
+      id: "license-plugin",
+      register() {},
+      onOutboundMailDeadLettered(event) {
+        events.push(`license:${event.tag}:${event.jobId}`);
+        throw new Error(`boom password=${SECRET_PASSWORD}`);
+      },
+    },
+  ];
+  const warnings: Array<{ message: string; fields: Record<string, unknown> }> = [];
+  await notifyPluginsOutboundMailDeadLettered(
+    plugins,
+    {
+      jobId: "j1",
+      pluginId: "license-plugin",
+      tag: "reminder:1",
+      attempts: 5,
+      reason: "smtp down",
+    },
+    {
+      warn(message, fields) {
+        warnings.push({ message, fields: (fields ?? {}) as Record<string, unknown> });
+      },
+    },
+  );
+  assert.deepEqual(events, ["license:reminder:1:j1"]);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0]?.message, "plugin onOutboundMailDeadLettered failed");
+  assert.equal(JSON.stringify(warnings).includes(SECRET_PASSWORD), false);
 });

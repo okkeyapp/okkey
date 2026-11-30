@@ -1,5 +1,9 @@
 import type { ApiConfig } from "../config.ts";
 import {
+  QueuedEmailSender,
+  type PluginOutboundMailDeadLetteredEvent,
+} from "../email/queue.ts";
+import {
   isOutboundEmailDeliverable,
   SMTP_TEST_CONNECTION_TIMEOUT_MS,
   type EmailMessage,
@@ -13,6 +17,8 @@ import {
 } from "../storage/fixed-window-counter.ts";
 import { createMemoryRateCounter } from "../device/approval-status-rate-limit.ts";
 
+export type { PluginOutboundMailDeadLetteredEvent };
+
 /**
  * Message shape plugins may pass to {@link ApiEnterprisePluginContext.sendOutboundEmail}.
  * Does not accept SMTP credentials or other secret-bearing fields.
@@ -22,6 +28,11 @@ export type PluginOutboundEmailMessage = {
   subject: string;
   text: string;
   html: string;
+  /**
+   * Optional non-secret correlation tag echoed on dead-letter notification.
+   * Safe characters only (`[A-Za-z0-9_.:-]`, max 128); ignored when invalid.
+   */
+  tag?: string;
 };
 
 /** Same connect/send budget as Core interactive SMTP test sends. */
@@ -213,6 +224,34 @@ export async function notifyPluginsOutboundMailActivated(
 }
 
 /**
+ * Notify the owning plugin that its queued outbound mail was dead-lettered.
+ * Only the matching `pluginId` hook runs. Hook errors are contained.
+ */
+export async function notifyPluginsOutboundMailDeadLettered(
+  plugins: readonly {
+    id: string;
+    onOutboundMailDeadLettered?: (
+      event: PluginOutboundMailDeadLetteredEvent,
+    ) => void | Promise<void>;
+  }[],
+  event: PluginOutboundMailDeadLetteredEvent,
+  logger?: Pick<Logger, "warn">,
+): Promise<void> {
+  const plugin = plugins.find((entry) => entry.id === event.pluginId);
+  if (!plugin?.onOutboundMailDeadLettered) {
+    return;
+  }
+  try {
+    await plugin.onOutboundMailDeadLettered(event);
+  } catch {
+    logger?.warn("plugin onOutboundMailDeadLettered failed", {
+      pluginId: plugin.id,
+      jobId: event.jobId,
+    });
+  }
+}
+
+/**
  * Plugin-facing outbound mail helpers that mirror Core OTP/invite delivery:
  * DB-verified SMTP when mail settings are active, otherwise env deliverability.
  * Never exposes SMTP passwords or other secret material.
@@ -294,7 +333,14 @@ export function createPluginOutboundMailApi(deps: PluginOutboundMailDeps): Plugi
         html,
       };
 
-      const sendPromise = deps.emailSender.send(payload);
+      const pluginSource = {
+        pluginId: deps.pluginId,
+        ...(typeof message.tag === "string" ? { tag: message.tag } : {}),
+      };
+      const sendPromise =
+        deps.emailSender instanceof QueuedEmailSender
+          ? deps.emailSender.send(payload, { pluginSource })
+          : deps.emailSender.send(payload);
       try {
         await raceWithTimeout(
           sendPromise,

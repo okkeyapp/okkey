@@ -462,3 +462,149 @@ test("email queue consumer still retries HTTP 429", async () => {
   assert.equal(dead.attempts, 2);
   assert.match(dead.lastError ?? "", /status 429/);
 });
+
+test("QueuedEmailSender stores sanitized pluginSource on the job", async () => {
+  const redis = new MemoryEmailQueueRedis();
+  const sender = new QueuedEmailSender(redis);
+  await sender.send(sampleMessage, {
+    pluginSource: { pluginId: "license-plugin", tag: "reminder:42" },
+  });
+  const job = parseEmailJob(redis.peekList(EMAIL_QUEUE_KEY)[0]!);
+  assert.deepEqual(job.pluginSource, { pluginId: "license-plugin", tag: "reminder:42" });
+});
+
+test("email queue dead-letters plugin job and calls hook once with tag", async () => {
+  const redis = new MemoryEmailQueueRedis();
+  const events: Array<Record<string, unknown>> = [];
+  const transport: EmailSender = {
+    async send() {
+      throw new Error("smtp down password=secret-do-not-leak");
+    },
+  };
+  const consumer = startTestConsumer({
+    redis,
+    transport,
+    logger: { info() {}, warn() {}, error() {} },
+    pollTimeoutSeconds: 1,
+    options: { maxAttempts: 1, backoffBaseMs: 1, maxBackoffMs: 1 },
+    onPluginOutboundMailDeadLettered: (event) => {
+      events.push({ ...event });
+    },
+  });
+
+  const job: EmailJob = {
+    id: "plugin-job-1",
+    createdAt: new Date().toISOString(),
+    attempts: 0,
+    message: sampleMessage,
+    pluginSource: { pluginId: "license-plugin", tag: "reminder:99" },
+  };
+  await redis.lPush(EMAIL_QUEUE_KEY, serializeEmailJob(job));
+
+  for (let i = 0; i < 40 && redis.peekList(EMAIL_DEAD_KEY).length === 0; i += 1) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  await consumer.stop();
+
+  assert.equal(redis.peekList(EMAIL_DEAD_KEY).length, 1);
+  const dead = parseEmailJob(redis.peekList(EMAIL_DEAD_KEY)[0]!);
+  assert.deepEqual(dead.pluginSource, { pluginId: "license-plugin", tag: "reminder:99" });
+  assert.equal(events.length, 1);
+  assert.equal(events[0]?.jobId, "plugin-job-1");
+  assert.equal(events[0]?.pluginId, "license-plugin");
+  assert.equal(events[0]?.tag, "reminder:99");
+  assert.equal(events[0]?.attempts, 1);
+  assert.equal(typeof events[0]?.reason, "string");
+  assert.equal(String(events[0]?.reason).includes("secret-do-not-leak"), false);
+  assert.equal(JSON.stringify(events).includes(sampleMessage.html), false);
+  assert.equal(JSON.stringify(events).includes(sampleMessage.text), false);
+});
+
+test("email queue dead-letters core job without calling plugin hook", async () => {
+  const redis = new MemoryEmailQueueRedis();
+  let hookCalls = 0;
+  const transport: EmailSender = {
+    async send() {
+      throw new Error("smtp down");
+    },
+  };
+  const consumer = startTestConsumer({
+    redis,
+    transport,
+    logger: { info() {}, warn() {}, error() {} },
+    pollTimeoutSeconds: 1,
+    options: { maxAttempts: 1, backoffBaseMs: 1, maxBackoffMs: 1 },
+    onPluginOutboundMailDeadLettered: () => {
+      hookCalls += 1;
+    },
+  });
+
+  await redis.lPush(
+    EMAIL_QUEUE_KEY,
+    serializeEmailJob({
+      id: "core-job-1",
+      createdAt: new Date().toISOString(),
+      attempts: 0,
+      message: sampleMessage,
+    }),
+  );
+
+  for (let i = 0; i < 40 && redis.peekList(EMAIL_DEAD_KEY).length === 0; i += 1) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  await consumer.stop();
+
+  assert.equal(redis.peekList(EMAIL_DEAD_KEY).length, 1);
+  assert.equal(hookCalls, 0);
+});
+
+test("email queue contains plugin dead-letter hook throw without crashing", async () => {
+  const redis = new MemoryEmailQueueRedis();
+  let hookCalls = 0;
+  const warnings: Array<{ message: string; fields: Record<string, unknown> }> = [];
+  const transport: EmailSender = {
+    async send() {
+      throw new Error("smtp down");
+    },
+  };
+  const consumer = startTestConsumer({
+    redis,
+    transport,
+    logger: {
+      info() {},
+      warn(message, fields) {
+        warnings.push({ message, fields: (fields ?? {}) as Record<string, unknown> });
+      },
+      error() {},
+    },
+    pollTimeoutSeconds: 1,
+    options: { maxAttempts: 1, backoffBaseMs: 1, maxBackoffMs: 1 },
+    onPluginOutboundMailDeadLettered: () => {
+      hookCalls += 1;
+      throw new Error("plugin handler boom password=should-not-log");
+    },
+  });
+
+  await redis.lPush(
+    EMAIL_QUEUE_KEY,
+    serializeEmailJob({
+      id: "plugin-job-throw",
+      createdAt: new Date().toISOString(),
+      attempts: 0,
+      message: sampleMessage,
+      pluginSource: { pluginId: "license-plugin", tag: "reminder:1" },
+    }),
+  );
+
+  for (let i = 0; i < 40 && redis.peekList(EMAIL_DEAD_KEY).length === 0; i += 1) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  await consumer.stop();
+
+  assert.equal(hookCalls, 1);
+  assert.equal(redis.peekList(EMAIL_DEAD_KEY).length, 1);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0]?.message, "plugin outbound mail dead-letter hook failed");
+  assert.equal(warnings[0]?.fields.pluginId, "license-plugin");
+  assert.equal(JSON.stringify(warnings).includes("should-not-log"), false);
+});

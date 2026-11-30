@@ -24,6 +24,8 @@ import { PostgresServerMailSettingsStore } from "./mail-settings/store.ts";
 import { ItemPurgeService } from "./item-purge/service.ts";
 import { startBackgroundJobs } from "./jobs/background-jobs.ts";
 import { createLogger } from "./logger.ts";
+import { loadEnterprisePlugins } from "./plugins/load-enterprise-plugins.ts";
+import { notifyPluginsOutboundMailDeadLettered } from "./plugins/outbound-mail.ts";
 import { createStorageLayer } from "./storage/index.ts";
 import {
   KeyFieldFileStorage,
@@ -126,6 +128,15 @@ async function main(): Promise<void> {
   await mailSettings.probeLegacySmtpOnce();
   const emailTransport = await createTransportEmailSender(config, logger, mailSettings);
 
+  // Load plugins for optional dead-letter hooks only (no HTTP registration in the worker).
+  const enterpriseLoad = await loadEnterprisePlugins(config);
+  if (enterpriseLoad.loadError) {
+    logger.warn("enterprise plugins not loadable in worker; dead-letter hooks skipped", {
+      error: enterpriseLoad.loadError,
+    });
+  }
+  const enterprisePlugins = enterpriseLoad.plugins;
+
   const jobs = startBackgroundJobs({
     itemPurgeService,
     capsuleService,
@@ -137,6 +148,8 @@ async function main(): Promise<void> {
     transport: emailTransport,
     logger,
     deadLetterSealKey: resolveDeadLetterSealKey(config.emailDeadLetterSealSecret),
+    onPluginOutboundMailDeadLettered: (event) =>
+      notifyPluginsOutboundMailDeadLettered(enterprisePlugins, event, logger),
   });
 
   logger.info("worker started", {
@@ -144,6 +157,9 @@ async function main(): Promise<void> {
     jobs: ["item-purge", "capsule-cleanup", "email-queue"],
     emailProvider: config.emailProvider,
     emailDeliveryMode: config.emailDeliveryMode,
+    ...(enterprisePlugins.length > 0
+      ? { enterprisePluginDeadLetterHooks: enterprisePlugins.map((plugin) => plugin.id) }
+      : {}),
   });
 
   const shutdown = async () => {
