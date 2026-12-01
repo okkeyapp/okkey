@@ -117,6 +117,18 @@ test("browser locale matching distinguishes pt-BR and maps nl-BE → nl when shi
   if (isAppLocale("de")) {
     assert.equal(matchAppLocaleTag("de-AT"), "de");
     assert.equal(intlLocaleTag("de"), "de-DE");
-    assert.equal(docsPathPrefix("de"), "/en");
+    assert.equal(docsPathPrefix("de"), "/de");
+  }
+  if (isAppLocale("fr")) {
+    assert.equal(docsPathPrefix("fr"), "/fr");
+  }
+  if (isAppLocale("nl")) {
+    assert.equal(docsPathPrefix("nl"), "/nl");
+  }
+  if (isAppLocale("es")) {
+    assert.equal(docsPathPrefix("es"), "/en");
+  }
+  if (isAppLocale("pt-BR")) {
+    assert.equal(docsPathPrefix("pt-BR"), "/en");
   }
 });
