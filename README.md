@@ -4,6 +4,10 @@ Okkey is a password manager you run on your own server. The browser encrypts vau
 
 Run Okkey when you want the server under your control, and when you want to read the code that handles your vault.
 
+Documentation: [Russian](https://docs.okkey.io/) and [English](https://docs.okkey.io/en/).
+
+The web app is available in English, Russian, German, French, Spanish, Brazilian Portuguese, and Dutch. The browser extension is not part of this release (see Status); when shipped, its UI uses the same languages.
+
 ## Status
 
 [v1.0.0-beta.3](CHANGELOG.md#v1.0.0-beta.3) is the current public beta. It is not production-ready. An independent security audit has not been done. The browser extension is not part of this release. Published container images are the web app, the API, and the worker.
@@ -54,6 +58,7 @@ Bug reports, feature requests, and documentation issues use the templates in thi
 
 ## Documentation
 
+- [User documentation](https://docs.okkey.io/) (Russian) and [English](https://docs.okkey.io/en/)
 - [Install](docs/install.md)
 - [Upgrade](docs/upgrade.md)
 - [Backup and restore](docs/backup.md)
