@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../items/WorkspaceItemsContext", () => ({
@@ -11,7 +11,7 @@ vi.mock("../../items/WorkspaceItemsContext", () => ({
         categoryId: "login",
         urls: ["https://accounts.google.com"],
         title: "Google",
-        description: "",
+        description: "accounts.google.com",
         tags: [],
         date: new Date("2026-01-01"),
         favorite: false,
@@ -80,7 +80,11 @@ const t = (key: string) =>
       "web.newItemPopup.signInWith.label": "Sign in with",
       "web.newItemPopup.signInWith.none": "No linked account",
       "web.newItemPopup.signInWith.search": "Search by title",
+      "web.newItemPopup.signInWith.searchLabel": "Search logins",
       "web.newItemPopup.signInWith.searchEmpty": "No login items found",
+      "web.newItemPopup.signInWith.addAccount": "Add account",
+      "web.newItemPopup.signInWith.removeAria": "Remove linked account",
+      "web.items.detail.signInWith.linkLost": "Link lost",
     } as Record<string, string>
   )[key] ?? key;
 
@@ -90,29 +94,51 @@ describe("SignInWithField", () => {
     render(
       <SignInWithField
         t={t}
-        value=""
+        value={[]}
         onValueChange={onValueChange}
         excludeItemId="login-self"
       />,
     );
 
-    fireEvent.click(screen.getByRole("combobox"));
-    const listbox = await screen.findByRole("listbox");
-    expect(within(listbox).getByText("No linked account")).toBeTruthy();
-    expect(within(listbox).getByText("Google")).toBeTruthy();
-    expect(within(listbox).queryByText("This app")).toBeNull();
-    expect(within(listbox).queryByText("Not a login")).toBeNull();
-    expect(within(listbox).queryByText("Deleted login")).toBeNull();
+    fireEvent.focus(screen.getByPlaceholderText("Search by title"));
+    fireEvent.change(screen.getByPlaceholderText("Search by title"), {
+      target: { value: "G" },
+    });
+
+    const list = await screen.findByText("Google");
+    expect(list).toBeTruthy();
+    expect(screen.queryByText("This app")).toBeNull();
+    expect(screen.queryByText("Not a login")).toBeNull();
+    expect(screen.queryByText("Deleted login")).toBeNull();
   });
 
-  it("can clear the selection to no linked account", async () => {
+  it("selects a login and can remove it", async () => {
     const onValueChange = vi.fn();
-    render(
-      <SignInWithField t={t} value="login-google" onValueChange={onValueChange} />,
+    const { rerender } = render(
+      <SignInWithField t={t} value={[]} onValueChange={onValueChange} />,
     );
 
-    fireEvent.click(screen.getByRole("combobox"));
-    fireEvent.click(await screen.findByText("No linked account"));
-    expect(onValueChange).toHaveBeenCalledWith("");
+    fireEvent.change(screen.getByPlaceholderText("Search by title"), {
+      target: { value: "Google" },
+    });
+    fireEvent.click(await screen.findByText("Google"));
+    expect(onValueChange).toHaveBeenCalledWith(["login-google"]);
+
+    onValueChange.mockClear();
+    rerender(<SignInWithField t={t} value={["login-google"]} onValueChange={onValueChange} />);
+    fireEvent.click(screen.getByLabelText("Remove linked account"));
+    expect(onValueChange).toHaveBeenCalledWith([]);
+  });
+
+  it("shows Add account only after a selection, then hides it while searching", () => {
+    const { rerender } = render(<SignInWithField t={t} value={[]} onValueChange={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Add account" })).toBeNull();
+
+    rerender(<SignInWithField t={t} value={["login-google"]} onValueChange={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Add account" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+    expect(screen.getByPlaceholderText("Search by title")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add account" })).toBeNull();
   });
 });

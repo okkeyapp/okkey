@@ -1,7 +1,11 @@
 import type { ItemFieldV2, ItemPlaintextV2 } from "@okkey/types";
 import { coerceRecoveryCodesRawToFormValue, coerceSecretRawToFormValue, formatCardExpiry, formatCardNumber, getSecretKindFromRaw, normalizePinValue, serializeKeyFieldFileValue } from "@okkey/ui";
 
-import type { KeyFormEditorField, KeyFormEditorSection } from "../key-form/KeyFormEditor.js";
+import {
+  SIGN_IN_WITH_SECTION_ID,
+  type KeyFormEditorField,
+  type KeyFormEditorSection,
+} from "../key-form/KeyFormEditor.js";
 import {
   DEFAULT_TOTP_ALGORITHM,
   DEFAULT_TOTP_DIGITS,
@@ -49,6 +53,7 @@ import {
 import { isItemCategoryId } from "./itemCategoryCatalog.js";
 import { filterFilledKeyFormSections, isItemFieldFilled } from "./keyFormFilledFields.js";
 import { parseSelectFieldValueFromItem, selectFieldValueFromRaw } from "./keyFormSelectField.js";
+import { readLinkedAccountItemIds } from "./linkedAccountItem.js";
 
 function formFieldType(field: ItemFieldV2, sectionId?: string): string {
   // Credit-card presets use the dedicated card input; loyalty_card keeps plain text.
@@ -110,6 +115,10 @@ function stringValueFromField(field: ItemFieldV2): string {
         return fileValue.name ?? "";
       }
       return "";
+    case "item":
+      return field.value.kind === "item" && typeof field.value.itemId === "string"
+        ? field.value.itemId
+        : "";
     case "unknown":
       if (field.value.declaredType === "recovery-codes") {
         return coerceRecoveryCodesRawToFormValue(field.value.raw);
@@ -1281,6 +1290,19 @@ function toFormField(
       ? { disableClickCopy: true }
       : {}),
     ...(selectField?.selectOptions ? { selectOptions: selectField.selectOptions } : {}),
+    ...(type === "item"
+      ? {
+          deletable: true,
+          editableLabel: sectionId !== SIGN_IN_WITH_SECTION_ID,
+          itemCategoryFilterLocked: sectionId === SIGN_IN_WITH_SECTION_ID,
+          itemCategoryIds:
+            sectionId === SIGN_IN_WITH_SECTION_ID
+              ? ["login"]
+              : field.value.kind === "item" && Array.isArray(field.value.categoryIds)
+                ? field.value.categoryIds
+                : undefined,
+        }
+      : {}),
   };
 
   return messages ? enrichCategoryPresetSelectField(formField, messages) : formField;
@@ -1368,6 +1390,53 @@ export function itemPlaintextToKeyFormSections(
     sections = mergeSecureFilesPresetSections(sections, messages, includeEmptyFields);
   } else if (messages && isItemCategoryId(item.categoryId) && item.categoryId === "secure_note") {
     sections = mergeSecureNotePresetSections(sections, messages, includeEmptyFields);
+  }
+
+  if (item.categoryId === "login") {
+    const hasSignInWith = sections.some((section) => section.id === SIGN_IN_WITH_SECTION_ID);
+    const linkedIds = readLinkedAccountItemIds(item);
+    if (!hasSignInWith && linkedIds.length > 0) {
+      sections = [
+        ...sections,
+        {
+          id: SIGN_IN_WITH_SECTION_ID,
+          variant: "additional",
+          title: messages?.sectionTitles.signInWith ?? "Sign in with",
+          fields: linkedIds.map(
+            (linkedId, index): KeyFormEditorField => ({
+              id: `sign-in-with-${index + 1}`,
+              type: "item",
+              label: messages?.fieldLabels.item ?? "item",
+              value: linkedId,
+              editableLabel: false,
+              deletable: true,
+              itemCategoryIds: ["login"],
+              itemCategoryFilterLocked: true,
+            }),
+          ),
+        },
+      ];
+    } else if (hasSignInWith) {
+      sections = sections.map((section) =>
+        section.id === SIGN_IN_WITH_SECTION_ID
+          ? {
+              ...section,
+              title: section.title?.trim() || messages?.sectionTitles.signInWith || "Sign in with",
+              fields: section.fields.map((field) =>
+                field.type === "item"
+                  ? {
+                      ...field,
+                      editableLabel: false,
+                      deletable: true,
+                      itemCategoryIds: ["login"],
+                      itemCategoryFilterLocked: true,
+                    }
+                  : field,
+              ),
+            }
+          : section,
+      );
+    }
   }
 
   if (!includeEmptyFields) {

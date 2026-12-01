@@ -1,10 +1,12 @@
 export {
   KeyFormEditor,
+  SIGN_IN_WITH_SECTION_ID,
   type KeyFormEditorSectionVariant,
   type KeyFormSelectOption,
   type KeyFormEditorField,
   type KeyFormEditorSection,
   type KeyFormEditorProps,
+  type KeyFormItemFieldRenderProps,
   type RecoveryCodesValueChange,
   type KeyFormUrlAutofillScope,
 } from "./key-form/KeyFormEditor.js";
@@ -62,6 +64,10 @@ export {
   resolveLinkedAccountItem,
   clearLinkedAccountItemId,
   normalizeLinkedAccountItemId,
+  normalizeLinkedAccountItemIds,
+  readLinkedAccountItemIds,
+  linkedAccountFieldsFromIds,
+  applyLinkedAccountItemIds,
   type LinkedAccountResolution,
 } from "./items/linkedAccountItem.js";
 

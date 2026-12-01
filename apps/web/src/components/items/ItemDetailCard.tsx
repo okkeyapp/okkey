@@ -47,7 +47,7 @@ import DeleteItemsConfirmPopup from "./DeleteItemsConfirmPopup";
 import PurgeItemsConfirmPopup from "./PurgeItemsConfirmPopup";
 import { ItemsDetailPanelEmptyStateFill } from "./ItemsDetailPanelEmptyState";
 import ItemTagsReadonly from "./ItemTagsReadonly";
-import ItemSignInWithDetail from "./ItemSignInWithDetail";
+import ItemRecordField from "./ItemRecordField";
 import { downloadKeyFieldFileAttachment } from "../../api/key-field-files";
 import { useClientWebsiteIconSrc } from "../../items/faviconMode";
 import { useItemFaviconAttachmentUrl } from "../../items/useItemFaviconAttachmentUrl";
@@ -462,8 +462,8 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
         onConfirm={confirmPurgeItem}
       />
 
-      <div className="mx-auto w-full max-w-[600px] flex-1 px-4 py-6 md:py-[36px]">
-        <div className="flex flex-col gap-4">
+      <div className="mx-auto w-full max-w-[600px] flex-1 overflow-visible px-4 py-6 md:py-[36px]">
+        <div className="flex flex-col gap-4 overflow-visible">
           <div className="flex items-center gap-4">
             <ItemRecordFavicon
               categoryId={item.categoryId}
@@ -488,16 +488,10 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
             onRecoveryCodesValueChange={handleRecoveryCodesValueChange}
             onFileOpen={handleFileOpen}
             fileUploadConstraints={fileUploadConstraints}
+            renderItemField={(props) => (
+              <ItemRecordField {...props} t={t} excludeItemId={item.itemId} />
+            )}
           />
-
-          {item.categoryId === "login" ? (
-            <ItemSignInWithDetail
-              t={t}
-              itemId={item.itemId}
-              linkedAccountItemId={item.linkedAccountItemId}
-              canEdit={canEdit && !(listRecord?.deleted ?? false)}
-            />
-          ) : null}
 
           {(item.tags ?? []).length > 0 ? (
             <ItemTagsReadonly t={t} tags={item.tags ?? []} onTagClick={handleTagClick} />

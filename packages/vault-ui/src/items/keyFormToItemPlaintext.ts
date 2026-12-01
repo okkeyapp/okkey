@@ -11,6 +11,8 @@ import {
   resolveTotpFieldFromFormInput,
 } from "../key-form/totpFromSecret.js";
 import { serializeSelectFieldValue } from "./keyFormSelectField.js";
+import { linkedAccountFieldsFromIds } from "./linkedAccountItem.js";
+import { SIGN_IN_WITH_SECTION_ID } from "../key-form/KeyFormEditor.js";
 
 function isBlankWebsiteUrl(field: KeyFormEditorField): boolean {
   return field.type === "url" && (typeof field.value !== "string" || field.value.trim().length === 0);
@@ -28,15 +30,40 @@ export function omitBlankExtraWebsiteUrls(sections: readonly KeyFormEditorSectio
   });
 }
 
+function isBlankItemField(field: KeyFormEditorField): boolean {
+  return field.type === "item" && (typeof field.value !== "string" || field.value.trim().length === 0);
+}
+
+function omitBlankItemFields(sections: readonly KeyFormEditorSection[]): KeyFormEditorSection[] {
+  return sections
+    .map((section) => ({
+      ...section,
+      fields: section.fields.filter((field) => !isBlankItemField(field)),
+    }))
+    .filter((section) => section.fields.length > 0);
+}
+
 function sectionsForItemPlaintext(sections: readonly KeyFormEditorSection[]): KeyFormEditorSection[] {
-  return omitBlankExtraWebsiteUrls(sections)
+  return omitBlankItemFields(omitBlankExtraWebsiteUrls(sections))
     .map((section) => ({ ...section, fields: [...section.fields] }))
     .filter((section) => section.fields.length > 0);
+}
+
+function linkedAccountIdsFromSections(sections: readonly KeyFormEditorSection[]): string[] {
+  const signInSection = sections.find((section) => section.id === SIGN_IN_WITH_SECTION_ID);
+  if (!signInSection) {
+    return [];
+  }
+  return signInSection.fields
+    .filter((field) => field.type === "item")
+    .map((field) => (typeof field.value === "string" ? field.value.trim() : ""))
+    .filter((id) => id.length > 0);
 }
 
 const DEFAULT_SECTION_TITLES: Record<string, string> = {
   credentials: "General",
   websites: "Websites",
+  [SIGN_IN_WITH_SECTION_ID]: "Sign in with",
   "api-access": "API Access",
   database: "Database",
   "wifi-router": "Wi‑Fi router",
@@ -143,6 +170,17 @@ function fieldValueFromForm(field: KeyFormEditorField): ItemFieldV2["value"] {
       };
     case "select":
       return serializeSelectFieldValue(field);
+    case "item": {
+      const itemId = raw.trim();
+      const categoryIds = Array.isArray(field.itemCategoryIds)
+        ? field.itemCategoryIds.map((id) => id.trim()).filter(Boolean)
+        : [];
+      return {
+        kind: "item",
+        ...(itemId ? { itemId } : {}),
+        ...(categoryIds.length > 0 ? { categoryIds } : {}),
+      };
+    }
     default:
       return { kind: "unknown", declaredType: field.type, raw };
   }
@@ -158,15 +196,20 @@ export function keyFormSectionsToItemPlaintext(input: {
   tags?: readonly string[];
   /** Optional "Sign in with" target login item id (encrypted payload only). */
   linkedAccountItemId?: string;
+  /** Optional multi "Sign in with" login item ids (encrypted payload only). */
+  linkedAccountItemIds?: readonly string[];
 }): ItemPlaintextV2 {
   const now = input.nowMs ?? Date.now();
   const sections: ItemSectionV2[] = [];
   const fields: ItemFieldV2[] = [];
   const sectionsToSave = sectionsForItemPlaintext(input.sections);
-  const linkedAccountItemId =
-    typeof input.linkedAccountItemId === "string" && input.linkedAccountItemId.trim()
-      ? input.linkedAccountItemId.trim()
-      : undefined;
+  const linkedFromSections = linkedAccountIdsFromSections(sectionsToSave);
+  const linkedAccountFields = linkedAccountFieldsFromIds(
+    linkedFromSections.length > 0
+      ? linkedFromSections
+      : (input.linkedAccountItemIds ??
+          (typeof input.linkedAccountItemId === "string" ? [input.linkedAccountItemId] : undefined)),
+  );
 
   sectionsToSave.forEach((section, sectionIndex) => {
     sections.push({
@@ -199,6 +242,6 @@ export function keyFormSectionsToItemPlaintext(input: {
     sections,
     fields,
     ...(input.tags && input.tags.length > 0 ? { tags: [...input.tags] } : {}),
-    ...(linkedAccountItemId ? { linkedAccountItemId } : {}),
+    ...linkedAccountFields,
   };
 }

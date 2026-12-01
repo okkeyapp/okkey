@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode, type SVGProps } from "react";
+import { Fragment, forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type SVGProps } from "react";
 import type { Locale } from "date-fns";
 import {
   DndContext,
@@ -152,6 +152,28 @@ export type KeyFormEditorField = {
   totpPeriodSeconds?: number;
   totpDigits?: number;
   totpAlgorithm?: TotpAlgorithm;
+  /** Category filter for `item` fields; omit/empty = all categories. */
+  itemCategoryIds?: string[];
+  /** When true, hide the category-filter gear (e.g. Sign in with → login only). */
+  itemCategoryFilterLocked?: boolean;
+};
+
+export const SIGN_IN_WITH_SECTION_ID = "sign-in-with";
+
+export type KeyFormItemFieldRenderProps = {
+  field: KeyFormEditorField;
+  sectionId: string;
+  sectionVariant: KeyFormEditorSectionVariant;
+  mode: KeyFormMode;
+  surfaceRounding?: ReturnType<typeof getKeyFieldSurfaceRounding>;
+  onItemIdChange: (itemId: string) => void;
+  onCategoryIdsChange: (categoryIds: string[]) => void;
+  onClear: () => void;
+  /** When true, show the field drag handle (same as other key fields). */
+  reorderable?: boolean;
+  dragHandleProps?: HTMLAttributes<HTMLElement>;
+  /** Extra surface classes (borders) — same as SortableField / KeyField. */
+  className?: string;
 };
 
 export type KeyFormEditorSection = {
@@ -192,6 +214,17 @@ export type KeyFormEditorProps = {
    * Used by extension clipboard-clear policy and copy-guard.
    */
   onCopyText?: (value: string, field: Pick<KeyFormEditorField, "id" | "type">) => void | Promise<void>;
+  /**
+   * Optional content rendered after a section (still inside the KeyForm stack).
+   */
+  renderAfterSection?: (sectionId: string) => ReactNode;
+  /**
+   * Custom renderer for `item` fields (vault item picker). Provided by the web app
+   * so vault-ui stays free of workspace item context.
+   */
+  renderItemField?: (props: KeyFormItemFieldRenderProps) => ReactNode;
+  /** When true, show "+ Sign in with" before "+ Add section" (login category). */
+  enableSignInWithSection?: boolean;
 };
 
 export type RecoveryCodesValueChange = {
@@ -568,6 +601,14 @@ function SettingsIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function PlusIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden {...props}>
+      <path d="M3.33337 7.99992H12.6667M8.00004 3.33325V12.6666" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function GearIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden {...props}>
@@ -776,6 +817,10 @@ function canDeleteField(section: DemoSection, field: DemoField): boolean {
     return section.fields.filter((item) => item.type === "url").length > 1;
   }
 
+  if (section.id === SIGN_IN_WITH_SECTION_ID && field.type === "item") {
+    return section.fields.filter((item) => item.type === "item").length > 1;
+  }
+
   return true;
 }
 
@@ -785,6 +830,10 @@ function sectionHasAddFieldButton(section: DemoSection, mode: KeyFormMode): bool
   }
 
   if (section.id === "websites") {
+    return true;
+  }
+
+  if (section.id === SIGN_IN_WITH_SECTION_ID) {
     return true;
   }
 
@@ -1628,6 +1677,49 @@ type SortableFieldProps = {
   valuePlaceholder?: string;
 };
 
+function SortableItemFieldShell({
+  section,
+  field,
+  mode,
+  reorderable,
+  children,
+}: {
+  section: DemoSection;
+  field: DemoField;
+  mode: KeyFormMode;
+  reorderable: boolean;
+  children: (props: {
+    dragHandleProps?: HTMLAttributes<HTMLElement>;
+    isDragging: boolean;
+  }) => ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: field.id,
+    data: {
+      type: "field",
+      sectionId: section.id,
+    } satisfies SortableItemData,
+    disabled: mode !== "edit" || !reorderable,
+  });
+  const style: CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={cn("min-w-0 overflow-visible", isDragging && "relative z-10 opacity-0")}
+    >
+      {children({
+        dragHandleProps: mode === "edit" && reorderable ? { ...attributes, ...listeners } : undefined,
+        isDragging,
+      })}
+    </div>
+  );
+}
+
 function SortableField({
   section,
   field,
@@ -1823,6 +1915,8 @@ type SortableSectionProps = {
   addFieldLabel: string;
   sectionTitlePlaceholder: string;
   editSectionTitleAriaLabel: string;
+  editableTitle?: boolean;
+  reorderable?: boolean;
   onAddField?: (type: KeyFieldTypeOption) => void;
   onTitleChange: (title: string) => void;
   headerActions?: ReactNode;
@@ -1836,17 +1930,20 @@ function SortableSection({
   addFieldLabel,
   sectionTitlePlaceholder,
   editSectionTitleAriaLabel,
+  editableTitle = true,
+  reorderable = true,
   onAddField,
   onTitleChange,
   headerActions,
   children,
 }: SortableSectionProps) {
+  const canReorder = reorderable && mode === "edit" && section.variant === "additional";
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: section.id,
     data: {
       type: "section",
     } satisfies SortableItemData,
-    disabled: mode !== "edit" || section.variant !== "additional",
+    disabled: !canReorder,
   });
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -1859,16 +1956,16 @@ function SortableSection({
         title={section.title}
         variant={section.variant}
         mode={mode}
-        editableTitle
-        reorderable
+        editableTitle={editableTitle}
+        reorderable={canReorder}
         fieldTypes={fieldTypes}
         addFieldLabel={addFieldLabel}
         sectionTitlePlaceholder={sectionTitlePlaceholder}
         editSectionTitleAriaLabel={editSectionTitleAriaLabel}
         onAddField={onAddField}
-        onTitleChange={onTitleChange}
+        onTitleChange={editableTitle ? onTitleChange : undefined}
         headerActions={headerActions}
-        dragHandleProps={mode === "edit" && section.variant === "additional" ? { ...attributes, ...listeners } : undefined}
+        dragHandleProps={canReorder ? { ...attributes, ...listeners } : undefined}
       >
       {children}
     </KeySection>
@@ -1896,6 +1993,9 @@ export function KeyFormEditor({
   fileUploadConstraints = defaultKeyFieldFileUploadConstraints,
   allowFileFields = true,
   onCopyText,
+  renderAfterSection,
+  renderItemField,
+  enableSignInWithSection = false,
 }: KeyFormEditorProps) {
   const messages = messagesProp ?? englishKeyFormEditorMessages;
   const fieldTypes = useMemo(() => {
@@ -1983,6 +2083,8 @@ export function KeyFormEditor({
   const generatedPasswordCopyResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const urlFieldTypes = useMemo(() => fieldTypes.filter((type) => type.id === "url"), [fieldTypes]);
   const totpFieldTypes = useMemo(() => fieldTypes.filter((type) => type.id === "totp"), [fieldTypes]);
+  const itemFieldTypes = useMemo(() => fieldTypes.filter((type) => type.id === "item"), [fieldTypes]);
+  const hasSignInWithSection = sections.some((section) => section.id === SIGN_IN_WITH_SECTION_ID);
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -2100,26 +2202,74 @@ export function KeyFormEditor({
       secret: type.id === "secret",
       ...(type.id === "secret" ? { secretKind: "password" as const } : {}),
       ...(type.id === "select" ? { selectOptions: [] as KeyFormSelectOption[] } : {}),
+      ...(type.id === "item"
+        ? {
+            deletable: true,
+            itemCategoryFilterLocked: false,
+          }
+        : {}),
+    };
+  }
+
+  function createSignInWithItemField(): DemoField {
+    return {
+      ...createField({ id: "item", label: messages.fieldLabels.item ?? "item", group: "file" }),
+      editableLabel: false,
+      deletable: true,
+      itemCategoryIds: ["login"],
+      itemCategoryFilterLocked: true,
     };
   }
 
   function addSection(type: KeyFieldTypeOption) {
     const sectionId = `section-${nextIdRef.current++}`;
     const field = createField(type);
-    setSections((current) => [
-      ...current,
-      {
-        id: sectionId,
-        variant: "additional",
-        title: "",
-        fields: [field],
-      },
-    ]);
+    const nextSection: DemoSection = {
+      id: sectionId,
+      variant: "additional",
+      title: "",
+      fields: [field],
+    };
+    setSections((current) => {
+      const signInIndex = current.findIndex((section) => section.id === SIGN_IN_WITH_SECTION_ID);
+      if (signInIndex === -1) {
+        return [...current, nextSection];
+      }
+      // Keep new custom sections after "Sign in with".
+      return [...current.slice(0, signInIndex + 1), nextSection, ...current.slice(signInIndex + 1)];
+    });
+    focusFieldValue(field.id);
+  }
+
+  function addSignInWithSection() {
+    if (hasSignInWithSection) {
+      return;
+    }
+    const field = createSignInWithItemField();
+    const nextSection: DemoSection = {
+      id: SIGN_IN_WITH_SECTION_ID,
+      variant: "additional",
+      title: messages.sectionTitles.signInWith,
+      fields: [field],
+    };
+    setSections((current) => {
+      // Keep "Sign in with" as the first additional section so custom ones stay after it.
+      const firstAdditionalIndex = current.findIndex((section) => section.variant === "additional");
+      if (firstAdditionalIndex === -1) {
+        return [...current, nextSection];
+      }
+      return [
+        ...current.slice(0, firstAdditionalIndex),
+        nextSection,
+        ...current.slice(firstAdditionalIndex),
+      ];
+    });
     focusFieldValue(field.id);
   }
 
   function addField(sectionId: string, type: KeyFieldTypeOption) {
-    let field = createField(type);
+    let field =
+      sectionId === SIGN_IN_WITH_SECTION_ID ? createSignInWithItemField() : createField(type);
 
     if (sectionId === "credentials" && type.id === "totp") {
       field = {
@@ -2147,6 +2297,34 @@ export function KeyFormEditor({
       beginEditingTotpField(field.id);
     }
     focusFieldValue(field.id);
+  }
+
+  function updateItemField(
+    sectionId: string,
+    fieldId: string,
+    patch: { itemId?: string; categoryIds?: string[] },
+  ) {
+    setSections((current) =>
+      current.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              fields: section.fields.map((field) => {
+                if (field.id !== fieldId || field.type !== "item") {
+                  return field;
+                }
+                return {
+                  ...field,
+                  ...(patch.itemId !== undefined ? { value: patch.itemId } : {}),
+                  ...(patch.categoryIds !== undefined && !field.itemCategoryFilterLocked
+                    ? { itemCategoryIds: patch.categoryIds }
+                    : {}),
+                };
+              }),
+            }
+          : section,
+      ),
+    );
   }
 
   function updateUrlAutofillScope(sectionId: string, fieldId: string, scope: KeyFormUrlAutofillScope) {
@@ -2436,8 +2614,14 @@ export function KeyFormEditor({
     const overId = String(over.id);
 
     setSections((current) => {
-      const activeSectionIndex = current.findIndex((section) => section.id === activeId && section.variant === "additional");
-      const overSectionIndex = current.findIndex((section) => section.id === overId && section.variant === "additional");
+      const isReorderableAdditional = (section: DemoSection) =>
+        section.variant === "additional" && section.id !== SIGN_IN_WITH_SECTION_ID;
+      const activeSectionIndex = current.findIndex(
+        (section) => section.id === activeId && isReorderableAdditional(section),
+      );
+      const overSectionIndex = current.findIndex(
+        (section) => section.id === overId && isReorderableAdditional(section),
+      );
       if (activeSectionIndex >= 0 && overSectionIndex >= 0) {
         return arrayMove(current, activeSectionIndex, overSectionIndex);
       }
@@ -3246,6 +3430,7 @@ export function KeyFormEditor({
       section.id === BANK_DETAILS_SECTION_ID ||
       section.id === CRYPTO_WALLET_WALLET_SECTION_ID ||
       section.id === PERSONAL_DATA_WORK_SECTION_ID ||
+      section.id === SIGN_IN_WITH_SECTION_ID ||
       !(section.variant === "primary" && !section.title));
     const isWebsiteField = field.type === "url";
     const isWebsitesSectionUrlField = section.id === "websites" && isWebsiteField;
@@ -3257,6 +3442,58 @@ export function KeyFormEditor({
     const isLastField = section.fields[section.fields.length - 1]?.id === field.id;
     const hasAddFieldButton = keySectionCanAddField(section, mode);
     const fieldIndex = section.fields.findIndex((item) => item.id === field.id);
+
+    if (field.type === "item") {
+      const surfaceRounding = surfaceRoundingForField(section, mode, fieldIndex, isFieldDraggingInSection);
+      const itemFieldClassName = cn(
+        section.variant === "primary" && "border-x-transparent",
+        section.variant === "additional" &&
+          keyFormAdditionalFieldBorderClassName({
+            isFirst: isFirstField,
+            isLast: isLastField,
+            showTrailingBottomBorder: activeDrag?.type === "field",
+          }),
+        section.variant === "primary" && !section.title && isFirstField && !isFieldDraggingInSection && "border-t-transparent !mt-0",
+        section.variant === "primary" && isLastField && !hasAddFieldButton && "border-b-transparent",
+      );
+      return (
+        <SortableItemFieldShell
+          key={`${section.id}-${field.id}`}
+          section={section}
+          field={field}
+          mode={mode}
+          reorderable={canReorderField}
+        >
+          {({ dragHandleProps }) =>
+            renderItemField?.({
+              field,
+              sectionId: section.id,
+              sectionVariant: section.variant,
+              mode,
+              surfaceRounding,
+              reorderable: canReorderField,
+              dragHandleProps,
+              className: itemFieldClassName,
+              onItemIdChange: (itemId) => updateItemField(section.id, field.id, { itemId }),
+              onCategoryIdsChange: (categoryIds) =>
+                updateItemField(section.id, field.id, { categoryIds }),
+              onClear: () => {
+                const itemFieldCount = section.fields.filter((entry) => entry.type === "item").length;
+                if (section.id === SIGN_IN_WITH_SECTION_ID && itemFieldCount <= 1) {
+                  removeSection(section.id);
+                  return;
+                }
+                if (canDeleteField(section, field)) {
+                  removeField(section.id, field.id);
+                  return;
+                }
+                updateItemField(section.id, field.id, { itemId: "" });
+              },
+            }) ?? null
+          }
+        </SortableItemFieldShell>
+      );
+    }
     const isPhoneMaskEnabled = field.type === "phone" && !unmaskedPhoneIds.has(field.id);
     const isCardField = field.type === "card";
     const isCardExpiryField = field.type === "card-expiry";
@@ -3396,6 +3633,39 @@ export function KeyFormEditor({
     const isMultiLineSecret = field.type === "secret" && getSecretKind(field) === "multi-line";
     const isSecretVisible = visiblePasswordIds.has(field.id);
     const isPinFieldType = field.type === "pin";
+
+    if (field.type === "item") {
+      return (
+        <div style={isDraggedField && activeDrag?.type === "field" && activeDrag.width ? { width: activeDrag.width } : undefined}>
+          {renderItemField?.({
+            field,
+            sectionId: section.id,
+            sectionVariant: section.variant,
+            mode,
+            surfaceRounding: isDraggedField
+              ? undefined
+              : surfaceRoundingForField(section, mode, fieldIndex, false),
+            reorderable: true,
+            className: cn(
+              !isDraggedField &&
+                section.variant === "additional" &&
+                keyFormAdditionalFieldBorderClassName({
+                  isFirst: fieldIndex === 0,
+                  isLast: fieldIndex === section.fields.length - 1,
+                }),
+              isDraggedField &&
+                cn(
+                  "rounded-lg border border-x-border border-y-border shadow-lg",
+                  section.variant === "additional" ? "bg-secondary" : "bg-card",
+                ),
+            ),
+            onItemIdChange: () => undefined,
+            onCategoryIdsChange: () => undefined,
+            onClear: () => undefined,
+          }) ?? null}
+        </div>
+      );
+    }
 
     return (
       <KeyField
@@ -3553,22 +3823,22 @@ export function KeyFormEditor({
         onAddSection={addSection}
         className={className}
       >
-        <SortableContext
-          items={sections.filter((section) => section.variant === "additional").map((section) => section.id)}
-          strategy={verticalListSortingStrategy}
-        >
-          {sections.map((section, sectionIndex) => {
+        {sections
+          .filter((section) => section.variant !== "additional")
+          .map((section, sectionIndex) => {
             const hasTotpField = section.id === "credentials" && sectionHasTotpField(section);
             const addableFieldTypes =
-              section.variant === "additional"
-                ? fieldTypes
-                : section.id === "websites"
-                  ? urlFieldTypes
-                  : section.id === "api-access" || isPersonalDataPresetSection(section.id) || isPassportPresetSection(section.id) || isSecureFilesPresetSection(section.id) || isSecureNotePresetSection(section.id)
+              section.id === "websites"
+                ? urlFieldTypes
+                : section.id === "api-access" ||
+                    isPersonalDataPresetSection(section.id) ||
+                    isPassportPresetSection(section.id) ||
+                    isSecureFilesPresetSection(section.id) ||
+                    isSecureNotePresetSection(section.id)
+                  ? fieldTypes
+                  : isFlexiblePresetPrimarySection(section.id)
                     ? fieldTypes
-                    : isFlexiblePresetPrimarySection(section.id)
-                      ? fieldTypes
-                      : section.id === "credentials" && !hasTotpField
+                    : section.id === "credentials" && !hasTotpField
                       ? totpFieldTypes
                       : [];
             const sectionAddFieldLabel =
@@ -3578,63 +3848,110 @@ export function KeyFormEditor({
                   ? messages.addTotp
                   : addFieldLabel;
             const sectionOnAddField =
-              section.variant === "additional"
+              section.id === "websites" ||
+              section.id === "api-access" ||
+              isPersonalDataPresetSection(section.id) ||
+              isPassportPresetSection(section.id) ||
+              isSecureFilesPresetSection(section.id) ||
+              isSecureNotePresetSection(section.id) ||
+              isFlexiblePresetPrimarySection(section.id) ||
+              (section.id === "credentials" && !hasTotpField)
                 ? (type: KeyFieldTypeOption) => addField(section.id, type)
-                : section.id === "websites" ||
-                    section.id === "api-access" ||
-                    isPersonalDataPresetSection(section.id) ||
-                    isPassportPresetSection(section.id) ||
-                    isSecureFilesPresetSection(section.id) ||
-                    isSecureNotePresetSection(section.id) ||
-                    isFlexiblePresetPrimarySection(section.id) ||
-                    (section.id === "credentials" && !hasTotpField)
-                  ? (type: KeyFieldTypeOption) => addField(section.id, type)
-                  : undefined;
-            const fields = (
-              <SortableContext items={section.fields.map((field) => field.id)} strategy={verticalListSortingStrategy}>
-                {section.fields.map((field) => renderField(section, field))}
-              </SortableContext>
-            );
-
-            if (section.variant === "additional") {
-              return (
-                <SortableSection
-                  key={`${section.id}-${sectionIndex}`}
-                  section={section}
+                : undefined;
+            return (
+              <Fragment key={`${section.id}-${sectionIndex}`}>
+                <KeySection
+                  title={section.title}
+                  variant={section.variant}
                   mode={mode}
+                  editableTitle
+                  reorderable
+                  isFieldDragging={activeDrag?.type === "field" && activeDrag.sectionId === section.id}
                   fieldTypes={addableFieldTypes}
                   addFieldLabel={sectionAddFieldLabel}
                   sectionTitlePlaceholder={messages.sectionTitlePlaceholder}
                   editSectionTitleAriaLabel={messages.editSectionTitleAria}
                   onAddField={sectionOnAddField}
                   onTitleChange={(title) => updateSectionTitle(section.id, title)}
-                  headerActions={renderSectionHeaderActions(section)}
                 >
-                  {fields}
-                </SortableSection>
-              );
-            }
+                  <SortableContext items={section.fields.map((field) => field.id)} strategy={verticalListSortingStrategy}>
+                    {section.fields.map((field) => renderField(section, field))}
+                  </SortableContext>
+                </KeySection>
+                {renderAfterSection?.(section.id)}
+              </Fragment>
+            );
+          })}
 
-            return (
+        {/* Sign-in stays fixed (like websites/primary): outside section SortableContext. */}
+        {enableSignInWithSection && mode === "edit" && !hasSignInWithSection ? (
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-9 w-full rounded-lg bg-secondary px-4 font-medium text-foreground shadow-none"
+            onClick={() => addSignInWithSection()}
+          >
+            <PlusIcon className="size-4" />
+            {messages.addSignInWith}
+          </Button>
+        ) : null}
+
+        {sections
+          .filter((section) => section.id === SIGN_IN_WITH_SECTION_ID)
+          .map((section) => (
+            <Fragment key={section.id}>
               <KeySection
-                key={`${section.id}-${sectionIndex}`}
                 title={section.title}
                 variant={section.variant}
                 mode={mode}
-                editableTitle
-                reorderable
-                isFieldDragging={activeDrag?.type === "field" && activeDrag.sectionId === section.id}
-                fieldTypes={addableFieldTypes}
-                addFieldLabel={sectionAddFieldLabel}
+                editableTitle={false}
+                reorderable={false}
+                fieldTypes={itemFieldTypes}
+                addFieldLabel={messages.addAccount}
                 sectionTitlePlaceholder={messages.sectionTitlePlaceholder}
                 editSectionTitleAriaLabel={messages.editSectionTitleAria}
-                onAddField={sectionOnAddField}
-                onTitleChange={(title) => updateSectionTitle(section.id, title)}
+                className="overflow-visible"
+                onAddField={() =>
+                  addField(section.id, itemFieldTypes[0] ?? { id: "item", label: "Item", group: "file" })
+                }
+                headerActions={renderSectionHeaderActions(section)}
               >
-                {fields}
+                <SortableContext items={section.fields.map((field) => field.id)} strategy={verticalListSortingStrategy}>
+                  {section.fields.map((field) => renderField(section, field))}
+                </SortableContext>
               </KeySection>
-            );
-          })}
+              {renderAfterSection?.(section.id)}
+            </Fragment>
+          ))}
+
+        <SortableContext
+          items={sections
+            .filter((section) => section.variant === "additional" && section.id !== SIGN_IN_WITH_SECTION_ID)
+            .map((section) => section.id)}
+          strategy={verticalListSortingStrategy}
+        >
+          {sections
+            .filter((section) => section.variant === "additional" && section.id !== SIGN_IN_WITH_SECTION_ID)
+            .map((section, sectionIndex) => (
+              <Fragment key={`${section.id}-${sectionIndex}`}>
+                <SortableSection
+                  section={section}
+                  mode={mode}
+                  fieldTypes={fieldTypes}
+                  addFieldLabel={addFieldLabel}
+                  sectionTitlePlaceholder={messages.sectionTitlePlaceholder}
+                  editSectionTitleAriaLabel={messages.editSectionTitleAria}
+                  onAddField={(type: KeyFieldTypeOption) => addField(section.id, type)}
+                  onTitleChange={(title) => updateSectionTitle(section.id, title)}
+                  headerActions={renderSectionHeaderActions(section)}
+                >
+                  <SortableContext items={section.fields.map((field) => field.id)} strategy={verticalListSortingStrategy}>
+                    {section.fields.map((field) => renderField(section, field))}
+                  </SortableContext>
+                </SortableSection>
+                {renderAfterSection?.(section.id)}
+              </Fragment>
+            ))}
         </SortableContext>
       </KeyForm>
       <DragOverlay>{renderDragOverlay()}</DragOverlay>

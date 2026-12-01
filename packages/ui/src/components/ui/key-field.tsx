@@ -69,6 +69,7 @@ export const keyFieldTypeOptions: readonly KeyFieldTypeOption[] = [
   { id: "totp", label: "Totp", group: "secret" },
   { id: "recovery-codes", label: "Recovery codes", group: "secret" },
   { id: "file", label: "File", group: "file" },
+  { id: "item", label: "Item", group: "file" },
 ];
 
 function PencilIcon(props: React.SVGProps<SVGSVGElement>) {
