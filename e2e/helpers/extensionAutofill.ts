@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 
 import { completeEmailOtpOnPage } from "./auth";
+import { markE2eSmtpDeliverable } from "./db";
 import { E2E_BASE_URL } from "./env";
 import { launchExtensionContext, extensionBuildReady } from "./extension";
 
@@ -55,6 +56,7 @@ export async function unlockExtensionVault(input: {
     await expect(welcomeEn).toBeVisible({ timeout: 15_000 });
   }
 
+  await markE2eSmtpDeliverable();
   await popup.locator("#base-url").fill(webBaseUrl);
   const authPagePromise = context.waitForEvent("page", { timeout: 60_000 });
   await popup.getByRole("button", { name: /^sign in$/i }).click();
