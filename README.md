@@ -6,7 +6,7 @@ Run Okkey when you want the server under your control, and when you want to read
 
 Documentation: [Russian](https://docs.okkey.io/) and [English](https://docs.okkey.io/en/).
 
-The web app and the browser extension are available in English, Russian, German, French, Spanish, Brazilian Portuguese, and Dutch.
+The web app is available in English, Russian, German, French, Spanish, Brazilian Portuguese, and Dutch. The browser extension is not part of this release (see Status); when shipped, its UI uses the same languages.
 
 ## Status
 
