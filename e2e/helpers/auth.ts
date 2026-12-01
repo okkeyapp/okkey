@@ -27,17 +27,10 @@ export async function registerBootstrapAndUnlock(
   await expect(page.getByRole("heading", { name: /first-run setup/i })).toBeVisible({
     timeout: 30_000,
   });
-  // Multi-cell setup code (TOTP-style): paste into the first cell so applyPaste fills all 16 hex digits.
-  const setupCodeCell = page.locator("#setup-code");
-  await expect(setupCodeCell).toBeVisible({ timeout: 30_000 });
-  await setupCodeCell.focus();
-  await setupCodeCell.evaluate((el, value) => {
-    const dt = new DataTransfer();
-    dt.setData("text/plain", value);
-    el.dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
-    );
-  }, E2E_SETUP_CODE);
+  // Single-line setup code (16 hex chars, displayed as 4 groups of 4).
+  const setupCodeInput = page.locator("#setup-code");
+  await expect(setupCodeInput).toBeVisible({ timeout: 30_000 });
+  await setupCodeInput.fill(E2E_SETUP_CODE);
   await expect(page.getByRole("button", { name: /^continue$/i })).toBeEnabled({ timeout: 10_000 });
   await page.getByRole("button", { name: /^continue$/i }).click();
 
@@ -53,7 +46,7 @@ export async function registerBootstrapAndUnlock(
   await page.getByRole("button", { name: /^continue$/i }).click();
 
   // Owner + workspace.
-  await expect(page.getByRole("heading", { name: /owner and workspace/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /^workspace$/i })).toBeVisible({
     timeout: 30_000,
   });
   await page.locator("#setup-owner-email").fill(input.email);
