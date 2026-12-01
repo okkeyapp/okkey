@@ -187,6 +187,58 @@ test("PR image scan is fail-closed and never soft-passes on a failed path filter
   assert.doesNotMatch(build, /outputs\.images != 'true'/);
 });
 
+/** Packages allowed for a temporary targeted apk refresh in web runtime only. */
+const WEB_RUNTIME_APK_UPGRADE_ALLOWLIST = Object.freeze([
+  "libssl3",
+  "libcrypto3",
+  "busybox",
+  "busybox-binsh",
+  "ssl_client",
+]);
+
+/**
+ * Parse apk upgrade package lists from Dockerfile text.
+ * Returns null for a bare `apk upgrade` (no package args).
+ * Ignores `apk add --upgrade` style lines that are not `apk upgrade`.
+ */
+function parseApkUpgradePackages(dockerfileText) {
+  const results = [];
+  // Match RUN lines that invoke `apk upgrade` (possibly with --no-cache etc.).
+  const runRe = /^\s*RUN\s+(.+)$/gm;
+  let match;
+  while ((match = runRe.exec(dockerfileText)) !== null) {
+    const cmd = match[1];
+    // Split chained commands; only inspect apk upgrade segments.
+    for (const segment of cmd.split(/\s*(?:&&|;)\s*/)) {
+      const apk = segment.match(/\bapk\s+upgrade\b(.*)$/);
+      if (!apk) continue;
+      const args = apk[1]
+        .trim()
+        .split(/\s+/)
+        .filter((token) => token.length > 0 && !token.startsWith("-"));
+      results.push(args.length === 0 ? null : args);
+    }
+  }
+  return results;
+}
+
+function assertWebRuntimeApkUpgradeAllowlist(dockerfileText, allowlist) {
+  const upgrades = parseApkUpgradePackages(dockerfileText);
+  for (const packages of upgrades) {
+    assert.ok(
+      packages !== null,
+      "bare apk upgrade is forbidden; list allow-listed packages explicitly",
+    );
+    const allowed = new Set(allowlist);
+    for (const pkg of packages) {
+      assert.ok(
+        allowed.has(pkg),
+        `package ${pkg} is not on the web runtime apk upgrade allow-list`,
+      );
+    }
+  }
+}
+
 test("web runtime pins nginx alpine-slim at or above 1.30.7 for Trivy (TSK-293)", () => {
   const text = readFileSync(join(root, "apps/web/Dockerfile"), "utf8");
   const runtimeFrom = [...text.matchAll(/^FROM\s+(\S+)\s+AS\s+runtime\s*$/gm)].map(
@@ -199,7 +251,64 @@ test("web runtime pins nginx alpine-slim at or above 1.30.7 for Trivy (TSK-293)"
     runtimeFrom[0],
     /^nginx:1\.30\.(?:[7-9]|[1-9][0-9]+)-alpine-slim@sha256:[a-f0-9]{64}$/,
   );
-  assert.doesNotMatch(text, /^\s*RUN\s+.*\bapk\s+upgrade\b/m);
+  assertWebRuntimeApkUpgradeAllowlist(text, WEB_RUNTIME_APK_UPGRADE_ALLOWLIST);
+  // Exactly one targeted upgrade line with the full allow-list (order-flexible).
+  const upgrades = parseApkUpgradePackages(text);
+  assert.equal(upgrades.length, 1, "expected one apk upgrade in web Dockerfile");
+  assert.deepEqual(
+    [...upgrades[0]].sort(),
+    [...WEB_RUNTIME_APK_UPGRADE_ALLOWLIST].sort(),
+  );
+});
+
+test("web runtime apk upgrade allow-list accepts the five packages (TSK-453)", () => {
+  const snippet = [
+    "FROM nginx:1.30.8-alpine-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS runtime",
+    "RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client",
+  ].join("\n");
+  assert.doesNotThrow(() =>
+    assertWebRuntimeApkUpgradeAllowlist(snippet, WEB_RUNTIME_APK_UPGRADE_ALLOWLIST),
+  );
+  assert.deepEqual(parseApkUpgradePackages(snippet), [
+    ["libssl3", "libcrypto3", "busybox", "busybox-binsh", "ssl_client"],
+  ]);
+});
+
+test("web runtime apk upgrade allow-list rejects bare apk upgrade (TSK-453)", () => {
+  const snippet =
+    "RUN apk upgrade --no-cache\nRUN apk update && apk upgrade --no-cache";
+  assert.throws(
+    () =>
+      assertWebRuntimeApkUpgradeAllowlist(snippet, WEB_RUNTIME_APK_UPGRADE_ALLOWLIST),
+    /bare apk upgrade is forbidden/,
+  );
+  assert.deepEqual(parseApkUpgradePackages(snippet), [null, null]);
+});
+
+test("web runtime apk upgrade allow-list rejects extra packages (TSK-453)", () => {
+  const snippet =
+    "RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client curl";
+  assert.throws(
+    () =>
+      assertWebRuntimeApkUpgradeAllowlist(snippet, WEB_RUNTIME_APK_UPGRADE_ALLOWLIST),
+    /curl is not on the web runtime apk upgrade allow-list/,
+  );
+});
+
+test("non-web Dockerfiles must not use apk upgrade (TSK-453)", () => {
+  const dockerfiles = [
+    "services/api/Dockerfile",
+    "services/geoip-updater/Dockerfile",
+    "deploy/docker/proxy/nginx/Dockerfile",
+  ];
+  for (const file of dockerfiles) {
+    const text = readFileSync(join(root, file), "utf8");
+    assert.equal(
+      parseApkUpgradePackages(text).length,
+      0,
+      `${file} must not contain apk upgrade`,
+    );
+  }
 });
 
 test("third-party Dockerfile and compose images are digest pinned", () => {
