@@ -738,9 +738,8 @@ function componentName(t: Translate, component: SystemUpdateComponent): string {
 }
 
 /**
- * Append short commit SHA(s) for the System update window.
- * Okkey row: core only, or labeled core + enterprise when both are known.
- * Enterprise row: enterprise SHA only (unlabeled parentheses, same as before).
+ * Append the short commit SHA for the System update window.
+ * Okkey row: core SHA only. Enterprise row: enterprise SHA only.
  */
 function formatInstalledVersion(
   version: string,
@@ -748,17 +747,9 @@ function formatInstalledVersion(
   commitSha: string | null | undefined,
   enterpriseCommitSha: string | null | undefined,
 ): string {
-  if (component === "enterprise") {
-    return formatVersionWithCommitShas({
-      version,
-      commitSha: enterpriseCommitSha,
-      shortShaLen: SHORT_SHA_LEN,
-    });
-  }
   return formatVersionWithCommitShas({
     version,
-    commitSha,
-    enterpriseCommitSha,
+    commitSha: component === "enterprise" ? enterpriseCommitSha : commitSha,
     shortShaLen: SHORT_SHA_LEN,
   });
 }

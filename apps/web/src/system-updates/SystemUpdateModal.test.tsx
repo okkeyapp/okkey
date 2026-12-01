@@ -179,9 +179,10 @@ describe("system update popup", () => {
     expect(screen.getByTestId("system-update-online-disabled")).toHaveTextContent(
       "Online updates are disabled by the server administrator. Use an offline package below.",
     );
-    expect(screen.getByTestId("system-update-row-okkey")).toHaveTextContent(
-      "Current version 1.0.0 (core 6e6ee86a · enterprise abcdef01)",
-    );
+    const okkeyRow = screen.getByTestId("system-update-row-okkey");
+    expect(okkeyRow).toHaveTextContent("Current version 1.0.0 (6e6ee86a)");
+    expect(okkeyRow).not.toHaveTextContent("enterprise");
+    expect(okkeyRow).not.toHaveTextContent("abcdef01");
     expect(screen.getByTestId("system-update-row-enterprise")).toHaveTextContent(
       "Current version 1.0.0 (abcdef01)",
     );
@@ -220,9 +221,10 @@ describe("system update popup", () => {
         ],
       }),
     );
-    expect(screen.getByTestId("system-update-row-okkey")).toHaveTextContent(
-      "Current version 1.0.0-betta.3 (core 6e6ee86a · enterprise abcdef01)",
-    );
+    const okkeyRow = screen.getByTestId("system-update-row-okkey");
+    expect(okkeyRow).toHaveTextContent("Current version 1.0.0-betta.3 (6e6ee86a)");
+    expect(okkeyRow).not.toHaveTextContent("enterprise");
+    expect(okkeyRow).not.toHaveTextContent("abcdef01");
     expect(screen.getByTestId("system-update-row-enterprise")).toHaveTextContent(
       "Current version 1.0.0-betta.3 (abcdef01)",
     );

@@ -15,17 +15,17 @@ export type SidebarVersionLabel = {
   /**
    * Full enterprise-repo commit when known (also used for `data-enterprise-commit-sha`).
    * Comes from API `enterpriseCommitSha` / `OKKEY_ENTERPRISE_GIT_SHA`.
+   * Not shown in the sidebar label; the System update modal shows it on the Enterprise row.
    */
   enterpriseTooltip: string | null;
 };
 
 /**
- * Sidebar button text is the version, plus short commit SHA(s) in parentheses
- * when known. With only the core SHA: `v1.0.0 (2bf668f3)`.
- * When an enterprise SHA is also present: `v1.0.0 (core 2bf668f3 · enterprise abcdef01)`.
+ * Sidebar button text is the version plus the short core commit SHA when known:
+ * `v1.0.0 (2bf668f3)`. Enterprise SHA is not shown in the label.
  * A tagged build and a plain version string both show `v<semver>`.
  * A version that is only a commit SHA uses the dev-channel version `0.0.0-dev`.
- * When every SHA is empty or invalid, the label is the version only (no empty parentheses).
+ * When the core SHA is empty or invalid, the label is the version only (no empty parentheses).
  */
 export function formatSidebarVersionLabel(input: {
   version: string;
@@ -43,7 +43,6 @@ export function formatSidebarVersionLabel(input: {
     label: formatVersionWithCommitShas({
       version: displayVersion(parsed.version),
       commitSha: parsed.sha,
-      enterpriseCommitSha: enterpriseSha,
       shortShaLen: SHORT_SHA_LEN,
     }),
     tooltip: parsed.sha,
@@ -52,32 +51,18 @@ export function formatSidebarVersionLabel(input: {
 }
 
 /**
- * Append short commit SHA(s) in parentheses when present.
- * Core only → `version (abcdef01)`.
- * Core + enterprise → `version (core abcdef01 · enterprise 12345678)`.
- * Enterprise only → `version (enterprise 12345678)`.
- * Neither → `version`.
+ * Append one unlabeled short commit SHA in parentheses when present:
+ * `version (abcdef01)`. Invalid or missing SHA → `version`.
  */
 export function formatVersionWithCommitShas(input: {
   version: string;
   commitSha?: string | null;
-  enterpriseCommitSha?: string | null;
   shortShaLen?: number;
 }): string {
   const version = input.version;
   const len = input.shortShaLen ?? SHORT_SHA_LEN;
-  const core = shortenSha(input.commitSha, len);
-  const enterprise = shortenSha(input.enterpriseCommitSha, len);
-  if (core && enterprise) {
-    return `${version} (core ${core} · enterprise ${enterprise})`;
-  }
-  if (core) {
-    return `${version} (${core})`;
-  }
-  if (enterprise) {
-    return `${version} (enterprise ${enterprise})`;
-  }
-  return version;
+  const short = shortenSha(input.commitSha, len);
+  return short ? `${version} (${short})` : version;
 }
 
 function shortenSha(value: string | null | undefined, len: number): string | null {
