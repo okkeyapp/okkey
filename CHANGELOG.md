@@ -19,7 +19,7 @@ Do **not** publish a GitHub Release or push a git tag from this script.
 
 _Unreleased / TBD (release planned 08.12.2026)._
 
-Public beta after v1.0.0-beta.3. The browser extension is not part of this container release. Installer and image pins use `v1.0.0-beta.4` / `1.0.0-beta.4`. Sourced from `scripts/generate-release-notes.mjs --from v1.0.0-beta.3 --version 1.0.0-beta.4` against `dev`; every bullet links a merged PR.
+Public beta after v1.0.0-beta.3. The browser extension is not part of this container release. Installer and image pins use `v1.0.0-beta.4` / `1.0.0-beta.4`. Sourced from `scripts/generate-release-notes.mjs --from v1.0.0-beta.3 --version 1.0.0-beta.4` against `dev`.
 
 ### Web
 
