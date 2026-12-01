@@ -47,7 +47,10 @@ test.describe("extension open-shadow autofill", () => {
     const trustPage = await context.newPage();
 
     try {
-      await registerBootstrapAndUnlock(trustPage, email, master);
+      await registerBootstrapAndUnlock(trustPage, {
+        email,
+        masterPassword: master,
+      });
       await gotoItemsUnlocked(trustPage, master);
       await createLoginItem(trustPage, {
         title,
