@@ -126,9 +126,8 @@ describe("formatVersionWithCommitShas", () => {
       formatVersionWithCommitShas({
         version: "1.0.0-betta.3",
         commitSha: FULL_SHA,
-        shortShaLen: 7,
       }),
-    ).toBe("1.0.0-betta.3 (6e6ee86)");
+    ).toBe(`1.0.0-betta.3 (${SHORT_SHA})`);
   });
 
   it("labels both SHAs when enterprise is present", () => {
@@ -137,9 +136,8 @@ describe("formatVersionWithCommitShas", () => {
         version: "1.0.0-betta.3",
         commitSha: FULL_SHA,
         enterpriseCommitSha: ENTERPRISE_SHA,
-        shortShaLen: 7,
       }),
-    ).toBe("1.0.0-betta.3 (core 6e6ee86 · enterprise abcdef0)");
+    ).toBe(`1.0.0-betta.3 (core ${SHORT_SHA} · enterprise ${ENTERPRISE_SHORT})`);
   });
 });
 

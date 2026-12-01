@@ -1,6 +1,8 @@
 const SHA = /^[0-9a-f]{7,64}$/i;
 const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
-const SHORT_SHA_LEN = 8;
+
+/** Short commit length shared by the sidebar button and System update modal. */
+export const SHORT_SHA_LEN = 8;
 
 export type SidebarVersionLabel = {
   /** Visible sidebar text, for example `v1.0.0-beta.3` or `v1.0.0-beta.3 (2bf668f3)`. */

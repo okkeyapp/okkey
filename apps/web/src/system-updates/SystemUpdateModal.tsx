@@ -20,7 +20,7 @@ import {
 } from "./offline-files";
 import { readOfflineUpload } from "./read-offline-upload";
 import { planComponentUpdateOrder } from "./update-order";
-import { formatVersionWithCommitShas } from "./version-label";
+import { formatVersionWithCommitShas, SHORT_SHA_LEN } from "./version-label";
 import { waitForRunningCore, type CoreRestartPoll } from "./wait-for-core";
 import type {
   SystemUpdateAvailable,
@@ -460,13 +460,14 @@ export default function SystemUpdateModal({
             >
               <p className="text-sm text-foreground">{t("web.systemUpdate.onlineDisabled")}</p>
             </div>
-          ) : rows.length === 0 ? (
+          ) : null}
+          {!status.isolated && rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {status.feedConfigured
                 ? t("web.systemUpdate.upToDate")
                 : t("web.systemUpdate.emptyFeed")}
             </p>
-          ) : (
+          ) : rows.length > 0 ? (
             <ul className="flex flex-col gap-3">
               {rows.map((row) => {
                 const name = componentName(t, row.component);
@@ -475,7 +476,7 @@ export default function SystemUpdateModal({
                   ? planComponentUpdateOrder([row.update], status.currentVersion)
                   : null;
                 const rowBlocked = alone ? alone.order.length === 0 : true;
-                const showRowUpdate = status.canApply && Boolean(row.update);
+                const showRowUpdate = !status.isolated && status.canApply && Boolean(row.update);
                 return (
                   <li
                     key={row.component}
@@ -542,9 +543,9 @@ export default function SystemUpdateModal({
                 );
               })}
             </ul>
-          )}
+          ) : null}
 
-          {notice ? (
+          {!status.isolated && notice ? (
             <p className="text-sm text-foreground" data-testid="system-update-order-notice">
               {notice.satisfiedBy
                 ? t("web.systemUpdate.minCoreFirst", { min: notice.minCoreVersion })
@@ -570,7 +571,7 @@ export default function SystemUpdateModal({
             <p className="text-sm text-muted-foreground">{t("web.systemUpdate.ownersOnly")}</p>
           ) : null}
 
-          {feedHasWork ? (
+          {!status.isolated && feedHasWork ? (
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" disabled={busy} onClick={onIgnore}>
                 {t("web.systemUpdate.ignore")}
@@ -751,14 +752,14 @@ function formatInstalledVersion(
     return formatVersionWithCommitShas({
       version,
       commitSha: enterpriseCommitSha,
-      shortShaLen: 7,
+      shortShaLen: SHORT_SHA_LEN,
     });
   }
   return formatVersionWithCommitShas({
     version,
     commitSha,
     enterpriseCommitSha,
-    shortShaLen: 7,
+    shortShaLen: SHORT_SHA_LEN,
   });
 }
 
