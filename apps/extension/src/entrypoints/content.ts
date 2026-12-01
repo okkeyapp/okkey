@@ -83,6 +83,7 @@ import {
   fillInputValue,
   fillLoginFormAndMaybeSubmit,
   findLoginFields,
+  isDomHtmlInputElement,
   isVisibleFillableElement,
   resolveAutofillAnchorInput,
   resolveAutofillFillRoot,
@@ -405,10 +406,10 @@ export default defineContentScript({
     function eventComposedInputTarget(event: Event): HTMLInputElement | null {
       const path = typeof event.composedPath === "function" ? event.composedPath() : [];
       const first = path[0];
-      if (first instanceof HTMLInputElement) {
+      if (isDomHtmlInputElement(first)) {
         return first;
       }
-      return event.target instanceof HTMLInputElement ? event.target : null;
+      return isDomHtmlInputElement(event.target) ? event.target : null;
     }
 
     function isDeepFocusedInput(input: HTMLInputElement): boolean {
@@ -604,7 +605,7 @@ export default defineContentScript({
     /** Pierce open shadow roots — autofocus may land inside a custom element. */
     function deepActiveElement(root: Document | ShadowRoot = document): Element | null {
       let active: Element | null = root.activeElement;
-      while (active instanceof Element) {
+      while (active && active.nodeType === 1) {
         const shadow = "shadowRoot" in active ? (active as HTMLElement).shadowRoot : null;
         if (shadow?.activeElement) {
           active = shadow.activeElement;
@@ -3479,7 +3480,13 @@ export default defineContentScript({
         return;
       }
       // Capture before await — blur / overlay paint must not drop the open-shadow ref.
-      const fillTarget = activeInput;
+      const deepFocused = deepActiveElement();
+      const fillTarget =
+        activeInput && isPageConnected(activeInput)
+          ? activeInput
+          : isDomHtmlInputElement(deepFocused) && isPageConnected(deepFocused)
+            ? deepFocused
+            : null;
       const result = await fillItem(itemId, fillOverrides);
       if (result.status !== "ok") {
         if (result.status === "locked") {
