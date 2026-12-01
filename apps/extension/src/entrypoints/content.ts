@@ -3478,6 +3478,8 @@ export default defineContentScript({
       if (!assertSameOriginFillAllowed(window)) {
         return;
       }
+      // Capture before await — blur / overlay paint must not drop the open-shadow ref.
+      const fillTarget = activeInput;
       const result = await fillItem(itemId, fillOverrides);
       if (result.status !== "ok") {
         if (result.status === "locked") {
@@ -3492,25 +3494,25 @@ export default defineContentScript({
       void paintOverlay({ showToggleOnly: true });
       // Focused field always overwrites; other form fields only when empty.
       // Open shadow: fill inside the same shadow root the detector used (not light-DOM query).
-      const fillRoot = resolveAutofillFillRoot(activeInput, document);
+      const fillRoot = resolveAutofillFillRoot(fillTarget, document);
       const passwordHints =
-        activeInput && (activeInput.type || "").toLowerCase() === "password"
+        fillTarget && (fillTarget.type || "").toLowerCase() === "password"
           ? findLoginFields(fillRoot).password.map((el) => collectInputHints(el))
           : [];
       const currentPasswordOnly = Boolean(
-        activeInput &&
-          isCurrentPasswordField(collectInputHints(activeInput), passwordHints),
+        fillTarget &&
+          isCurrentPasswordField(collectInputHints(fillTarget), passwordHints),
       );
       const fillOpts = {
         onlyEmpty: true as const,
-        forceFill: activeInput,
+        forceFill: fillTarget,
         ...(currentPasswordOnly ? { currentPasswordOnly: true as const } : {}),
       };
       const isLogin = !result.fill.categoryId || result.fill.categoryId === "login";
       if (isLogin) {
-        const focusedKind = activeInput
+        const focusedKind = fillTarget
           ? resolveAutofillKindForElement(
-              activeInput,
+              fillTarget,
               `${location.pathname}${location.search}`,
             )
           : null;

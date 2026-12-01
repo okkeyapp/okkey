@@ -254,8 +254,53 @@ export function resolveAutofillAnchorInput(active: HTMLInputElement): HTMLInputE
   return active;
 }
 
+/** Duck-typed INPUT — Firefox content-script Xrays can fail `instanceof HTMLInputElement`. */
+export function isDomHtmlInputElement(el: unknown): el is HTMLInputElement {
+  if (!el || typeof el !== "object") {
+    return false;
+  }
+  if (el instanceof HTMLInputElement) {
+    return true;
+  }
+  const tag = (el as { tagName?: string }).tagName;
+  return typeof tag === "string" && tag.toUpperCase() === "INPUT";
+}
+
+function isDomTextAreaElement(el: unknown): el is HTMLTextAreaElement {
+  if (!el || typeof el !== "object") {
+    return false;
+  }
+  if (el instanceof HTMLTextAreaElement) {
+    return true;
+  }
+  const tag = (el as { tagName?: string }).tagName;
+  return typeof tag === "string" && tag.toUpperCase() === "TEXTAREA";
+}
+
+/**
+ * Open (or same-tree) shadow root detection without relying on `instanceof ShadowRoot`,
+ * which fails across Firefox Xray realms for page shadow trees.
+ */
+export function isAutofillShadowRoot(node: unknown): node is ShadowRoot {
+  if (!node || typeof node !== "object") {
+    return false;
+  }
+  if (typeof ShadowRoot !== "undefined" && node instanceof ShadowRoot) {
+    return true;
+  }
+  const candidate = node as { nodeType?: number; host?: { nodeType?: number } | null };
+  // DocumentFragment nodeType 11 + host element ⇒ ShadowRoot.
+  return candidate.nodeType === 11 && candidate.host != null && candidate.host.nodeType === 1;
+}
+
 function nativeValueSetter(el: HTMLInputElement | HTMLTextAreaElement): ((v: string) => void) | undefined {
-  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  // Prefer the page realm's prototype (ownerDocument.defaultView) so setters notify
+  // framework listeners the same way a user edit would — important inside open shadow.
+  const view = el.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
+  const useTextArea = isDomTextAreaElement(el);
+  const proto = useTextArea
+    ? (view?.HTMLTextAreaElement?.prototype ?? HTMLTextAreaElement.prototype)
+    : (view?.HTMLInputElement?.prototype ?? HTMLInputElement.prototype);
   const desc = Object.getOwnPropertyDescriptor(proto, "value");
   return desc?.set
     ? (value) => {
@@ -332,14 +377,18 @@ function dispatchFillEvents(el: HTMLInputElement | HTMLTextAreaElement, value: s
   } catch {
     /* older engines may lack beforeinput InputEvent fields */
   }
-  el.dispatchEvent(
-    new InputEvent("input", {
-      bubbles: true,
-      composed: true,
-      inputType,
-      data: value,
-    }),
-  );
+  try {
+    el.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        composed: true,
+        inputType,
+        data: value,
+      }),
+    );
+  } catch {
+    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  }
   // composed: true so open-shadow hosts / light-DOM listeners see the fill.
   el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
 }
@@ -441,15 +490,15 @@ export function resolveAutofillFillRoot(
     return fallback;
   }
   try {
-    const rootNode = active.getRootNode();
-    if (typeof ShadowRoot !== "undefined" && rootNode instanceof ShadowRoot) {
+    const rootNode = typeof active.getRootNode === "function" ? active.getRootNode() : null;
+    if (isAutofillShadowRoot(rootNode)) {
       return rootNode;
     }
   } catch {
     /* ignore */
   }
   try {
-    if (active instanceof HTMLInputElement && active.form) {
+    if (isDomHtmlInputElement(active) && active.form) {
       return active.form;
     }
   } catch {
@@ -471,7 +520,7 @@ function isSameFillTreeAsForce(
   el: HTMLInputElement,
   force: HTMLInputElement | HTMLTextAreaElement | null | undefined,
 ): boolean {
-  if (!(force instanceof HTMLInputElement) || !isConnectedFillableTarget(el)) {
+  if (!isDomHtmlInputElement(force) || !isConnectedFillableTarget(el)) {
     return false;
   }
   try {
@@ -497,32 +546,103 @@ function mayFillLoginTarget(
   return isSameFillTreeAsForce(el, force);
 }
 
+function pushUniqueLoginField(
+  list: HTMLInputElement[],
+  el: HTMLInputElement,
+): void {
+  if (!list.includes(el)) {
+    list.push(el);
+  }
+}
+
+/**
+ * Merge the focused field and its same open-shadow / form siblings into login
+ * target lists. Uses the live element references (not light-DOM querySelector).
+ */
+function mergeForceTreeLoginFields(
+  fields: {
+    username: HTMLInputElement[];
+    password: HTMLInputElement[];
+    otp: HTMLInputElement[];
+  },
+  force: HTMLInputElement | HTMLTextAreaElement | null | undefined,
+  root: ParentNode,
+): void {
+  if (!isDomHtmlInputElement(force) || !isConnectedFillableTarget(force)) {
+    return;
+  }
+  const scope = resolveAutofillFillRoot(force, root);
+  // queryAutofillInputs walks nested open shadows under scope; when scope is already
+  // the open shadow root, querySelectorAll finds #su/#sp directly.
+  const scopedInputs = queryAutofillInputs(scope);
+  const candidates = scopedInputs.length > 0 ? scopedInputs : [force];
+  for (const el of candidates) {
+    if (!isDomHtmlInputElement(el) || !isConnectedFillableTarget(el)) {
+      continue;
+    }
+    if (isTypeHiddenInput(el) || el.disabled) {
+      continue;
+    }
+    // Focused ref may be briefly readOnly (native-autocomplete suppress) — still fill it.
+    // Siblings must be visibly fillable and not readOnly honeypots.
+    if (el !== force && (isDisabledOrReadonly(el) || !isVisibleFillableElement(el))) {
+      continue;
+    }
+    const kind = classifyLoginInput(collectInputHints(el));
+    if (kind === "username") {
+      pushUniqueLoginField(fields.username, el);
+    } else if (kind === "password") {
+      pushUniqueLoginField(fields.password, el);
+    } else if (kind === "otp") {
+      pushUniqueLoginField(fields.otp, el);
+    } else if (el === force) {
+      // Focused field with ambiguous hints — still treat as username/password by type.
+      const type = (el.type || "").toLowerCase();
+      if (type === "password") {
+        pushUniqueLoginField(fields.password, el);
+      } else {
+        pushUniqueLoginField(fields.username, el);
+      }
+    }
+  }
+}
+
+function safeFillInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  try {
+    fillInputValue(el, value);
+  } catch {
+    // Last resort: direct assign so open-shadow fields still receive the vault value.
+    try {
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 export function fillLoginForm(
   root: ParentNode,
   payload: { username: string; password: string; totp?: string },
   options?: FillLoginFormOptions,
 ): void {
   // Foreign-origin iframe: never write values (allFrames content script must no-op).
-  const doc = root instanceof Document ? root : (root as Node).ownerDocument;
+  const doc =
+    root instanceof Document
+      ? root
+      : ((root as Node).ownerDocument ??
+        (isAutofillShadowRoot(root) ? root.host?.ownerDocument : null));
   const win = doc?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
   if (!assertSameOriginFillAllowed(win)) {
     return;
   }
 
   const fields = findLoginFields(root);
-  // Ensure the focused element (same reference the overlay used) is in the target lists
-  // even when a visibility race briefly drops it from the open-shadow walk.
+  // Ensure the focused element (same reference the overlay used) and its open-shadow
+  // siblings are in the target lists — never depend on light-DOM document.querySelector.
   const force = options?.forceFill;
-  if (force instanceof HTMLInputElement && isConnectedFillableTarget(force)) {
-    const forceKind = classifyLoginInput(collectInputHints(force));
-    if (forceKind === "username" && !fields.username.includes(force)) {
-      fields.username.push(force);
-    } else if (forceKind === "password" && !fields.password.includes(force)) {
-      fields.password.push(force);
-    } else if (forceKind === "otp" && !fields.otp.includes(force)) {
-      fields.otp.push(force);
-    }
-  }
+  mergeForceTreeLoginFields(fields, force, root);
 
   // OTP first — never let password fill touch OTP digit / one-time-code boxes.
   if (payload.totp) {
@@ -536,7 +656,7 @@ export function fillLoginForm(
       if (!mayFillLoginTarget(el, "username", options)) {
         continue;
       }
-      fillInputValue(el, payload.username);
+      safeFillInputValue(el, payload.username);
     }
   }
   if (payload.password) {
@@ -545,7 +665,7 @@ export function fillLoginForm(
     const passwordHints = fields.password.map((el) => collectInputHints(el));
     const focusedIsCurrent =
       Boolean(options?.currentPasswordOnly) ||
-      (force instanceof HTMLInputElement &&
+      (isDomHtmlInputElement(force) &&
         isCurrentPasswordField(collectInputHints(force), passwordHints));
 
     for (const el of fields.password) {
@@ -558,7 +678,7 @@ export function fillLoginForm(
       }
       if (focusedIsCurrent) {
         // Change-password: only the focused current-password field gets the saved login.
-        if (force instanceof HTMLInputElement) {
+        if (isDomHtmlInputElement(force)) {
           if (el !== force) {
             continue;
           }
@@ -572,7 +692,7 @@ export function fillLoginForm(
       if (!mayFillLoginTarget(el, "password", options)) {
         continue;
       }
-      fillInputValue(el, payload.password);
+      safeFillInputValue(el, payload.password);
     }
   }
 }

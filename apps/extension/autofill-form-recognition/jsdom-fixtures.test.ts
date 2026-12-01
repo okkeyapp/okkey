@@ -272,7 +272,11 @@ describe("owned complex fixtures", () => {
     expect(confirm.value).toBe("");
   });
 
-  it("open shadow login is discovered and resolves login kinds for overlay/fill", () => {
+  function attachOpenShadowLogin(): {
+    host: HTMLElement;
+    user: HTMLInputElement;
+    pass: HTMLInputElement;
+  } {
     loadHtmlIntoDocument(readFileSync(path.join(FIXTURES_DIR, "shadow-login.html"), "utf8"));
     // Re-run shadow attach for jsdom (inline script may not execute on document.write).
     const host = document.getElementById("host");
@@ -283,21 +287,26 @@ describe("owned complex fixtures", () => {
         <form id="shadow-login">
           <input id="su" name="username" type="text" autocomplete="username" />
           <input id="sp" name="password" type="password" autocomplete="current-password" />
+          <button type="submit">Sign in</button>
         </form>`;
+      root.querySelector("form")?.addEventListener("submit", (event) => event.preventDefault());
     }
     const inputs = queryAutofillInputs(document);
-    expect(inputs.some((el) => el.id === "su")).toBe(true);
-    expect(inputs.some((el) => el.id === "sp")).toBe(true);
     for (const el of inputs) {
       Object.defineProperty(el, "getClientRects", {
         value: () => [{ width: 100, height: 20, top: 0, left: 0, bottom: 20, right: 100 }],
       });
     }
     const fields = findLoginFields(document);
-    expect(fields.username.some((el) => el.id === "su")).toBe(true);
-    expect(fields.password.some((el) => el.id === "sp")).toBe(true);
-    const user = fields.username.find((el) => el.id === "su")!;
-    const pass = fields.password.find((el) => el.id === "sp")!;
+    const user = fields.username.find((el) => el.id === "su");
+    const pass = fields.password.find((el) => el.id === "sp");
+    expect(user).toBeTruthy();
+    expect(pass).toBeTruthy();
+    return { host: host as HTMLElement, user: user!, pass: pass! };
+  }
+
+  it("open shadow login is discovered and resolves login kinds for overlay/fill", () => {
+    const { host, user, pass } = attachOpenShadowLogin();
     expect(resolveAutofillKindForElement(user)).toBe("username");
     expect(resolveAutofillKindForElement(pass)).toBe("password");
     // Shadow nodes are connected but not document.contains — overlay must use isConnected.
@@ -305,14 +314,36 @@ describe("owned complex fixtures", () => {
     expect(document.contains(user)).toBe(false);
     // Fill must resolve the open shadow root (same tree as the detector), not light DOM.
     const fillRoot = resolveAutofillFillRoot(user, document);
-    expect(fillRoot).toBe(host!.shadowRoot);
+    expect(fillRoot).toBe(host.shadowRoot);
     expect(document.querySelector("#su")).toBeNull();
     expect(document.querySelector("#sp")).toBeNull();
+    const events: string[] = [];
+    for (const el of [user, pass]) {
+      el.addEventListener("input", () => events.push(`${el.id}:input`));
+      el.addEventListener("change", () => events.push(`${el.id}:change`));
+    }
     fillLoginForm(fillRoot, { username: "shadow-user", password: "shadow-pass" }, {
       forceFill: user,
     });
     expect(user.value).toBe("shadow-user");
     expect(pass.value).toBe("shadow-pass");
+    expect(events).toEqual(
+      expect.arrayContaining(["su:input", "su:change", "sp:input", "sp:change"]),
+    );
+  });
+
+  it("open shadow fill writes both fields when starting from document root + forceFill", () => {
+    // Simulates content-script path when ShadowRoot instanceof fails and fill falls back
+    // to document — query must still traverse the open shadow, and forceFill keeps refs.
+    const { user, pass } = attachOpenShadowLogin();
+    expect(document.querySelector("#su")).toBeNull();
+    fillLoginForm(
+      document,
+      { username: "doc-root-user", password: "doc-root-pass" },
+      { forceFill: user, onlyEmpty: true },
+    );
+    expect(user.value).toBe("doc-root-user");
+    expect(pass.value).toBe("doc-root-pass");
   });
 
   it("security: hidden password is not filled; OTP does not receive password", () => {

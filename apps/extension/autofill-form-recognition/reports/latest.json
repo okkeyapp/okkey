@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-25T11:52:07.752Z",
-  "classifierSha": "PLACEHOLDER_REGENERATE",
+  "generatedAt": "2026-12-01T06:35:33.189Z",
+  "classifierSha": "de04b6d618d6b094312e569122f19ff8fc88aca40d3af349d5b1ee01121db708",
   "classifierFiles": [
     "autofillDictionaries.ts",
     "autofillDomLayers.ts",

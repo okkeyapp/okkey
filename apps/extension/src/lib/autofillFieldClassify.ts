@@ -1075,9 +1075,26 @@ function nearbyLabelText(el: HTMLInputElement): string {
  * Same-origin iframes stay out of scope — routed by their own content script.
  * Closed shadow roots are not accessible from a content script and are not pierced.
  */
-function isHtmlInputElement(el: Element): el is HTMLInputElement {
+function isHtmlInputElement(el: unknown): el is HTMLInputElement {
   // Prefer tagName — `instanceof` can fail across content-script / page Xray realms (Firefox).
-  return el instanceof HTMLInputElement || el.tagName === "INPUT";
+  if (!el || typeof el !== "object") {
+    return false;
+  }
+  if (el instanceof HTMLInputElement) {
+    return true;
+  }
+  const tag = (el as { tagName?: string }).tagName;
+  return typeof tag === "string" && tag.toUpperCase() === "INPUT";
+}
+
+function isElementNode(el: unknown): el is Element {
+  if (!el || typeof el !== "object") {
+    return false;
+  }
+  if (el instanceof Element) {
+    return true;
+  }
+  return (el as { nodeType?: number }).nodeType === 1;
 }
 
 export function queryAutofillInputs(root: ParentNode): HTMLInputElement[] {
@@ -1088,7 +1105,9 @@ export function queryAutofillInputs(root: ParentNode): HTMLInputElement[] {
         ? Array.from((node as ParentNode).querySelectorAll("input"))
         : [];
     for (const el of list) {
-      if (el instanceof Element && isHtmlInputElement(el)) {
+      // Do not require `instanceof Element` — Firefox Xray wrappers from open shadow
+      // querySelectorAll can fail that check while still exposing tagName/value.
+      if (isHtmlInputElement(el)) {
         found.push(el);
       }
     }
@@ -1097,11 +1116,10 @@ export function queryAutofillInputs(root: ParentNode): HTMLInputElement[] {
         ? Array.from((node as ParentNode).querySelectorAll("*"))
         : [];
     for (const host of hosts) {
-      if (!(host instanceof Element) && (host as { nodeType?: number }).nodeType !== 1) {
+      if (!isElementNode(host)) {
         continue;
       }
-      const el = host as Element;
-      const shadow = (el as HTMLElement).shadowRoot;
+      const shadow = (host as HTMLElement).shadowRoot;
       if (shadow) {
         visit(shadow);
       }
