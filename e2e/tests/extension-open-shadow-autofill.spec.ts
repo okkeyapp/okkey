@@ -7,12 +7,12 @@ import {
   registerBootstrapAndUnlock,
 } from "../helpers/auth";
 import { resetE2eCatalog } from "../helpers/db";
-import { E2E_BASE_URL, E2E_MASTER_PASSWORD, uniqueEmail } from "../helpers/env";
+import { E2E_MASTER_PASSWORD, uniqueEmail } from "../helpers/env";
 import {
   applyFillToFocusedShadowLogin,
   extensionBuildReady,
   queryAutofillLoginItemId,
-  readOpenShadowLoginFixture,
+  startOpenShadowFixtureServer,
   unlockExtensionVault,
 } from "../helpers/extensionAutofill";
 import { createLoginItem } from "../helpers/items";
@@ -38,7 +38,8 @@ test.describe("extension open-shadow autofill", () => {
     const title = "Shadow Login";
     const username = "shadow-alice@example.com";
     const password = "ShadowFill-Secret-7c2e";
-    const siteUrl = `${E2E_BASE_URL.replace(/\/$/, "")}/okkey-e2e-shadow-login`;
+    const fixtureServer = await startOpenShadowFixtureServer();
+    const siteUrl = fixtureServer.url;
 
     const context = await browser.newContext({
       locale: "en-US",
@@ -68,14 +69,7 @@ test.describe("extension open-shadow autofill", () => {
 
       try {
         const page = await unlocked.context.newPage();
-        await page.route("**/okkey-e2e-shadow-login*", async (route) => {
-          await route.fulfill({
-            status: 200,
-            contentType: "text/html; charset=utf-8",
-            body: readOpenShadowLoginFixture(),
-          });
-        });
-        await page.goto(siteUrl, { waitUntil: "domcontentloaded" });
+        await page.goto(siteUrl, { waitUntil: "load" });
 
         // Fixture inline script attaches the open shadow root.
         await expect(page.locator("#host")).toBeVisible();
@@ -106,6 +100,7 @@ test.describe("extension open-shadow autofill", () => {
       }
     } finally {
       await context.close();
+      await fixtureServer.close();
     }
   });
 });

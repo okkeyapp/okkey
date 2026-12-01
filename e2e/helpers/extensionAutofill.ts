@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -121,6 +122,39 @@ export function readOpenShadowLoginFixture(): string {
 }
 
 /**
+ * Serve the open-shadow login fixture on a dedicated loopback origin distinct from
+ * the Okkey web app (`E2E_BASE_URL`), so `isOkkeyWebAppOrigin()` stays false and
+ * the extension content script attaches normally.
+ */
+export async function startOpenShadowFixtureServer(): Promise<{
+  url: string;
+  close: () => Promise<void>;
+}> {
+  const html = readOpenShadowLoginFixture();
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(html);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const addr = server.address();
+  if (!addr || typeof addr === "string") {
+    server.close();
+    throw new Error("failed to bind local fixture HTTP server");
+  }
+  const url = `http://127.0.0.1:${addr.port}/shadow-login`;
+  return {
+    url,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      }),
+  };
+}
+
+/**
  * Focus the open-shadow username, then ask the content script to apply a vault fill
  * via the existing `applyFill` runtime message (same path as popup open-and-fill).
  */
@@ -141,50 +175,63 @@ export async function applyFillToFocusedShadowLogin(input: {
       ? targets
       : [await input.context.waitForEvent("serviceworker", { timeout: 30_000 })];
 
-  const result = await serviceWorker.evaluate(
-    async ({ msgType, itemId, matchUrl }) => {
-      const chromeApi = (
-        globalThis as {
-          chrome?: {
-            tabs: {
-              query: (q: {
-                url?: string;
-              }) => Promise<Array<{ id?: number; url?: string }>>;
-              sendMessage: (
-                tabId: number,
-                message: { type: string; itemId: string },
-              ) => Promise<unknown>;
+  const deadline = Date.now() + 20_000;
+  let lastResult: { ok: boolean; reason?: string; response?: unknown } = {
+    ok: false,
+    reason: "not-run",
+  };
+  while (Date.now() < deadline) {
+    await username.click();
+    await expect(username).toBeFocused();
+    lastResult = await serviceWorker.evaluate(
+      async ({ msgType, itemId, matchUrl }) => {
+        const chromeApi = (
+          globalThis as {
+            chrome?: {
+              tabs: {
+                query: (q: {
+                  url?: string;
+                }) => Promise<Array<{ id?: number; url?: string }>>;
+                sendMessage: (
+                  tabId: number,
+                  message: { type: string; itemId: string },
+                ) => Promise<unknown>;
+              };
             };
+          }
+        ).chrome;
+        if (!chromeApi?.tabs) {
+          return { ok: false as const, reason: "no-chrome-tabs" };
+        }
+        const tabs = await chromeApi.tabs.query({});
+        const tab =
+          tabs.find((candidate) => candidate.url && candidate.url.startsWith(matchUrl)) ??
+          tabs.find((candidate) => typeof candidate.id === "number");
+        if (!tab?.id) {
+          return { ok: false as const, reason: "no-tab" };
+        }
+        try {
+          const response = await chromeApi.tabs.sendMessage(tab.id, {
+            type: msgType,
+            itemId,
+          });
+          return { ok: true as const, response };
+        } catch (error) {
+          return {
+            ok: false as const,
+            reason: error instanceof Error ? error.message : String(error),
           };
         }
-      ).chrome;
-      if (!chromeApi?.tabs) {
-        return { ok: false as const, reason: "no-chrome-tabs" };
-      }
-      const tabs = await chromeApi.tabs.query({});
-      const tab =
-        tabs.find((candidate) => candidate.url && candidate.url.startsWith(matchUrl)) ??
-        tabs.find((candidate) => typeof candidate.id === "number");
-      if (!tab?.id) {
-        return { ok: false as const, reason: "no-tab" };
-      }
-      try {
-        const response = await chromeApi.tabs.sendMessage(tab.id, {
-          type: msgType,
-          itemId,
-        });
-        return { ok: true as const, response };
-      } catch (error) {
-        return {
-          ok: false as const,
-          reason: error instanceof Error ? error.message : String(error),
-        };
-      }
-    },
-    { msgType: AUTOFILL_APPLY_FILL, itemId: input.itemId, matchUrl: pageUrl },
-  );
+      },
+      { msgType: AUTOFILL_APPLY_FILL, itemId: input.itemId, matchUrl: pageUrl },
+    );
+    if (lastResult.ok) {
+      break;
+    }
+    await input.page.waitForTimeout(300);
+  }
 
-  expect(result.ok, `applyFill failed: ${JSON.stringify(result)}`).toBe(true);
+  expect(lastResult.ok, `applyFill failed: ${JSON.stringify(lastResult)}`).toBe(true);
 }
 
 /** Resolve a login item id for the active tab via the extension autofill query. */
