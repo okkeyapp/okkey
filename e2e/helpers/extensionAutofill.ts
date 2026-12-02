@@ -15,10 +15,11 @@ const AUTOFILL_APPLY_FILL = "okkey.autofill.applyFill";
 const AUTOFILL_QUERY = "okkey.autofill.query";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SHADOW_FIXTURE = path.resolve(
+const FIXTURES_DIR = path.resolve(
   here,
-  "../../apps/extension/autofill-form-recognition/fixtures/shadow-login.html",
+  "../../apps/extension/autofill-form-recognition/fixtures",
 );
+const SHADOW_FIXTURE = path.join(FIXTURES_DIR, "shadow-login.html");
 
 export { extensionBuildReady };
 
@@ -123,16 +124,28 @@ export function readOpenShadowLoginFixture(): string {
   return fs.readFileSync(SHADOW_FIXTURE, "utf8");
 }
 
+/** Read an owned autofill HTML fixture by basename (e.g. `nested-form-login.html`). */
+export function readAutofillFixture(fileName: string): string {
+  const resolved = path.resolve(FIXTURES_DIR, fileName);
+  if (!resolved.startsWith(FIXTURES_DIR + path.sep) && resolved !== FIXTURES_DIR) {
+    throw new Error(`fixture path escapes fixtures dir: ${fileName}`);
+  }
+  return fs.readFileSync(resolved, "utf8");
+}
+
 /**
- * Serve the open-shadow login fixture on a dedicated loopback origin distinct from
+ * Serve an autofill fixture on a dedicated loopback origin distinct from
  * the Okkey web app (`E2E_BASE_URL`), so `isOkkeyWebAppOrigin()` stays false and
  * the extension content script attaches normally.
  */
-export async function startOpenShadowFixtureServer(): Promise<{
+export async function startAutofillFixtureServer(input: {
+  fileName: string;
+  pathSuffix?: string;
+}): Promise<{
   url: string;
   close: () => Promise<void>;
 }> {
-  const html = readOpenShadowLoginFixture();
+  const html = readAutofillFixture(input.fileName);
   const server = http.createServer((_req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(html);
@@ -146,7 +159,8 @@ export async function startOpenShadowFixtureServer(): Promise<{
     server.close();
     throw new Error("failed to bind local fixture HTTP server");
   }
-  const url = `http://127.0.0.1:${addr.port}/shadow-login`;
+  const suffix = input.pathSuffix ?? input.fileName.replace(/\.html$/i, "");
+  const url = `http://127.0.0.1:${addr.port}/${suffix}`;
   return {
     url,
     close: () =>
@@ -157,18 +171,25 @@ export async function startOpenShadowFixtureServer(): Promise<{
 }
 
 /**
- * Focus the open-shadow username, then ask the content script to apply a vault fill
- * via the existing `applyFill` runtime message (same path as popup open-and-fill).
+ * Serve the open-shadow login fixture on a dedicated loopback origin.
  */
-export async function applyFillToFocusedShadowLogin(input: {
+export async function startOpenShadowFixtureServer(): Promise<{
+  url: string;
+  close: () => Promise<void>;
+}> {
+  return startAutofillFixtureServer({
+    fileName: "shadow-login.html",
+    pathSuffix: "shadow-login",
+  });
+}
+
+async function applyFillViaServiceWorker(input: {
   context: BrowserContext;
   page: Page;
   itemId: string;
+  focus: () => Promise<void>;
 }): Promise<void> {
-  const username = input.page.locator("#host").locator("#su");
-  await expect(username).toBeVisible({ timeout: 15_000 });
-  await username.click();
-  await expect(username).toBeFocused();
+  await input.focus();
 
   const pageUrl = input.page.url();
   const targets = input.context.serviceWorkers();
@@ -183,8 +204,7 @@ export async function applyFillToFocusedShadowLogin(input: {
     reason: "not-run",
   };
   while (Date.now() < deadline) {
-    await username.click();
-    await expect(username).toBeFocused();
+    await input.focus();
     lastResult = await serviceWorker.evaluate(
       async ({ msgType, itemId, matchUrl }) => {
         const chromeApi = (
@@ -234,6 +254,50 @@ export async function applyFillToFocusedShadowLogin(input: {
   }
 
   expect(lastResult.ok, `applyFill failed: ${JSON.stringify(lastResult)}`).toBe(true);
+}
+
+/**
+ * Focus the open-shadow username, then ask the content script to apply a vault fill
+ * via the existing `applyFill` runtime message (same path as popup open-and-fill).
+ */
+export async function applyFillToFocusedShadowLogin(input: {
+  context: BrowserContext;
+  page: Page;
+  itemId: string;
+}): Promise<void> {
+  const username = input.page.locator("#host").locator("#su");
+  await expect(username).toBeVisible({ timeout: 15_000 });
+  await applyFillViaServiceWorker({
+    context: input.context,
+    page: input.page,
+    itemId: input.itemId,
+    focus: async () => {
+      await username.click();
+      await expect(username).toBeFocused();
+    },
+  });
+}
+
+/**
+ * Focus a light-DOM selector, then apply a vault fill through the content script.
+ */
+export async function applyFillToFocusedSelector(input: {
+  context: BrowserContext;
+  page: Page;
+  itemId: string;
+  focusSelector: string;
+}): Promise<void> {
+  const target = input.page.locator(input.focusSelector);
+  await expect(target).toBeVisible({ timeout: 15_000 });
+  await applyFillViaServiceWorker({
+    context: input.context,
+    page: input.page,
+    itemId: input.itemId,
+    focus: async () => {
+      await target.click();
+      await expect(target).toBeFocused();
+    },
+  });
 }
 
 /** Resolve a login item id for the active tab via the extension autofill query. */

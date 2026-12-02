@@ -22,6 +22,7 @@ import {
 import {
   assertSameOriginFillAllowed,
   isElementVisiblyFillable,
+  resolveLogicalAutofillInputs,
 } from "./autofillDomLayers.ts";
 import { isCurrentPasswordField } from "./autofillFormDetect.ts";
 
@@ -42,6 +43,7 @@ export {
   isElementVisiblyFillable,
   isForeignOriginFrame,
   assertSameOriginFillAllowed,
+  resolveLogicalAutofillInputs,
 } from "./autofillDomLayers.ts";
 
 export { SEGMENTED_OTP_MIN_FIELDS, SEGMENTED_OTP_MAX_FIELDS } from "./autofillDictionaries.ts";
@@ -558,6 +560,8 @@ function pushUniqueLoginField(
 /**
  * Merge the focused field and its same open-shadow / form siblings into login
  * target lists. Uses the live element references (not light-DOM querySelector).
+ * When the HTML parser left a password outside the closed `<form>`, logical
+ * grouping also pulls that nearby orphan companion (never search fields).
  */
 function mergeForceTreeLoginFields(
   fields: {
@@ -575,7 +579,12 @@ function mergeForceTreeLoginFields(
   // queryAutofillInputs walks nested open shadows under scope; when scope is already
   // the open shadow root, querySelectorAll finds #su/#sp directly.
   const scopedInputs = queryAutofillInputs(scope);
-  const candidates = scopedInputs.length > 0 ? scopedInputs : [force];
+  const logicalInputs = resolveLogicalAutofillInputs(force);
+  const merged = new Set<HTMLInputElement>([
+    ...(scopedInputs.length > 0 ? scopedInputs : [force]),
+    ...logicalInputs,
+  ]);
+  const candidates = merged.size > 0 ? Array.from(merged) : [force];
   for (const el of candidates) {
     if (!isDomHtmlInputElement(el) || !isConnectedFillableTarget(el)) {
       continue;
