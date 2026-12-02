@@ -1010,6 +1010,13 @@ export function VaultPopup(props: VaultPopupProps) {
     vaultFilterId,
   ]);
 
+  /** Unfiltered records for resolving KeyForm `item` field links in detail view. */
+  const itemRecords = useMemo(
+    (): ExtensionItemListRecord[] =>
+      items.map((item) => itemPlaintextToExtensionListRecord(item, locale)),
+    [items, locale],
+  );
+
   const selectedItem = useMemo(
     () => (selectedId ? items.find((item) => item.itemId === selectedId) ?? null : null),
     [items, selectedId],
@@ -1767,6 +1774,8 @@ export function VaultPopup(props: VaultPopupProps) {
                 apiBaseUrl={apiBaseUrl}
                 accessToken={accessToken}
                 vaultKey={resolveVaultKey(selectedItem.vaultId)}
+                resolveVaultKey={resolveVaultKey}
+                itemRecords={itemRecords}
                 locale={locale}
                 userId={userId}
                 favorite={itemFavoriteByItemId.has(selectedItem.itemId)}
@@ -1815,6 +1824,7 @@ export function VaultPopup(props: VaultPopupProps) {
                 onAssignFolder={(folderId) => onAssignFolder(selectedItem.itemId, folderId)}
                 onCreateFolder={onCreateFolder}
                 onOpenInWeb={() => openItemInWeb(selectedItem.itemId)}
+                onOpenLinkedItem={onSelectItem}
                 t={t}
               />
             )}
