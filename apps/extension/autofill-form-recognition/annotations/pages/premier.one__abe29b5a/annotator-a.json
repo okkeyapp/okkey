@@ -4,8 +4,8 @@
   "url": "https://premier.one/",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: Timeout 18000ms exceeded.\nCall log:\n  - navigating to \"https://premier.one/\", waiting until \"domcontentloaded\"\n"
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

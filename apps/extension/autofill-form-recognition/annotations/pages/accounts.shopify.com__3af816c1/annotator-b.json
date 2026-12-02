@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "accounts.shopify.com__3af816c1",
-  "url": "https://www.shopify.com/login",
+  "url": "https://accounts.shopify.com/session-service/login?state=4b575ecf-8911-4533-bb1e-d19a75b0058e&prompt=select_account&verify=1796209141-T%2B5o46CZKlwdG6LYROTrVuz%2Fv6Sj3dUcmwsDDP17CQE%3D",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

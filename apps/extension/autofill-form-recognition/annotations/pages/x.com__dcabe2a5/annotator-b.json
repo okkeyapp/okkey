@@ -4,8 +4,8 @@
   "url": "https://x.com/i/flow/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "HTTP 403"
 }

@@ -1,11 +1,40 @@
 {
   "schemaVersion": 1,
   "pageId": "portal.azure.com__2703da9f",
-  "url": "https://portal.azure.com/",
+  "url": "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=c44b4083-3bb0-49c1-b47d-974e53cbdf3c&scope=https%3A%2F%2Fmanagement.core.windows.net%2F%2F.default%20openid%20profile%20offline_access&redirect_uri=https%3A%2F%2Fportal.azure.com%2Fauth%2Flogin%2F&client-request-id=01a23667-c448-7eff-80ff-da4f1f1e8165&response_mode=fragment&client_info=1&clidata=1&nonce=01a23667-c449-7b38-bc01-3cb78dc64de0&state=eyJpZCI6IjAxYTIzNjY3LWM0NDktNzA1Ni04Y2ZjLTUyNzJiNmYwOTFmYiIsIm1ldGEiOnsiaW50ZXJhY3Rpb25UeXBlIjoicmVkaXJlY3QifX0%3D&claims=%7B%22id_token%22%3A%7B%22signin_state%22%3A%7B%22essential%22%3Afalse%7D%2C%22login_hint%22%3A%7B%22essential%22%3Afalse%7D%7D%7D&x-client-SKU=msal.js.browser&x-client-VER=5.18.0&response_type=code&code_challenge=-vA8_dd-wqlb3L89OK5vByPzHcrEsfdTt-bvlqHyxvI&code_challenge_method=S256&site_id=501430&instance_aware=true&sso_reload=true",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#i0281",
+      "fields": [
+        {
+          "selector": "#i0116",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "loginfmt",
+            "id": "i0116",
+            "autocomplete": "username webauthn",
+            "placeholder": "Email, phone, or Skype",
+            "ariaLabel": "Enter your email, phone, or Skype.",
+            "maxLength": 113
+          }
+        },
+        {
+          "selector": "#i0118",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "passwd",
+            "id": "i0118"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

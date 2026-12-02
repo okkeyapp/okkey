@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "appleid.apple.com__6a1f8adf",
-  "url": "https://appleid.apple.com/sign-in",
+  "url": "https://account.apple.com/sign-in",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

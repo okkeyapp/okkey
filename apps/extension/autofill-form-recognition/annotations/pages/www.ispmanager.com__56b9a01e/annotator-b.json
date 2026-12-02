@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.ispmanager.com__56b9a01e",
-  "url": "https://www.ispmanager.com/demo",
+  "url": "https://www.ispmanager.com/try",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "demo.phpmyadmin.net__30a26dd6",
-  "url": "https://demo.phpmyadmin.net/master-config/",
+  "url": "https://demo.phpmyadmin.net/master-config/public/",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

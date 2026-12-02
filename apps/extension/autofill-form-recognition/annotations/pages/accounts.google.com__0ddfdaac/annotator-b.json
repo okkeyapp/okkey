@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "accounts.google.com__0ddfdaac",
-  "url": "https://accounts.google.com/signin",
+  "url": "https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn&flowEntry=ServiceLogin&dsh=S-820798828:1796209000694074",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "#identifierId",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "identifier",
+            "id": "identifierId",
+            "autocomplete": "username webauthn",
+            "ariaLabel": "Email or phone"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

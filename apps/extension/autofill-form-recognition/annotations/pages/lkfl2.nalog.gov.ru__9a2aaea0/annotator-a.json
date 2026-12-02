@@ -4,8 +4,8 @@
   "url": "https://www.nalog.gov.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://www.nalog.gov.ru/\", waiting until \"domcontentloaded\"\n"
 }

@@ -4,8 +4,33 @@
   "url": "https://skillbox.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input[type=\"tel\"][name=\"phone\"]",
+          "role": "username",
+          "hints": {
+            "type": "tel",
+            "name": "phone",
+            "autocomplete": "tel"
+          }
+        },
+        {
+          "selector": "input[type=\"email\"][name=\"email\"]",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "email",
+            "labelText": "Электронная почта"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

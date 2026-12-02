@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "bolt.eu__cba80817",
-  "url": "https://bolt.eu/",
+  "url": "https://bolt.eu/en/",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

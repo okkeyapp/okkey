@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "id.vk.ru__eac015da",
-  "url": "https://id.vk.ru/",
+  "url": "https://id.vk.ru/about/id",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

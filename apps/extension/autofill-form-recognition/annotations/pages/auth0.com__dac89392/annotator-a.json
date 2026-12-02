@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "auth0.com__dac89392",
-  "url": "https://manage.auth0.com/",
+  "url": "https://auth0.auth0.com/u/login/identifier?state=hKFo2SAtVlcydXNWcExMUE9QRkEtR3o5a3ZmWWNpcV83WnN3cKFur3VuaXZlcnNhbC1sb2dpbqN0aWTZIDN3aWpnUGk1TmFuWHJkaXFZVWFGUGt4NVE5bXdjX0oxo2NpZNkgekVZZnBvRnpVTUV6aWxoa0hpbGNXb05rckZmSjNoQUk",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -26,5 +26,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

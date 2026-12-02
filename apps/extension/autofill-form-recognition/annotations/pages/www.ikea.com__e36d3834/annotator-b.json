@@ -1,11 +1,28 @@
 {
   "schemaVersion": 1,
   "pageId": "www.ikea.com__e36d3834",
-  "url": "https://www.ikea.com/us/en/profile/login/",
+  "url": "https://us.accounts.ikea.com/login?state=hKFo2SA5YmpwNl92OENUeGpIOWxlYkxwN1oycEhKQmppRXlVOaFupWxvZ2luo3RpZNkgRzA5NUhxTDExOUJsNTAzaE16NHl1WUtSYXpoTmw1TVCjY2lk2SBBRHpFb3NGaUZiOXY5SHVqSDc4RTVrVjIyNjdVMXZONA&client=ADzEosFiFb9v9HujH78E5kV2267U1vN4&protocol=oauth2&redirect_uri=https%3A%2F%2Fwww.ikea.com%2Fus%2Fen%2Fprofile%2Flogin%2F&response_type=code&ui_locales=en-US&code_challenge=O15qKbtG7SeZb3IpJ-xF9KksvlTPv0aXUIi841c3fU0&code_challenge_method=S256&scope=openid%20profile%20email%20offline_access&audience=https%3A%2F%2Fretail.api.ikea.com&registration=%7B%7D&consumer=OWF&auth0Client=eyJuYW1lIjoiYXV0aDAuanMiLCJ2ZXJzaW9uIjoiOS4yOS4wIn0%3D&dt=D",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#passwordless-primary-login-form-username",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "id": "passwordless-primary-login-form-username",
+            "autocomplete": "username",
+            "labelText": "Email address"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

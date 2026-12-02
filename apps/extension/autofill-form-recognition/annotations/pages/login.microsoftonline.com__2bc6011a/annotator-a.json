@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "login.microsoftonline.com__2bc6011a",
-  "url": "https://login.microsoftonline.com/",
+  "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=4765445b-32c6-49b0-83e6-1d93765276ca&redirect_uri=https%3A%2F%2Fwww.office.com%2Flandingv2&response_type=code%20id_token&scope=openid%20profile%20https%3A%2F%2Fwww.office.com%2Fv2%2FOfficeHome.All&response_mode=form_post&nonce=639318058007931486.OTdkNGNlNTgtOTY0Yy00OTcyLWIzYzEtYTE4MjY1NDczNzg3NWQzNGJhZGItZDkwNS00NDRkLThmNTItMGFlZDAyYmI5MmQ5&ui_locales=en-US&mkt=en-US&client-request-id=f3dd6d0a-5f9b-4c6b-8785-27259472fb68&siwa=1&siwg=1&state=kHVtQntVQMn8GHpeERq9EU_Glb5GqtzzWgwfww-ZlOfx-iSgOjFRLRO2XxKfW7oh2LJ3IubWS3VhDbBAT3kEWhRA2_lHwPTRXSSlqNP6dBoSm1VqpjWGSF7tJVAlf4q1O6JqxDG47G1zolbSHmf7DedNgPTlTdXiaBgMO8idIOUniwL_NNJPC605h-Tq0c2Mt3M6Z-SQB72B7yG2ycjsVTR_hke15SdnLGD_xmznp5VcfnhN8l6CaIsoPdGJbSjhftX5T5rvholO2xzc8FqTRnc61KMJJsxiYXdlSRXK80HBaZW2ckVXm8aS5UMwa9Ji__WtlSeLZkgj095bynprnNo9Qa-QWs4p6NUK1rJtmDfTpjBF1N_q9BEzJXPzBNddaCfL5JJWCMSHot1gb5ThJwfwDoXbcvK3op3vnp0R7i5vPalGK0_Pa7jlJAdA4TqT&x-client-SKU=ID_NET8_0&x-client-ver=8.16.0.0&sso_reload=true",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -36,5 +36,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

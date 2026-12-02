@@ -1,8 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-19T12:53:06.448Z",
-  "classifierSha": "7cc5c13ced6a0e8f1ccb4322988566fd11683330b3d41be79b459acb1efd1085",
+  "generatedAt": "2026-12-02T11:00:58.903Z",
+  "classifierSha": "5ddc82bf0efad26f325ddb55d955515525f4de32b89d240a03337a93d113388d",
   "classifierFiles": [
+    "autofillDictionaries.ts",
+    "autofillDomLayers.ts",
     "autofillFieldClassify.ts",
     "autofillFormDetect.ts",
     "loginFormFields.ts"
@@ -10,26 +12,26 @@
   "runComposition": {
     "corpusSites": 247,
     "pagesWithAnnotatorA": 76,
-    "pagesWithAnnotatorB": 6,
-    "pagesWithAgreement": 6,
+    "pagesWithAnnotatorB": 76,
+    "pagesWithAgreement": 74,
     "pagesBlockedOrUncapturable": 177,
     "syntheticFixturePages": 6
   },
   "overall": {
     "formRecognition": {
-      "fullyRecognized": 4,
-      "annotatedForms": 4,
-      "share": 1
+      "fullyRecognized": 66,
+      "annotatedForms": 74,
+      "share": 0.8918918918918919
     },
     "perRole": {
       "username": {
         "precision": 1,
-        "recall": 1,
-        "f1": 1,
+        "recall": 0.8888888888888888,
+        "f1": 0.9411764705882353,
         "counts": {
-          "tp": 3,
+          "tp": 72,
           "fp": 0,
-          "fn": 0
+          "fn": 9
         }
       },
       "password": {
@@ -37,7 +39,7 @@
         "recall": 1,
         "f1": 1,
         "counts": {
-          "tp": 1,
+          "tp": 36,
           "fp": 0,
           "fn": 0
         }
@@ -73,27 +75,27 @@
   "byLang": {
     "RU": {
       "formRecognition": {
-        "fullyRecognized": 1,
-        "annotatedForms": 1,
-        "share": 1
+        "fullyRecognized": 16,
+        "annotatedForms": 21,
+        "share": 0.7619047619047619
       },
       "perRole": {
         "username": {
           "precision": 1,
-          "recall": 1,
-          "f1": 1,
+          "recall": 0.8,
+          "f1": 0.888888888888889,
           "counts": {
-            "tp": 1,
+            "tp": 20,
             "fp": 0,
-            "fn": 0
+            "fn": 5
           }
         },
         "password": {
-          "precision": "no data",
-          "recall": "no data",
-          "f1": "no data",
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
           "counts": {
-            "tp": 0,
+            "tp": 7,
             "fp": 0,
             "fn": 0
           }
@@ -128,19 +130,19 @@
     },
     "EN": {
       "formRecognition": {
-        "fullyRecognized": 3,
-        "annotatedForms": 3,
-        "share": 1
+        "fullyRecognized": 50,
+        "annotatedForms": 53,
+        "share": 0.9433962264150944
       },
       "perRole": {
         "username": {
           "precision": 1,
-          "recall": 1,
-          "f1": 1,
+          "recall": 0.9285714285714286,
+          "f1": 0.962962962962963,
           "counts": {
-            "tp": 2,
+            "tp": 52,
             "fp": 0,
-            "fn": 0
+            "fn": 4
           }
         },
         "password": {
@@ -148,7 +150,7 @@
           "recall": 1,
           "f1": 1,
           "counts": {
-            "tp": 1,
+            "tp": 29,
             "fp": 0,
             "fn": 0
           }
@@ -182,12 +184,107 @@
       }
     }
   },
-  "disagreements": [],
-  "misses": [],
+  "disagreements": [
+    {
+      "pageId": "signin.aws.amazon.com__60d68e38",
+      "url": "https://us-east-2.signin.aws.amazon.com/oauth?client_id=arn%3Aaws%3Asignin%3A%3A%3Aconsole%2Fcanvas&code_challenge=jJnacAUzkcQS724eRkYQtTNiQmX3MaOK0TKMWb25cGc&code_challenge_method=SHA-256&response_type=code&redirect_uri=https%3A%2F%2Fconsole.aws.amazon.com%2Fconsole%2Fhome%3Fca-oauth-flow-id%3D3c81%26hashArgs%3D%2523%26isauthcode%3Dtrue%26oauthStart%3D1796209097672%26state%3DhashArgsFromTB_us-east-2_cf44ac7f232d3561",
+      "formId": "form-1",
+      "selector": "#account",
+      "annotatorA": null,
+      "annotatorB": "username",
+      "reason": "missing-in-A"
+    },
+    {
+      "pageId": "signin.aws.amazon.com__60d68e38",
+      "url": "https://us-east-2.signin.aws.amazon.com/oauth?client_id=arn%3Aaws%3Asignin%3A%3A%3Aconsole%2Fcanvas&code_challenge=jJnacAUzkcQS724eRkYQtTNiQmX3MaOK0TKMWb25cGc&code_challenge_method=SHA-256&response_type=code&redirect_uri=https%3A%2F%2Fconsole.aws.amazon.com%2Fconsole%2Fhome%3Fca-oauth-flow-id%3D3c81%26hashArgs%3D%2523%26isauthcode%3Dtrue%26oauthStart%3D1796209097672%26state%3DhashArgsFromTB_us-east-2_cf44ac7f232d3561",
+      "formId": "form-1",
+      "reason": "form-field-set-mismatch"
+    },
+    {
+      "pageId": "store.steampowered.com__27e7cdd4",
+      "url": "https://store.steampowered.com/login/",
+      "formId": "form-1",
+      "selector": "#«R6mp3dbaa»",
+      "annotatorA": null,
+      "annotatorB": "username",
+      "reason": "missing-in-A"
+    },
+    {
+      "pageId": "store.steampowered.com__27e7cdd4",
+      "url": "https://store.steampowered.com/login/",
+      "formId": "form-1",
+      "reason": "form-field-set-mismatch"
+    }
+  ],
+  "misses": [
+    {
+      "pageId": "dash.cloudflare.com__94f7a1f8",
+      "url": "https://dash.cloudflare.com/login",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#base-ui-\\:r10\\:"
+    },
+    {
+      "pageId": "demo.cs-cart.com__8bb5becd",
+      "url": "https://www.cs-cart.com/multivendor/demo",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#input_4424745331432"
+    },
+    {
+      "pageId": "demo.cs-cart.com__8bb5becd",
+      "url": "https://www.cs-cart.com/multivendor/demo",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input[type=\"checkbox\"][name=\"email-consent-checkbox\"]"
+    },
+    {
+      "pageId": "skillbox.ru__2d2b12f2",
+      "url": "https://skillbox.ru/",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input[type=\"tel\"][name=\"phone\"]"
+    },
+    {
+      "pageId": "skyeng.ru__0e025cb1",
+      "url": "https://skyeng.ru/",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input:nth-of-type(3)"
+    },
+    {
+      "pageId": "skyeng.ru__0e025cb1",
+      "url": "https://skyeng.ru/",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input:nth-of-type(8)"
+    },
+    {
+      "pageId": "skyeng.ru__0e025cb1",
+      "url": "https://skyeng.ru/",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input:nth-of-type(13)"
+    },
+    {
+      "pageId": "www.airbnb.com__8036fc6d",
+      "url": "https://www.airbnb.com/login",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#phone-or-email"
+    },
+    {
+      "pageId": "yoomoney.ru__ccf1a983",
+      "url": "https://yoomoney.ru/yooid/signin/step/login?origin=Wallet&returnUrl=https%3A%2F%2Fyoomoney.ru%2F",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input[type=\"text\"][name=\"login\"]"
+    }
+  ],
   "captureSummary": {
-    "captured": 167,
-    "blocked": 24,
-    "timeout": 5,
+    "captured": 157,
+    "blocked": 19,
+    "timeout": 20,
     "error": 8,
     "skipped": 43
   }

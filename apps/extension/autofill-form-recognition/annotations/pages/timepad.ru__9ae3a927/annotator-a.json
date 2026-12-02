@@ -7,5 +7,5 @@
   "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "anti-bot interstitial"
+  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://timepad.ru/\", waiting until \"domcontentloaded\"\n"
 }

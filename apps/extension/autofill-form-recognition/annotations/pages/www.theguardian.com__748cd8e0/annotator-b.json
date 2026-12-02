@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "www.theguardian.com__748cd8e0",
-  "url": "https://www.theguardian.com/signin",
+  "url": "https://profile.theguardian.com/signin?",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#P0-0",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "email",
+            "id": "P0-0",
+            "autocomplete": "email",
+            "labelText": "Email"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

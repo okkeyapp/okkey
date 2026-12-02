@@ -4,8 +4,8 @@
   "url": "https://web.alfabank.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://web.alfabank.ru/\nCall log:\n  - navigating to \"https://web.alfabank.ru/\", waiting until \"domcontentloaded\"\n"
 }

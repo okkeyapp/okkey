@@ -1,10 +1,20 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { buildAgreement, isFormFullyRecognized, roleMetricsFromCounts } from "./src/metrics.ts";
 import { predictRoleFromHints } from "./src/predict.ts";
 import { buildMetricsReport } from "./src/evaluate.ts";
 import { assertNotWorseThanBaseline } from "./src/threshold.ts";
-import { validateAllAnnotations } from "./src/annotations.ts";
+import {
+  listAnnotationPageIds,
+  loadAllAnnotationPairs,
+  validateAllAnnotations,
+  validateAnnotation,
+} from "./src/annotations.ts";
+import { REPORTS_DIR } from "./src/paths.ts";
+import { loadCorpusSites, pageIdForSite } from "./src/sites.ts";
 import type { PageAnnotation } from "./src/types.ts";
 
 describe("roleMetricsFromCounts", () => {
@@ -135,11 +145,57 @@ describe("committed corpus annotations + baseline gate", () => {
     expect(result.ok).toBe(true);
   });
 
+  it("requires annotator A and B for every corpus page (no empty stubs)", () => {
+    const sites = loadCorpusSites();
+    const expectedIds = new Set(sites.map((site) => pageIdForSite(site)));
+    for (const pageId of listAnnotationPageIds()) {
+      if (pageId.startsWith("fixture-")) {
+        expectedIds.add(pageId);
+      }
+    }
+
+    const pairs = loadAllAnnotationPairs();
+    expect(pairs.length).toBeGreaterThanOrEqual(150);
+    expect(pairs.length).toBeLessThanOrEqual(300);
+    expect(pairs.map((pair) => pair.pageId).sort()).toEqual([...expectedIds].sort());
+
+    for (const pair of pairs) {
+      expect(pair.a, `missing annotator A for ${pair.pageId}`).toBeTruthy();
+      expect(pair.b, `missing annotator B for ${pair.pageId}`).toBeTruthy();
+      expect(pair.a!.annotator).toBe("A");
+      expect(pair.b!.annotator).toBe("B");
+      expect(pair.a!.status).not.toBe("empty");
+      expect(pair.b!.status).not.toBe("empty");
+      expect(validateAnnotation(pair.a!)).toEqual([]);
+      expect(validateAnnotation(pair.b!)).toEqual([]);
+    }
+  });
+
+  it("keeps a committed dual-annotator agreement report", () => {
+    const agreementJson = path.join(REPORTS_DIR, "agreement.json");
+    const agreementMd = path.join(REPORTS_DIR, "agreement.md");
+    expect(existsSync(agreementJson)).toBe(true);
+    expect(existsSync(agreementMd)).toBe(true);
+    const report = JSON.parse(readFileSync(agreementJson, "utf8")) as {
+      schemaVersion: number;
+      corpusPages: number;
+      summary: { fieldRoleDisagreements: number };
+      kappa: { pageStatus: { kappa: number | null }; fieldRoleOnPairedFields: { kappa: number | null } };
+    };
+    expect(report.schemaVersion).toBe(1);
+    expect(report.corpusPages).toBe(loadAllAnnotationPairs().length);
+    expect(typeof report.kappa.pageStatus.kappa).toBe("number");
+    expect(typeof report.summary.fieldRoleDisagreements).toBe("number");
+  });
+
   it("builds a report and equals itself under the threshold policy", () => {
     const report = buildMetricsReport();
     expect(report.schemaVersion).toBe(1);
     expect(report.runComposition.syntheticFixturePages).toBeGreaterThanOrEqual(4);
-    // Dual-annotated fixtures should produce numeric (a), not no data.
+    expect(report.runComposition.pagesWithAnnotatorA).toBe(
+      report.runComposition.pagesWithAnnotatorB,
+    );
+    // Dual-annotated pages should produce numeric (a), not no data.
     expect(report.overall.formRecognition.share).not.toBe("no data");
     const gate = assertNotWorseThanBaseline(report, report);
     expect(gate.ok).toBe(true);

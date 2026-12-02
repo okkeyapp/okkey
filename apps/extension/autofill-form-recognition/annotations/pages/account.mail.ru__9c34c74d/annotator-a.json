@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "account.mail.ru__9c34c74d",
-  "url": "https://account.mail.ru/login",
+  "url": "https://id.vk.ru/auth?action=eyJuYW1lIjoibWFpbF9hdXRoIiwicGFyYW1zIjp7Im1haWxfYXV0aF90eXBlIjoiYXV0aF9sb2dpbl9wYWdlIn19&app_id=7539952&app_settings=eyJzZXJ2aWNlX2dyb3VwcyI6eyJvaWQiOiJjNk1ZR2k3SmFXV2RYNFd1cTk5ayJ9fQ%3D%3D&code_challenge=pRYXWKi3wIG1k1tLTPUzqnH9-MX31UsHzYSjfTz7XGg&code_challenge_method=S256&lang_id=0&redirect_state=AG_J5ndm63ZaPoriXA56bKJe02&redirect_uri=https%3A%2F%2Fauth.mail.ru%2Finbox&response_type=silent_token&scheme=light",
   "lang": "RU",
   "annotator": "A",
   "status": "annotated",
@@ -24,5 +24,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

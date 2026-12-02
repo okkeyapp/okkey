@@ -1,11 +1,51 @@
 {
   "schemaVersion": 1,
   "pageId": "signin.aws.amazon.com__60d68e38",
-  "url": "https://console.aws.amazon.com/",
+  "url": "https://us-east-2.signin.aws.amazon.com/oauth?client_id=arn%3Aaws%3Asignin%3A%3A%3Aconsole%2Fcanvas&code_challenge=jJnacAUzkcQS724eRkYQtTNiQmX3MaOK0TKMWb25cGc&code_challenge_method=SHA-256&response_type=code&redirect_uri=https%3A%2F%2Fconsole.aws.amazon.com%2Fconsole%2Fhome%3Fca-oauth-flow-id%3D3c81%26hashArgs%3D%2523%26isauthcode%3Dtrue%26oauthStart%3D1796209097672%26state%3DhashArgsFromTB_us-east-2_cf44ac7f232d3561",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#account",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "account",
+            "id": "account",
+            "autocomplete": "on",
+            "labelText": "Account ID or alias(Don't have?) Account ID or alias(Don't have?)"
+          }
+        },
+        {
+          "selector": "#username",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "username",
+            "id": "username",
+            "autocomplete": "on",
+            "labelText": "IAM username IAM username"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "password",
+            "id": "password",
+            "autocomplete": "on",
+            "labelText": "Password Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

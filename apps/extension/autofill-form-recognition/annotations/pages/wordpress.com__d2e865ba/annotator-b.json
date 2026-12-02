@@ -4,8 +4,8 @@
   "url": "https://wordpress.com/log-in",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "known bot-block/timeout from corpus notes"
 }

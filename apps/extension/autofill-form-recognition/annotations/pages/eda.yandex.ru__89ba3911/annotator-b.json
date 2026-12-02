@@ -4,8 +4,8 @@
   "url": "https://eda.yandex.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "anti-bot interstitial"
 }

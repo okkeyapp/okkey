@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.walmart.com__e7023901",
-  "url": "https://www.walmart.com/account/login",
+  "url": "https://www.walmart.com/blocked?url=L2FjY291bnQvbG9naW4=&uuid=2557deb5-ee3f-11f1-8f3c-7d7308746df9&vid=&g=b",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

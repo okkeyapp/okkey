@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "www.bitrix24.ru__42abd52d",
-  "url": "https://www.bitrix24.ru/auth/",
+  "url": "https://auth2.bitrix24.net/oauth/authorize/?user_lang=ru&client_id=site.53889571c72cf8.19427820&redirect_uri=https%3A%2F%2Fwww.bitrix24.ru%2Fauth%2F%3Fauth_service_id%3DBitrix24Net&scope=auth,client&response_type=code&mode=page&state=ru.0.012e6162a8ac38d9d383108cda908ddcc61f8f601e3180ad73fe5074",
   "lang": "RU",
   "annotator": "A",
   "status": "annotated",
@@ -25,5 +25,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

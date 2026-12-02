@@ -1,11 +1,30 @@
 {
   "schemaVersion": 1,
   "pageId": "www.target.com__df9247dd",
-  "url": "https://www.target.com/login",
+  "url": "https://www.target.com/",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#email-address",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "email-address",
+            "id": "email-address",
+            "autocomplete": "on",
+            "placeholder": " ",
+            "labelText": "Email address"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

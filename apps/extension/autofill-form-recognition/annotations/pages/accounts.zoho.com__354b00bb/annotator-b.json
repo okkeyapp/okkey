@@ -4,8 +4,38 @@
   "url": "https://accounts.zoho.com/signin",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#login",
+      "fields": [
+        {
+          "selector": "#login_id",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "LOGIN_ID",
+            "id": "login_id",
+            "autocomplete": "webauthn username email",
+            "placeholder": "Email address or mobile number"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "PASSWORD",
+            "id": "password",
+            "autocomplete": "current-password",
+            "placeholder": "Enter password",
+            "maxLength": 250
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

@@ -4,8 +4,8 @@
   "url": "https://online.mkb.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://online.mkb.ru/\", waiting until \"domcontentloaded\"\n"
 }

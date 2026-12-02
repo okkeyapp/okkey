@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.aviasales.ru__55428513",
-  "url": "https://www.aviasales.ru/",
+  "url": "https://www.aviasales.ru/?params=CMH1",
   "lang": "RU",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

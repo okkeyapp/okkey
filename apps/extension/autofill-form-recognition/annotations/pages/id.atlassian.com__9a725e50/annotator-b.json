@@ -4,8 +4,27 @@
   "url": "https://id.atlassian.com/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#form-login",
+      "fields": [
+        {
+          "selector": "#username-_r0_",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "username",
+            "id": "username-_r0_",
+            "autocomplete": "username",
+            "placeholder": "Enter your email",
+            "labelText": "Email* Email*"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

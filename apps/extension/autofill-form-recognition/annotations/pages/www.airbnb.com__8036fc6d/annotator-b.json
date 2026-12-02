@@ -4,8 +4,26 @@
   "url": "https://www.airbnb.com/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#phone-or-email",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "id": "phone-or-email",
+            "autocomplete": "tel-national",
+            "labelText": "Phone number or email",
+            "inputMode": "email"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

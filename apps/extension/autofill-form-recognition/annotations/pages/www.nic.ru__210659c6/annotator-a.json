@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.nic.ru__210659c6",
-  "url": "https://www.nic.ru/login/",
+  "url": "https://www.nic.ru/auth/login/",
   "lang": "RU",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
 }

@@ -4,8 +4,25 @@
   "url": "https://meduza.io/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#footer-email",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "id": "footer-email",
+            "placeholder": "Ваш имейл",
+            "labelText": "Ваш имейл"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

@@ -4,8 +4,8 @@
   "url": "https://www.bestbuy.com/identity/global/signin",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://www.bestbuy.com/identity/global/signin\", waiting until \"domcontentloaded\"\n"
 }

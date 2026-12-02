@@ -4,8 +4,8 @@
   "url": "https://demo.qnap.com/",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "page.goto: net::ERR_NAME_NOT_RESOLVED at https://demo.qnap.com/\nCall log:\n  - navigating to \"https://demo.qnap.com/\", waiting until \"domcontentloaded\"\n"
 }

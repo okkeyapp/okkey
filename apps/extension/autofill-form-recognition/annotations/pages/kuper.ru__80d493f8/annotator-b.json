@@ -4,8 +4,8 @@
   "url": "https://kuper.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "HTTP 403"
 }

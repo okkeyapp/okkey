@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.mos.ru__b130ef3b",
-  "url": "https://login.mos.ru/",
+  "url": "https://www.mos.ru/",
   "lang": "RU",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

@@ -1,11 +1,28 @@
 {
   "schemaVersion": 1,
   "pageId": "yoomoney.ru__ccf1a983",
-  "url": "https://yoomoney.ru/yooid/login",
+  "url": "https://yoomoney.ru/yooid/signin/step/login?origin=Wallet&returnUrl=https%3A%2F%2Fyoomoney.ru%2F",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input[type=\"text\"][name=\"login\"]",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "login",
+            "autocomplete": "tel-national",
+            "placeholder": "Почта или телефон"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

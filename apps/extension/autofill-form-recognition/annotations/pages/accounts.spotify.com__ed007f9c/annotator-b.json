@@ -4,8 +4,8 @@
   "url": "https://accounts.spotify.com/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "anti-bot interstitial"
 }

@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "www.alibaba.com__09eb9d80",
-  "url": "https://login.alibaba.com/",
+  "url": "https://login.alibaba.com/newlogin/icbuLogin.htm?return_url=https%3A%2F%2Fwww.alibaba.com",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input[type=\"text\"][name=\"email\"]",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "email",
+            "autocomplete": "off",
+            "ariaLabel": "Enter your email address",
+            "maxLength": 128
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

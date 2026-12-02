@@ -9,7 +9,7 @@
   "forms": [
     {
       "formId": "form-1",
-      "selector": "form",
+      "selector": "form#login-form",
       "fields": [
         {
           "selector": "#email",
@@ -35,16 +35,16 @@
           }
         },
         {
-          "selector": "#base-ui-\\:rc\\:",
+          "selector": "#base-ui-\\:r10\\:",
           "role": "username",
           "hints": {
             "type": "checkbox",
-            "id": "base-ui-:rc:",
+            "id": "base-ui-:r10:",
             "labelText": "Save email and login method on this device"
           }
         }
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

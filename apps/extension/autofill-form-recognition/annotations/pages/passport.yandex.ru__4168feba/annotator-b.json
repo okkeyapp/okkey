@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "passport.yandex.ru__4168feba",
-  "url": "https://passport.yandex.ru/auth",
+  "url": "https://passport.yandex.ru/pwl-yandex/auth/add",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#react-aria-«R16ab»",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "id": "react-aria-«R16ab»",
+            "autocomplete": "username",
+            "placeholder": "Логин или email",
+            "ariaLabel": "Логин или email"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

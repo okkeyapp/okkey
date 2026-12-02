@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "console.hetzner.cloud__425f3dbd",
-  "url": "https://console.hetzner.cloud/",
+  "url": "https://accounts.hetzner.com/_ray/pow",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

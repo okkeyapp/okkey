@@ -1,11 +1,42 @@
 {
   "schemaVersion": 1,
   "pageId": "ru.wikipedia.org__4a99890b",
-  "url": "https://ru.wikipedia.org/w/index.php?title=Special:UserLogin",
+  "url": "https://auth.wikimedia.org/ruwiki/wiki/%D0%A1%D0%BB%D1%83%D0%B6%D0%B5%D0%B1%D0%BD%D0%B0%D1%8F:%D0%92%D1%85%D0%BE%D0%B4?useformat=desktop&usesul3=1&returntoquery=%3F&centralauthLoginToken=18565db8257f54c482542e162bfb14f1",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#wpName1",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "wpName",
+            "id": "wpName1",
+            "autocomplete": "username webauthn",
+            "placeholder": "Введите имя вашей учётной записи",
+            "labelText": "Имя учётной записи"
+          }
+        },
+        {
+          "selector": "#wpPassword1",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "wpPassword",
+            "id": "wpPassword1",
+            "autocomplete": "current-password",
+            "placeholder": "Введите свой пароль",
+            "labelText": "Пароль"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

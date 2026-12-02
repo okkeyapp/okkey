@@ -19,8 +19,8 @@
             "name": "username",
             "id": "login-username",
             "autocomplete": "username webauthn",
-            "placeholder": "Username/Email/Phone",
-            "labelText": "Username/Email/Phone"
+            "placeholder": "Username, email, or phone",
+            "labelText": "Username, email, or phone"
           }
         },
         {
@@ -30,6 +30,7 @@
             "type": "password",
             "name": "password",
             "id": "login-password",
+            "autocomplete": "current-password",
             "placeholder": "Password",
             "labelText": "Password"
           }
@@ -37,5 +38,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

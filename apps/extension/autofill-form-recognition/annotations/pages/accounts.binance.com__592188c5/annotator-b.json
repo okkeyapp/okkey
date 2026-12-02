@@ -4,8 +4,29 @@
   "url": "https://accounts.binance.com/en/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#bn-formItem-1s38rTwU",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "username",
+            "id": "bn-formItem-1s38rTwU",
+            "autocomplete": "username",
+            "placeholder": "Email/Phone (without country code)",
+            "ariaLabel": "Username field for email or phone number",
+            "labelText": "Email/Phone number",
+            "role": "textbox"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
 }

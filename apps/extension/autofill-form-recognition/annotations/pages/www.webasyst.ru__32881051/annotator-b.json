@@ -4,8 +4,8 @@
   "url": "https://www.webasyst.ru/login/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://www.webasyst.ru/login/\", waiting until \"domcontentloaded\"\n"
 }

@@ -12,12 +12,12 @@
       "selector": "form",
       "fields": [
         {
-          "selector": "#input-_R_mr5fd5ubr5u5dad6lb_",
+          "selector": "#input-_R_2rd5fd5ubr5u5dad6lb_",
           "role": "username",
           "hints": {
             "type": "email",
             "name": "email",
-            "id": "input-_R_mr5fd5ubr5u5dad6lb_",
+            "id": "input-_R_2rd5fd5ubr5u5dad6lb_",
             "autocomplete": "email",
             "placeholder": "Email Address",
             "ariaLabel": "Email Address"
@@ -26,5 +26,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

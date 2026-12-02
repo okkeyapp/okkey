@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "demo.home-assistant.io__1bd6a5cc",
-  "url": "https://demo.home-assistant.io/",
+  "url": "https://demo.home-assistant.io/#/lovelace/home",
   "lang": "EN",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
 }
