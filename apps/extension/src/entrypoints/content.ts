@@ -313,7 +313,7 @@ export default defineContentScript({
     // Playwright / Linux profiles often report en-US while the UI is Russian.
     let overlayLocale: WebLocale = await loadExtensionLocale();
     let strings = overlayStrings(overlayLocale);
-    let genStrings = generatorOverlayStrings(overlayLocale === "ru");
+    let genStrings = generatorOverlayStrings(overlayLocale);
     let host: HTMLDivElement | null = null;
     let shadow: ShadowRoot | null = null;
     let hideTimer = 0;
@@ -367,7 +367,7 @@ export default defineContentScript({
       }
       overlayLocale = next;
       strings = overlayStrings(next);
-      genStrings = generatorOverlayStrings(next === "ru");
+      genStrings = generatorOverlayStrings(next);
       if (host && host.style.display !== "none") {
         void paintOverlay();
       }
