@@ -1,0 +1,244 @@
+{
+  "releaseTag": "v1.0.0-beta.3",
+  "generatedAt": "2026-12-02T11:37:36.951Z",
+  "refreshCommand": "node scripts/release/pin-previous-release-migrations.mjs",
+  "note": "Pinned migration list from the latest published release tag. Refresh after each release. The upgrade test fails if any pinned file's content changed on the current branch (applied migrations must be immutable).",
+  "migrations": [
+    {
+      "filename": "0001_init.sql",
+      "sha256": "54097acc3e62592b55e344ff6c875bc61cfb2020e3e82c9c04dbaaac2985b6a3"
+    },
+    {
+      "filename": "0002_workspace_personal_events.sql",
+      "sha256": "f97e6f8e0ace699d2b3cdc16948dc70e9eb21dcbd69f283496855c468162e815"
+    },
+    {
+      "filename": "0003_deleted_items_retention.sql",
+      "sha256": "1ba288ebf25e6f64ada6911964910e8e0ec61b46c5d713d9c842d39667f8d49b"
+    },
+    {
+      "filename": "0004_vault_item_favicons.sql",
+      "sha256": "952ef54e4c33e8b6a6e627ea7c4fa7f5726e55f6863b9aa5b5ef3d6040662bfb"
+    },
+    {
+      "filename": "0005_workspace_item_templates.sql",
+      "sha256": "f0d3b14e5bc4677985686d222564cbd464bfe59460fb79fc7a6f6f092ba4b89d"
+    },
+    {
+      "filename": "0006_favorite_order.sql",
+      "sha256": "6a911ae8b99c99e9aca25e9aa217639385952a8af718fedb7fd4af1fbdacb1f9"
+    },
+    {
+      "filename": "0007_attachments_event_log_items.sql",
+      "sha256": "000696fca1404d63086a28647a4d04dcd3a7cf6ef24f62f45549bf538ea5c415"
+    },
+    {
+      "filename": "0008_drop_vault_item_favicons.sql",
+      "sha256": "447fcb4077097f365e5422101823e5bc793455e945cef2e593d8130d0011098e"
+    },
+    {
+      "filename": "0009_workspace_branding.sql",
+      "sha256": "cae0e7fd6f7792f900e4e6e1591be5bcb14ba6e863787baf7e59900ae25c5174"
+    },
+    {
+      "filename": "0010_workspace_roles.sql",
+      "sha256": "acea82762c1beccb5e18fcbdf8fec9edee808b98681f91dfb427689f5a49b81e"
+    },
+    {
+      "filename": "0011_workspace_role_permissions_matrix.sql",
+      "sha256": "988cd179836d56048ae3e318a0ee9481ffa5dd248a4dbab5bd8e67b09ed7db01"
+    },
+    {
+      "filename": "0012_workspace_file_upload_settings.sql",
+      "sha256": "e81b90fb51d4d0f261a0f38907d2bf78e3a8dd9e908b418dc4c5d71f3bb26e6c"
+    },
+    {
+      "filename": "0013_workspace_max_file_size_decimal.sql",
+      "sha256": "e2f0f67f9b718f909c188e3b542e0019996b7ee1ef9d156d9335b68aeb784824"
+    },
+    {
+      "filename": "0014_workspace_max_file_size_integer.sql",
+      "sha256": "23d51eabb817c367cc36dd3524170cf90918e41e048c5bfcc39f5513e7351c0f"
+    },
+    {
+      "filename": "0015_workspace_files_in_items_enabled.sql",
+      "sha256": "5040c90f1dfaa3b41d3387cd791fd22a82671c874ea2b093cce2bf3ba8bb6560"
+    },
+    {
+      "filename": "0016_workspace_profiles.sql",
+      "sha256": "68e1e9f1c1afbd41aeccc7b5dccb50e152cfd6fb84a43fd1a0cad54512453bab"
+    },
+    {
+      "filename": "0017_vault_metadata.sql",
+      "sha256": "b27bce2e5d44af5043ecaebca09ef9535410da7fae6ee8a695e52f5cf75012de"
+    },
+    {
+      "filename": "0018_workspace_members_invites.sql",
+      "sha256": "0d7f876bce410e2add1ef714cccd5e8d100c04f452b32dcf2fc4536e8186d15a"
+    },
+    {
+      "filename": "0019_invitation_vault_access.sql",
+      "sha256": "7a5968bac68f52b7f30be3567d6de668b8bdaa0e4250d4bb42f95cc8a15ab71f"
+    },
+    {
+      "filename": "0020_invitation_role_changed.sql",
+      "sha256": "0c285591714634f8589692d71332ecab14cf7e9a77502c74e7ab5f7fc2466e53"
+    },
+    {
+      "filename": "0021_user_last_vault_unlocked_at.sql",
+      "sha256": "f20d184bae6d247a7be8b48e030608cc2e81ebba62f9a980713b437a2a7392af"
+    },
+    {
+      "filename": "0022_roles_profiles_created_by.sql",
+      "sha256": "e36ca0ad977533eba64fa4880165cc15b5e18a892f63d4747ee678ddbb429b91"
+    },
+    {
+      "filename": "0023_capsules_v2.sql",
+      "sha256": "2b0f9586f462bf02a48da954be093376c7ff1994b21e1ac01100ca32f7f82755"
+    },
+    {
+      "filename": "0024_workspace_member_capsule_defaults.sql",
+      "sha256": "a6498f5f17cfda3a86c76a80b6b12b8781e14b97792b39626ec9bf3fb0e34316"
+    },
+    {
+      "filename": "0025_capsule_guest_approval.sql",
+      "sha256": "133ec56453a2ebf48e43b216294a54b5db5190a0ffa2e6b7f5dace2b71bbb99d"
+    },
+    {
+      "filename": "0026_capsule_approval_blacklist.sql",
+      "sha256": "8da7544a8dced74efa78711d72844599932cb3ff75aaf95d0193621e5f905839"
+    },
+    {
+      "filename": "0027_workspace_capsule_policies.sql",
+      "sha256": "6d3be2753ef0d0561ad6f2da99488432d213b29cacc53c51e485d7e38f6b1822"
+    },
+    {
+      "filename": "0028_workspace_monitoring_card_settings.sql",
+      "sha256": "35ab965b71f45546ec939bb2df09b0b2c3189088b20301a44f48797fc8ea6490"
+    },
+    {
+      "filename": "0029_master_password_changed_at.sql",
+      "sha256": "fda0c27c8ade50a494d6e051cce3a9f8f26f705fa150eba8213f5e4cf512dac4"
+    },
+    {
+      "filename": "0030_user_webauthn_login.sql",
+      "sha256": "79dc8ad900fd26de703f6d49bb5cc2ec51a720e5ecee26bf1b58862132046713"
+    },
+    {
+      "filename": "0031_workspace_plan_custom_override.sql",
+      "sha256": "8208356a79e06fffb5bf6bb403bd1ba583cee3470aa075cae424074acccbcd21"
+    },
+    {
+      "filename": "0032_device_blocked.sql",
+      "sha256": "30b3dfd022dc233481ad668f3ea80f6aa8f810faaadcda00b1d5307b359f0dcf"
+    },
+    {
+      "filename": "0033_account_recovery.sql",
+      "sha256": "3c5186c2bf3302b7d9ea0b9230352a0d08c132e367539c5d4d7fde65d821a5a7"
+    },
+    {
+      "filename": "0034_backup_codes_exported_at.sql",
+      "sha256": "93f1f4faba6f90869c36d5f8d4a2dc51e2b00dcd98748f8bd0ec5e9677d3a022"
+    },
+    {
+      "filename": "0035_personal_data_bootstrap_dismissed.sql",
+      "sha256": "187e615a339e99149d08112fb8b110d2522291a471073b46fa5ff8d3285579ef"
+    },
+    {
+      "filename": "0036_attachment_purpose.sql",
+      "sha256": "95e95a657ac41691ae1c8cab2a4b688f5309c1f2e7180bdb3fe80a179dc11d7b"
+    },
+    {
+      "filename": "0037_item_templates_structure_only.sql",
+      "sha256": "cb8c7b88ff0b404177696c2b028f7d4b7d5988225bedeaf09ae47a710fee6615"
+    },
+    {
+      "filename": "0038_item_templates_structure_allowlist.sql",
+      "sha256": "960610e7fde03a90f6625c7007cdc2f83d8ae78d20299f305984bad2e9cda25c"
+    },
+    {
+      "filename": "0039_disable_devices_recovery_without_min_trusted.sql",
+      "sha256": "84b011593eeadeff4fbcdebb72167b0bc5ce1f1366932fb8df9b07639fe32b99"
+    },
+    {
+      "filename": "0040_workspace_plan_change_request_sent.sql",
+      "sha256": "ea078264c90e4e5dc55559d826d28d5efd0be95c4e87bae8d94d14a8f95c3c0d"
+    },
+    {
+      "filename": "0041_session_scope.sql",
+      "sha256": "c321f1a0cbf7e0c1aad7a460f410684a03338d9616e7645af4a38e891ee7dd70"
+    },
+    {
+      "filename": "0042_events_item_soft_deleted.sql",
+      "sha256": "95babbfe52ad4fe57790ed0d42c893525cc46b79e7461217964042ca13655715"
+    },
+    {
+      "filename": "0043_recovery_possession.sql",
+      "sha256": "ebc26c7a06f2913198c391a259318ce3f5d493181e7d4ba1a77e93e425ebc450"
+    },
+    {
+      "filename": "0044_device_share_delivery.sql",
+      "sha256": "2b93191d779c99836cea5e700a033970a65f5b26b64f6920b5c7f6f5d40c2aba"
+    },
+    {
+      "filename": "0045_system_update_dismissals.sql",
+      "sha256": "32b6f0d738b33ae5066e8e25bfed16bff45a0435fe168581af48857abe8e7055"
+    },
+    {
+      "filename": "0046_user_public_mldsa_key.sql",
+      "sha256": "86c4baf63e370c6e6f361fcf23a2b8d8a879943a025561f22badd6b43f183034"
+    },
+    {
+      "filename": "0047_retire_family_plan_tier.sql",
+      "sha256": "2b6cf806509e376774bff8e29872143f06021d258463f57580015c36ebcd74f8"
+    },
+    {
+      "filename": "0048_workspace_keys.sql",
+      "sha256": "113a2e5563b1c8c90daee516a1f523fbdf9b00640ede1bccdacd0ef282dcd8d7"
+    },
+    {
+      "filename": "0049_workspace_key_rotation_queue.sql",
+      "sha256": "de225a21b22ef23cf2138dc6ef9c8461faace78e95229493b70c1868c8dcbf42"
+    },
+    {
+      "filename": "0050_device_share_nullable.sql",
+      "sha256": "fbbcbe2da49e4e29d3ca8e5708946dabf0c602f6bcb2eecd7a87a5dfddb61eb1"
+    },
+    {
+      "filename": "0051_server_mail_settings.sql",
+      "sha256": "32ca52e9f0e5ab57e2de85c3560a939da2a636285b7479f2f9759a388798c799"
+    },
+    {
+      "filename": "0052_clear_inactive_device_shares.sql",
+      "sha256": "a57f6e4655c2e793251934e2a9a9295a39bc1de446b135a8d023d88cb95f431b"
+    },
+    {
+      "filename": "0053_passkey_share_wrap.sql",
+      "sha256": "45025893de33f43c7c7df48cce0fac8b5671c86d9125ca04b2a7f8051641d143"
+    },
+    {
+      "filename": "0054_login_verifier.sql",
+      "sha256": "c64253e30abd6cce8e9489cec5ce7ab905c26799c56efdd753cf1e583b70c8f2"
+    },
+    {
+      "filename": "0055_system_update_seen_version.sql",
+      "sha256": "1a05a9a341102dee1aa3a2eea18451b7f3367e78c33381df31355a7425f8f029"
+    },
+    {
+      "filename": "0056_server_mail_verified.sql",
+      "sha256": "80a92d6fa23ecb07607778b988fabe58ddb7c4fd9f2ee208ab4ab50a68de975c"
+    },
+    {
+      "filename": "0057_server_mail_legacy_probe.sql",
+      "sha256": "458b25ba61bc0b7289521a6e047e5fa2fd3241f1f036f3e8699bd3661821f645"
+    },
+    {
+      "filename": "0058_workspace_invitation_delivery_status.sql",
+      "sha256": "e7c12547bce534e83c34ebe55e0bb3824fdf63d0233ae6cfe6d565e6ca915818"
+    },
+    {
+      "filename": "0059_device_approval_status_tokens.sql",
+      "sha256": "04ebbb6c28a6ac5bb80d73f9275e1b7b6cb13f81e70e7a9a0031a6065001da3c"
+    }
+  ]
+}
