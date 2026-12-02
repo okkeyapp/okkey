@@ -18,7 +18,8 @@ describe("setupCodeErrorKind", () => {
         status: 429,
         body: {
           error: "SETUP_CODE_LOCKED",
-          message: "too many setup code attempts; restart the API process to mint a fresh one-time setup code",
+          message:
+            "too many setup code attempts; restart the API process to clear the lockout; the same setup code keeps working when its hash is in .env — a new code is logged only if OKKEY_SETUP_CODE / OKKEY_SETUP_CODE_HASH are unset",
         },
       }),
     ).toBe("locked");
