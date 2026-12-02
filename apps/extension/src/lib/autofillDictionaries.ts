@@ -21,6 +21,8 @@ export const SAWF_DATA_FORM_TYPE_MAP: Record<string, string> = {
   "cc-number": "cc-number",
   "cc-csc": "cc-csc",
   "cc-exp": "cc-exp",
+  "cc-exp-month": "cc-exp-month",
+  "cc-exp-year": "cc-exp-year",
   "cc-name": "cc-name",
   "street-address": "street-address",
   address: "address",
@@ -71,10 +73,17 @@ export const WHATWG_AUTOCOMPLETE_KIND: Record<string, string> = {
   "cc-name": "cc-name",
   "cc-number": "cc-number",
   "cc-exp": "cc-exp",
-  "cc-exp-month": "cc-exp",
-  "cc-exp-year": "cc-exp",
+  "cc-exp-month": "cc-exp-month",
+  "cc-exp-year": "cc-exp-year",
   "cc-csc": "cc-csc",
 };
+
+/**
+ * Unicode-aware word edges. JS `\b` is ASCII-only even with the `u` flag, so
+ * Cyrillic tokens like «Телефон» / «пол» never matched `\b…\b` patterns.
+ */
+const U_WB = String.raw`(?<![\p{L}\p{N}_])`;
+const U_WE = String.raw`(?![\p{L}\p{N}_])`;
 
 /** OTP / one-time verification (EN + RU). Not backup/recovery codes. */
 export const OTP_HINT =
@@ -89,10 +98,15 @@ export const EMAIL_OTP_URL =
   /email[-_]?otp|(?:^|\/)otp(?:\/|$|\?)|one[-_]?time|two[-_]?factor|\b2fa\b|\bmfa\b|verify(?:[-_]?code)?/i;
 
 /** Fields that must never receive autofill. */
-export const DENYLIST_HINT =
-  /\b(search|filter|query|find|look[-_]?up|комментар|comment|message|chat|captcha|recaptcha|csrf|token(?![-_]?auth)|honeypot|website[-_]?url|promo[-_]?code|coupon|newsletter|subscribe)\b/i;
+export const DENYLIST_HINT = new RegExp(
+  `${U_WB}(?:search|filter|query|find|look[-_]?up|комментар\\p{L}*|comment|message|chat|captcha|recaptcha|csrf|token(?![-_]?auth)|honeypot|website[-_]?url|promo[-_]?code|coupon|newsletter|subscribe)${U_WE}`,
+  "iu",
+);
 
-export const SEARCH_HINT = /\b(search|найти|поиск|искать|filter|фильтр)\b/i;
+export const SEARCH_HINT = new RegExp(
+  `${U_WB}(?:search|найти|поиск|искать|filter|фильтр\\p{L}*)${U_WE}`,
+  "iu",
+);
 
 export const EMAIL_HINT =
   /e[-_.\s]?mail|emailaddress|mail(addr|to)?|user[-_]?mail|эл\.?\s*почт|электронн[а-яёa-z]*\s*почт|почт[аеуы]?|е[-]?мейл|имейл|courriel/i;
@@ -100,46 +114,92 @@ export const EMAIL_HINT =
 export const USER_NAME =
   /user(name)?|login|account|identifier|userid|user[-_]?id|логин|пользовател|учётн|учетн/i;
 
-export const NICKNAME_HINT = /\bnick(?:[-_]?name)?\b|псевдоним|никнейм/i;
+export const NICKNAME_HINT = new RegExp(
+  `${U_WB}nick(?:[-_]?name)?${U_WE}|псевдоним|никнейм`,
+  "iu",
+);
 
-export const GIVEN_NAME = /given[-_]?name|first[-_]?name|fname|forename|имя(?!\s*пользовател)|имя\b/i;
+export const GIVEN_NAME = new RegExp(
+  `given[-_]?name|first[-_]?name|fname|forename|${U_WB}имя(?!\\s*пользовател)${U_WE}`,
+  "iu",
+);
 export const FAMILY_NAME = /family[-_]?name|last[-_]?name|surname|lname|фамил/i;
 export const ADDITIONAL_NAME = /additional[-_]?name|middle[-_]?name|отчеств/i;
 
-export const PERSON_FULL_NAME_STRONG =
-  /\b(full[-_\s]?name|display[-_\s]?name|legal[-_\s]?name|your[-_\s]?name|имя\s*и\s*фамил|полное\s*имя|\bфио\b)\b/i;
+export const PERSON_FULL_NAME_STRONG = new RegExp(
+  `${U_WB}(?:full[-_\\s]?name|display[-_\\s]?name|legal[-_\\s]?name|your[-_\\s]?name|имя\\s*и\\s*фамил\\p{L}*|полное\\s*имя|фио)${U_WE}`,
+  "iu",
+);
 
 export const BARE_NAME_TOKEN = /(?:^|[^a-z0-9])name(?:[^a-z0-9]|$)/i;
 
 export const NON_PERSON_NAME_CONTEXT =
-  /\b(?:ruleset|repositor(?:y|ies)|repos?|workflow|runner|organization|organisation|\borg\b|project|team|workspace|branch|label|tag|variable|secret|environment|service|server|host(?:name)?|cluster|namespace|package|module|app(?:lication)?|product|file|folder|director(?:y|ies)|group|role|policy|permission|channel|bot|webhook|job|pipeline|artifact|bucket|schema|table|column|token|certificate|domain|site|page|section|field|form|item|resource|instance|container|image|volume|queue|topic|subscription|campaign|event|meeting|invoice|order|sku|subject|title|loyalty|program(?:me)?|provider|store|merchant|brand|club|carrier|airline|insurer|vehicle|репозитор|проект|организац|программ\p{L}*|магазин|провайдер|бренд|перевозчик|страховщик|набор\s*правил|рабоч\p{L}*\s*процесс)\b[-_\s]*(?:name|название|имя)\b|\b(?:name|название|имя)\b[-_\s]*(?:of\s+)?(?:the\s+)?(?:ruleset|repositor(?:y|ies)|repos?|workflow|runner|organization|organisation|\borg\b|project|team|workspace|program(?:me)?|provider|store|merchant|brand|club|loyalty|carrier|airline|insurer|vehicle)\b/iu;
+  /(?<![\p{L}\p{N}_])(?:ruleset|repositor(?:y|ies)|repos?|workflow|runner|organization|organisation|org|project|team|workspace|branch|label|tag|variable|secret|environment|service|server|host(?:name)?|cluster|namespace|package|module|app(?:lication)?|product|file|folder|director(?:y|ies)|group|role|policy|permission|channel|bot|webhook|job|pipeline|artifact|bucket|schema|table|column|token|certificate|domain|site|page|section|field|form|item|resource|instance|container|image|volume|queue|topic|subscription|campaign|event|meeting|invoice|order|sku|subject|title|loyalty|program(?:me)?|provider|store|merchant|brand|club|carrier|airline|insurer|vehicle|репозитор|проект|организац|программ\p{L}*|магазин|провайдер|бренд|перевозчик|страховщик|набор\s*правил|рабоч\p{L}*\s*процесс)(?![\p{L}\p{N}_])[-_\s]*(?:name|название|имя)(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])(?:name|название|имя)(?![\p{L}\p{N}_])[-_\s]*(?:of\s+)?(?:the\s+)?(?:ruleset|repositor(?:y|ies)|repos?|workflow|runner|organization|organisation|org|project|team|workspace|program(?:me)?|provider|store|merchant|brand|club|loyalty|carrier|airline|insurer|vehicle)(?![\p{L}\p{N}_])/iu;
 
-export const TEL_HINT = /\b(phone|mobile|tel|cellphone|телефон|мобил)/i;
-export const BDAY_HINT = /bday|birth[-_]?date|date[-_]?of[-_]?birth|\bdob\b|дата\s*рожд/i;
-export const SEX_HINT = /\bsex\b|\bgender\b|пол\b/i;
+export const TEL_HINT = new RegExp(
+  `${U_WB}(?:phone|mobile|tel|cellphone|телефон\\p{L}*|мобил\\p{L}*)${U_WE}`,
+  "iu",
+);
+export const BDAY_HINT = new RegExp(
+  `bday|birth[-_]?date|date[-_]?of[-_]?birth|${U_WB}dob${U_WE}|дата\\s*рожд`,
+  "iu",
+);
+export const SEX_HINT = new RegExp(`${U_WB}(?:sex|gender|пол)${U_WE}`, "iu");
 export const ORG_HINT = /organization|company|employer|компани|организац/i;
 export const ORG_TITLE = /organization[-_]?title|job[-_]?title|position|title|должност|позици/i;
 
-export const STREET = /\b(street|address[-_]?line1|addr(?:ess)?[-_]?1)\b|улиц/i;
+export const STREET = new RegExp(
+  `${U_WB}(?:street|address[-_]?line1|addr(?:ess)?[-_]?1)${U_WE}|улиц`,
+  "iu",
+);
 export const ADDRESS_FULL =
-  /\b(street[-_]?address|address(?![-_]?(?:line|level|house|apartment|apt|unit|flat))\b|addr(?![-_]?\d))\b|(?<!электронн\S*\s)(?<!эл\.?\s)адрес(?!\s*(?:кошель|дома|квартир))/i;
-export const HOUSE = /\b(house|building|bldg|дом)\b|address[-_]?house/i;
-export const APARTMENT =
-  /\b(apartment|appt?|unit|suite|flat|кв\.?|квартир|офис)\b|address[-_]?line2|address[-_]?apartment/i;
-export const CITY = /address[-_]?level[-_]?2|\bcity\b|\btown\b|suburb|город/i;
-export const STATE = /address[-_]?level[-_]?1|\bstate\b|province|region|област|регион|край/i;
+  /(?<![\p{L}\p{N}_])(?:street[-_]?address|address(?![-_]?(?:line|level|house|apartment|apt|unit|flat))(?![\p{L}\p{N}_])|addr(?![-_]?\d)(?![\p{L}\p{N}_]))(?![\p{L}\p{N}_])|(?<!электронн\S*\s)(?<!эл\.?\s)адрес(?!\s*(?:кошель|дома|квартир))/iu;
+export const HOUSE = new RegExp(
+  `${U_WB}(?:house|building|bldg|дом)${U_WE}|address[-_]?house`,
+  "iu",
+);
+export const APARTMENT = new RegExp(
+  `${U_WB}(?:apartment|appt?|unit|suite|flat|кв\\.?|квартир\\p{L}*|офис)${U_WE}|address[-_]?line2|address[-_]?apartment`,
+  "iu",
+);
+export const CITY = new RegExp(
+  `address[-_]?level[-_]?2|${U_WB}(?:city|town)${U_WE}|suburb|город`,
+  "iu",
+);
+export const STATE = new RegExp(
+  `address[-_]?level[-_]?1|${U_WB}state${U_WE}|province|region|област|регион|край`,
+  "iu",
+);
 export const POSTAL = /postal|zip|postcode|индекс/i;
-export const COUNTRY = /\bcountry\b|стран[аы]|nationality|гражданств|issuing[-_]?country/i;
+export const COUNTRY = new RegExp(
+  `${U_WB}country${U_WE}|стран[аы]|nationality|гражданств|issuing[-_]?country`,
+  "iu",
+);
 
 export const CC_NUMBER = /cc[-_]?number|card[-_]?number|cardnumber|pan\b|номер\s*карт/i;
+/** Separate month field (pay2-style) — must win over combined CC_EXP. */
+export const CC_EXP_MONTH = new RegExp(
+  // Avoid matching `mm` inside date placeholders like dd/mm/yyyy.
+  `cc[-_]?exp[-_]?month|exp(?:ir(?:y|ation)?)?[-_\\s]*month|card[-_\\s]*(?:exp[-_\\s]*)?month|${U_WB}(?:month|мес(?:яц)?)${U_WE}|(?:^|[^0-9a-z/])mm(?:$|[^0-9a-z/y])`,
+  "iu",
+);
+/** Separate year field (pay2-style) — must win over combined CC_EXP. */
+export const CC_EXP_YEAR = new RegExp(
+  // Avoid matching `yy` inside dd/mm/yyyy; allow bare year / YY placeholder.
+  `cc[-_]?exp[-_]?year|exp(?:ir(?:y|ation)?)?[-_\\s]*year|card[-_\\s]*(?:exp[-_\\s]*)?year|${U_WB}year${U_WE}|(?:^|[^0-9a-z/])(?:yyyy|yy)(?:$|[^0-9a-z/])`,
+  "iu",
+);
 export const CC_EXP = /cc[-_]?exp|expir|card[-_]?exp|срок\s*действ|месяц.*год|\bmm\s*\/\s*yy(?!y)/i;
 export const CC_CSC = /cc[-_]?csc|cc[-_]?cvv|cvc|cvv|security[-_]?code|код\s*безопас/i;
 export const CC_NAME = /cc[-_]?name|card[-_]?holder|cardholder|имя\s*владельц|держател/i;
 
-export const IBAN = /\biban\b/i;
+export const IBAN = new RegExp(`${U_WB}iban${U_WE}`, "iu");
 export const SWIFT = /swift|bic\b/i;
 export const BANK_ACCOUNT = /account[-_]?number|bank[-_]?account|расчётн|расчетн|номер\s*сч[её]т/i;
-export const BANK_NAME = /bank[-_]?name|название\s*банк|банк\b/i;
+export const BANK_NAME = new RegExp(
+  `bank[-_]?name|название\\s*банк|${U_WB}банк${U_WE}`,
+  "iu",
+);
 export const BANK_HOLDER = /account[-_]?holder|beneficiary|получател|владел.*сч/i;
 
 export const PASSPORT_NUMBER = /passport[-_]?number|passport[-_]?no|номер\s*паспорт|серия.*номер/i;
@@ -156,7 +216,7 @@ export const DB_PORT = /db[-_]?port|port\b|порт/i;
 export const DB_NAME = /db[-_]?name|database|база\s*данных/i;
 export const DB_USER = /db[-_]?user|db[-_]?login|db[-_]?username/i;
 export const DB_PASS = /db[-_]?pass|db[-_]?password/i;
-export const DB_SID = /\bsid\b|service[-_]?name/i;
+export const DB_SID = new RegExp(`${U_WB}sid${U_WE}|service[-_]?name`, "iu");
 
 export const CRYPTO_ADDR = /wallet[-_]?address|crypto[-_]?address|btc|eth[-_]?address|адрес\s*кошель/i;
 export const CRYPTO_PIN = /crypto[-_]?pin|access[-_]?pin|wallet[-_]?pin/i;
@@ -225,8 +285,10 @@ export const TRAVEL_FORM_HEADING =
 export const CONFIRM_PASSWORD_HINT =
   /\b(confirm|repeat|re[-_]?type|re[-_]?enter|verify)\b.*\bpass|\bpass\w*\b.*\b(confirm|repeat)|подтверд\p{L}*\s*парол|повтор\p{L}*\s*парол|пароль\s*ещё|пароль\s*еще|ещё\s*раз|еще\s*раз/iu;
 
-export const ACCOUNT_CREATION_PASSWORD_HINT =
-  /\b(new[-_\s]?password|create[-_\s]?password|choose[-_\s]?password|set[-_\s]?password|confirm[-_\s]?password|repeat[-_\s]?password|создай(?:те)?\s*парол|новый\s*парол|придумай(?:те)?\s*парол)\b/iu;
+export const ACCOUNT_CREATION_PASSWORD_HINT = new RegExp(
+  `${U_WB}(?:new[-_\\s]?password|create[-_\\s]?password|choose[-_\\s]?password|set[-_\\s]?password|confirm[-_\\s]?password|repeat[-_\\s]?password|создай(?:те)?\\s*парол\\p{L}*|новый\\s*парол\\p{L}*|придумай(?:те)?\\s*парол\\p{L}*)${U_WE}`,
+  "iu",
+);
 
 /** Page / form headings used as context signals (EN + RU). */
 export const SIGN_IN_HEADING =

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-02T08:03:01.269Z",
-  "classifierSha": "842faa02c574933b84ec0aba3ac692b6ea4ca8f4007df608861e101ce34fd0cc",
+  "generatedAt": "2026-12-02T11:20:57.965Z",
+  "classifierSha": "0ba2086bf9bc62db874cdf1903f08edd5d7c7c65841c14d0f68663ca625df79c",
   "classifierFiles": [
     "autofillDictionaries.ts",
     "autofillDomLayers.ts",

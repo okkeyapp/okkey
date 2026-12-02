@@ -3580,7 +3580,7 @@ export default defineContentScript({
         stopCreditCardFillWatch?.();
         stopCreditCardFillWatch = watchAndFillAutofillValues(document, fillValues, {
           timeoutMs: 12_000,
-          kinds: ["cc-number", "cc-exp", "cc-csc", "cc-name"],
+          kinds: ["cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc", "cc-name"],
         });
       }
     }

@@ -76,7 +76,14 @@ const CONFIRM_PASSWORD = CONFIRM_PASSWORD_HINT;
 /** Account-creation keywords on field / siblings. */
 const ACCOUNT_CREATION_PASSWORD = ACCOUNT_CREATION_PASSWORD_HINT;
 
-const CC_KINDS = new Set<AutofillFieldKind>(["cc-number", "cc-exp", "cc-csc", "cc-name"]);
+const CC_KINDS = new Set<AutofillFieldKind>([
+  "cc-number",
+  "cc-exp",
+  "cc-exp-month",
+  "cc-exp-year",
+  "cc-csc",
+  "cc-name",
+]);
 const IDENTITY_KINDS = new Set<AutofillFieldKind>([
   "given-name",
   "family-name",
@@ -737,6 +744,8 @@ export function categoriesAllowedForFormType(
     if (
       fieldKind === "cc-number" ||
       fieldKind === "cc-exp" ||
+      fieldKind === "cc-exp-month" ||
+      fieldKind === "cc-exp-year" ||
       fieldKind === "cc-csc" ||
       fieldKind === "cc-name"
     ) {

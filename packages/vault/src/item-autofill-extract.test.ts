@@ -8,6 +8,8 @@ import {
   extractAutofillEmailCandidates,
   extractAutofillValues,
   suggestionSubtitleFromValues,
+  splitPersonFullName,
+  maskSecretTrailing,
 } from "./item-autofill-extract.ts";
 
 function item(partial: Partial<ItemPlaintextV2> & Pick<ItemPlaintextV2, "categoryId" | "fields">): ItemPlaintextV2 {
@@ -292,6 +294,57 @@ describe("extractAutofillValues", () => {
       }),
     );
     assert.equal(bank.iban, "DE89370400440532013000");
+    assert.equal(suggestionSubtitleFromValues("bank_account", bank), "•••• 3000");
+    assert.equal(
+      suggestionSubtitleFromValues("bank_account", {
+        "bank-account-number": "40817810099910004312",
+      }),
+      "•••• 4312",
+    );
+
+    assert.equal(
+      suggestionSubtitleFromValues("passport", {
+        "passport-number": "4510123456",
+        name: "Иван Иванов",
+      }),
+      "Иван Иванов",
+    );
+    assert.equal(
+      suggestionSubtitleFromValues("passport", { "passport-number": "4510123456" }),
+      "•••• 3456",
+    );
+    assert.equal(maskSecretTrailing("4510123456"), "•••• 3456");
+  });
+
+  it("splits passport full-name into given / additional / family", () => {
+    assert.deepEqual(splitPersonFullName("Имя Отчество Фамилия"), {
+      given: "Имя",
+      additional: "Отчество",
+      family: "Фамилия",
+    });
+    assert.deepEqual(splitPersonFullName("Ada Lovelace"), {
+      given: "Ada",
+      family: "Lovelace",
+    });
+
+    const values = extractAutofillValues(
+      item({
+        categoryId: "passport",
+        fields: [
+          {
+            id: "full-name",
+            type: "text",
+            sectionId: "passport",
+            order: 0,
+            value: { kind: "text", text: "Имя Отчество Фамилия" },
+          },
+        ],
+      }),
+    );
+    assert.equal(values.name, "Имя Отчество Фамилия");
+    assert.equal(values["given-name"], "Имя");
+    assert.equal(values["additional-name"], "Отчество");
+    assert.equal(values["family-name"], "Фамилия");
   });
 
   it("extracts loyalty_card without mapping card-number to cc-number", () => {

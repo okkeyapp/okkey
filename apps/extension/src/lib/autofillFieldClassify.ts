@@ -24,6 +24,8 @@ import {
   BDAY_HINT,
   CC_CSC,
   CC_EXP,
+  CC_EXP_MONTH,
+  CC_EXP_YEAR,
   CC_NAME,
   CC_NUMBER,
   CITY,
@@ -118,6 +120,8 @@ export type AutofillFieldKind =
   | "country"
   | "cc-number"
   | "cc-exp"
+  | "cc-exp-month"
+  | "cc-exp-year"
   | "cc-csc"
   | "cc-name"
   | "bank-name"
@@ -222,6 +226,8 @@ const KIND_SET = new Set<string>([
   "country",
   "cc-number",
   "cc-exp",
+  "cc-exp-month",
+  "cc-exp-year",
   "cc-csc",
   "cc-name",
   "bank-name",
@@ -493,6 +499,12 @@ function matchKeywordKind(blob: string): AutofillFieldKind | null {
       return "loyalty-card-number";
     }
     return "cc-number";
+  }
+  if (CC_EXP_MONTH.test(blob)) {
+    return "cc-exp-month";
+  }
+  if (CC_EXP_YEAR.test(blob)) {
+    return "cc-exp-year";
   }
   if (CC_EXP.test(blob)) {
     return "cc-exp";
@@ -1000,6 +1012,13 @@ export function classifyAutofillInput(
   // 4. label / aria
   kind = classifyFromLabelAria(input);
   if (kind) {
+    // Label «User» wins before name=db_user — specialize from name/id when present.
+    if (kind === "username") {
+      const nameBlob = nameIdPlaceholderBlob(input);
+      if (DB_USER.test(nameBlob) || DB_USER.test(attrBlob(input))) {
+        return "db-username";
+      }
+    }
     return refineSpecialtyFormKind(input, kind);
   }
 

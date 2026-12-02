@@ -166,4 +166,84 @@ describe("specialty autofill fill mapping (loyalty / vehicle / travel)", () => {
     assert.equal((window.document.querySelector("#to") as HTMLInputElement).value, "LED");
     assert.equal((window.document.querySelector("#carrier") as HTMLInputElement).value, "Aeroflot");
   });
+
+  it("splits card expiry across separate month/year fields and keeps MM/YY combined", async () => {
+    const stamp = `${Date.now()}-cc-exp`;
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <form id="pay2">
+          <input id="cn" name="card_number" autocomplete="cc-number" />
+          <input id="em" name="month" maxlength="2" />
+          <input id="ey" name="year" maxlength="2" placeholder="YY" />
+          <input id="exp" name="cardExpiry" autocomplete="cc-exp" />
+        </form>
+      </body></html>`,
+    );
+    const { window } = dom;
+    installDomGlobals(window);
+    const { fillAutofillValues } = await loadFillModule(stamp);
+    fillAutofillValues(window.document, {
+      "cc-number": "4111111111111111",
+      "cc-exp": "12 / 28",
+    });
+    assert.equal((window.document.querySelector("#em") as HTMLInputElement).value, "12");
+    assert.equal((window.document.querySelector("#ey") as HTMLInputElement).value, "28");
+    assert.equal((window.document.querySelector("#exp") as HTMLInputElement).value, "12 / 28");
+  });
+
+  it("fills db-username when label is User and name is db_user", async () => {
+    const stamp = `${Date.now()}-db-user`;
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <form id="db">
+          <label for="user">User</label>
+          <input id="user" name="db_user" />
+          <input id="host" name="db_host" />
+          <input id="pass" name="db_password" type="password" />
+        </form>
+      </body></html>`,
+    );
+    const { window } = dom;
+    installDomGlobals(window);
+    const { fillAutofillValues } = await loadFillModule(stamp);
+    fillAutofillValues(window.document, {
+      "db-username": "dbadmin",
+      "db-server": "db.example.com",
+      "db-password": "s3cret",
+    });
+    assert.equal((window.document.querySelector("#user") as HTMLInputElement).value, "dbadmin");
+    assert.equal((window.document.querySelector("#host") as HTMLInputElement).value, "db.example.com");
+    assert.equal((window.document.querySelector("#pass") as HTMLInputElement).value, "s3cret");
+  });
+
+  it("fills given-name from full name and never throws on free-text country", async () => {
+    const stamp = `${Date.now()}-name-country`;
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <form id="profile">
+          <input id="fname" name="fname" autocomplete="given-name" />
+          <input id="lname" name="lname" autocomplete="family-name" />
+          <input id="mname" name="mname" autocomplete="additional-name" />
+          <input id="country" name="issuing_country" autocomplete="country" />
+          <input id="pnum" name="passportNumber" />
+        </form>
+      </body></html>`,
+    );
+    const { window } = dom;
+    installDomGlobals(window);
+    const { fillAutofillValues, applyPageLocaleAddressFormat } = await loadFillModule(stamp);
+    assert.doesNotThrow(() => applyPageLocaleAddressFormat({ country: "Russia" }, "en"));
+    assert.doesNotThrow(() => applyPageLocaleAddressFormat({ country: "Россия" }, "ru"));
+    const filled = fillAutofillValues(window.document, {
+      name: "Имя Отчество Фамилия",
+      country: "Russia",
+      "passport-number": "4510123456",
+    });
+    assert.ok(filled >= 4);
+    assert.equal((window.document.querySelector("#fname") as HTMLInputElement).value, "Имя");
+    assert.equal((window.document.querySelector("#mname") as HTMLInputElement).value, "Отчество");
+    assert.equal((window.document.querySelector("#lname") as HTMLInputElement).value, "Фамилия");
+    assert.ok((window.document.querySelector("#country") as HTMLInputElement).value.length > 0);
+    assert.equal((window.document.querySelector("#pnum") as HTMLInputElement).value, "4510123456");
+  });
 });

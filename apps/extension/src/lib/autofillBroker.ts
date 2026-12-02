@@ -348,6 +348,8 @@ function filterCategoriesByFormType(
     if (
       focused === "cc-number" ||
       focused === "cc-exp" ||
+      focused === "cc-exp-month" ||
+      focused === "cc-exp-year" ||
       focused === "cc-csc" ||
       focused === "cc-name"
     ) {

@@ -11,8 +11,10 @@ import {
 import {
   applySimpleMaska,
   digitsOnly,
+  formatCardExpiryYearForInput,
   loginIdentifierPriorityFromHints,
   otpValuesForFields,
+  parseCardExpiryParts,
   resolveFillValueForInput,
 } from "./loginFormFields.ts";
 
@@ -221,6 +223,22 @@ describe("classifyAutofillInput non-login types", () => {
     assert.equal(classifyAutofillInput({ type: "text", name: "cardExpiry" }), "cc-exp");
     assert.equal(classifyAutofillInput({ type: "text", autocomplete: "cc-name" }), "cc-name");
     assert.equal(
+      classifyAutofillInput({ type: "text", autocomplete: "cc-exp-month", name: "expMonth" }),
+      "cc-exp-month",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", autocomplete: "cc-exp-year", name: "expYear" }),
+      "cc-exp-year",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "exp_month", labelText: "Expiry month" }),
+      "cc-exp-month",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "exp_year", labelText: "Expiry year", placeholder: "YY" }),
+      "cc-exp-year",
+    );
+    assert.equal(
       classifyAutofillInput({
         type: "text",
         name: "cardNumber",
@@ -281,6 +299,11 @@ describe("classifyAutofillInput non-login types", () => {
     assert.equal(classifyAutofillInput({ type: "text", name: "db_host" }), "db-server");
     assert.equal(classifyAutofillInput({ type: "text", name: "database" }), "db-name");
     assert.equal(classifyAutofillInput({ type: "password", name: "db_password" }), "db-password");
+    // Label «User» must not beat name=db_user → db-username.
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "db_user", labelText: "User" }),
+      "db-username",
+    );
     assert.equal(classifyAutofillInput({ type: "text", name: "walletAddress" }), "crypto-address");
   });
 
@@ -598,6 +621,29 @@ describe("maska-aware credit card fill formatting", () => {
         placeholder: "mm/yy",
       }),
       "cc-exp",
+    );
+  });
+});
+
+describe("card expiry month/year split", () => {
+  it("parses combined expiry strings", () => {
+    assert.deepEqual(parseCardExpiryParts("12 / 28"), { month: "12", year: "28" });
+    assert.deepEqual(parseCardExpiryParts("12/2028"), { month: "12", year: "2028" });
+    assert.deepEqual(parseCardExpiryParts("12-28"), { month: "12", year: "28" });
+  });
+
+  it("adapts year to maxlength / placeholder", () => {
+    assert.equal(
+      formatCardExpiryYearForInput("28", { maxLength: 2, placeholder: "" } as HTMLInputElement),
+      "28",
+    );
+    assert.equal(
+      formatCardExpiryYearForInput("28", { maxLength: 4, placeholder: "YYYY" } as HTMLInputElement),
+      "2028",
+    );
+    assert.equal(
+      formatCardExpiryYearForInput("2028", { maxLength: 2, placeholder: "YY" } as HTMLInputElement),
+      "28",
     );
   });
 });

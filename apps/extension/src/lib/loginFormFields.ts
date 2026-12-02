@@ -2,6 +2,8 @@ import {
   formatKeyFieldAddressCopyValue,
   type KeyFieldAddressValue,
 } from "@okkey/ui/lib/key-field-address";
+import { resolveCountryAutofillValue } from "@okkey/ui/lib/key-field-countries";
+import { splitPersonFullName } from "@okkey/vault/item-autofill-extract";
 
 import {
   attrBlob,
@@ -706,7 +708,14 @@ export function fillLoginForm(
   }
 }
 
-const CREDIT_CARD_FIELD_KINDS = new Set(["cc-number", "cc-exp", "cc-csc", "cc-name"]);
+const CREDIT_CARD_FIELD_KINDS = new Set([
+  "cc-number",
+  "cc-exp",
+  "cc-exp-month",
+  "cc-exp-year",
+  "cc-csc",
+  "cc-name",
+]);
 
 function isDisabledOrReadonly(el: HTMLInputElement | HTMLTextAreaElement): boolean {
   return el.disabled || el.readOnly;
@@ -808,17 +817,79 @@ export function applyPageLocaleAddressFormat(
   if (!hasPart) {
     return values;
   }
-  const formatted = formatKeyFieldAddressCopyValue(address, locale || resolvePageAddressLocale());
-  if (!formatted) {
+  try {
+    const formatted = formatKeyFieldAddressCopyValue(address, locale || resolvePageAddressLocale());
+    if (!formatted) {
+      return values;
+    }
+    return { ...values, address: formatted };
+  } catch {
+    // Free-text country (e.g. passport issuing country "Russia") must never abort fill.
     return values;
   }
-  return { ...values, address: formatted };
+}
+
+/** Parse vault `cc-exp` (`12/28`, `12 / 2028`, `12-28`) into month + year parts. */
+export function parseCardExpiryParts(raw: string): { month: string; year: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const match = trimmed.match(/^(\d{1,2})\s*[/\-.\s]\s*(\d{2}|\d{4})$/);
+  if (match) {
+    return { month: match[1]!.padStart(2, "0"), year: match[2]! };
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length === 4) {
+    return { month: digits.slice(0, 2), year: digits.slice(2) };
+  }
+  if (digits.length === 6) {
+    return { month: digits.slice(0, 2), year: digits.slice(2) };
+  }
+  return null;
+}
+
+/** Adapt expiry year to the target input (maxLength / placeholder / select options). */
+export function formatCardExpiryYearForInput(
+  year: string,
+  el?: HTMLInputElement | HTMLTextAreaElement | null,
+): string {
+  const raw = year.trim();
+  if (!raw) {
+    return "";
+  }
+  const two = raw.slice(-2);
+  const four = raw.length === 2 ? `20${raw}` : raw.length === 4 ? raw : two;
+  const maxLen = el && "maxLength" in el ? el.maxLength : -1;
+  if (maxLen === 2) {
+    return two;
+  }
+  if (maxLen === 4) {
+    return four;
+  }
+  const placeholder = (el?.placeholder || "").toLowerCase();
+  if (/yyyy|гггг/.test(placeholder)) {
+    return four;
+  }
+  if (/yy|гг/.test(placeholder)) {
+    return two;
+  }
+  if (el && "options" in el) {
+    const options = Array.from((el as HTMLSelectElement).options).map((opt) => opt.value || opt.text);
+    if (options.some((opt) => opt === four || opt.endsWith(four))) {
+      return four;
+    }
+    if (options.some((opt) => opt === two || opt.endsWith(two))) {
+      return two;
+    }
+  }
+  return raw.length <= 2 ? two : four;
 }
 
 function resolveAutofillValueForKind(
   kind: string,
   values: Partial<Record<string, string>>,
-  options?: { useFormattedAddress?: boolean },
+  options?: { useFormattedAddress?: boolean; target?: HTMLInputElement | HTMLTextAreaElement | null },
 ): string {
   if (
     options?.useFormattedAddress &&
@@ -839,18 +910,69 @@ function resolveAutofillValueForKind(
     value = values.email || "";
   }
   if (!value && kind === "username") {
-    // Prefer nickname (mapped to username) over email; then phone (BW priority).
-    value = values.username || values.email || values.tel || "";
+    // Prefer nickname (mapped to username) over email; DB items store db-username.
+    value = values.username || values["db-username"] || values.email || values.tel || "";
+  }
+  if (!value && kind === "db-username") {
+    value = values["db-username"] || values.username || "";
   }
   if (!value && kind === "tel") {
     value = values.tel || "";
   }
   if (!value && kind === "name") {
     // autocomplete=name / full-name: prefer vault full-name, else join first + middle + last.
-    value = [values["given-name"], values["additional-name"], values["family-name"]]
-      .filter(Boolean)
-      .join(" ")
-      .trim();
+    value =
+      values.name ||
+      [values["given-name"], values["additional-name"], values["family-name"]]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+  }
+  if (!value && (kind === "given-name" || kind === "family-name" || kind === "additional-name")) {
+    const split = splitPersonFullName(values.name || "");
+    if (kind === "given-name") {
+      value = split.given || "";
+    } else if (kind === "family-name") {
+      value = split.family || "";
+    } else {
+      value = split.additional || "";
+    }
+  }
+  if (kind === "cc-exp" || kind === "cc-exp-month" || kind === "cc-exp-year") {
+    const combined = values["cc-exp"] || "";
+    const parts = parseCardExpiryParts(combined || values["cc-exp-month"] || values["cc-exp-year"] || "");
+    const target = options?.target ?? null;
+    const hint = `${target?.name || ""} ${target?.id || ""} ${target?.placeholder || ""} ${
+      target?.getAttribute?.("aria-label") || ""
+    }`.toLowerCase();
+    const wantsMonth =
+      kind === "cc-exp-month" ||
+      /month|(?:^|[^a-z])mm(?:[^a-z]|$)|мес/.test(hint) ||
+      (target?.maxLength === 2 && !/y|год|year/.test(hint));
+    const wantsYear =
+      kind === "cc-exp-year" ||
+      /year|(?:^|[^a-z])yy(?:yy)?(?:[^a-z]|$)|год/.test(hint) ||
+      target?.maxLength === 4;
+    if (parts && wantsMonth && !wantsYear) {
+      value = parts.month;
+    } else if (parts && wantsYear) {
+      value = formatCardExpiryYearForInput(parts.year, target);
+    } else if (kind === "cc-exp-month") {
+      value = parts?.month || values["cc-exp-month"] || "";
+    } else if (kind === "cc-exp-year") {
+      value = formatCardExpiryYearForInput(parts?.year || values["cc-exp-year"] || "", target);
+    } else {
+      value = combined || value;
+    }
+  }
+  if (kind === "country" && value) {
+    const optionLabels =
+      options?.target && "options" in options.target
+        ? Array.from((options.target as HTMLSelectElement).options).map(
+            (opt) => opt.text || opt.value,
+          )
+        : undefined;
+    value = resolveCountryAutofillValue(value, resolvePageAddressLocale(), optionLabels);
   }
   return value;
 }
@@ -890,25 +1012,32 @@ export function fillAutofillValues(
     soleAddressKind === "address" || soleAddressKind === "street-address";
 
   for (const node of nodes) {
-    const kind = classifyAutofillInput(collectInputHints(node));
-    if (!kind) {
-      continue;
-    }
-    if (!isAutofillTargetElement(node, kind, options)) {
-      continue;
-    }
-    const value = resolveAutofillValueForKind(kind, values, { useFormattedAddress });
-    if (!value) {
-      continue;
-    }
-    const before = node.value;
-    fillInputValue(node, value);
-    if (node.value !== before && node.value.length > 0) {
-      filled += 1;
-    } else if (node.value === value && value.length > 0) {
-      filled += 1;
-    } else if (digitsOnly(node.value) === digitsOnly(value) && digitsOnly(value).length > 0) {
-      filled += 1;
+    try {
+      const kind = classifyAutofillInput(collectInputHints(node));
+      if (!kind) {
+        continue;
+      }
+      if (!isAutofillTargetElement(node, kind, options)) {
+        continue;
+      }
+      const value = resolveAutofillValueForKind(kind, values, {
+        useFormattedAddress,
+        target: node,
+      });
+      if (!value) {
+        continue;
+      }
+      const before = node.value;
+      fillInputValue(node, value);
+      if (node.value !== before && node.value.length > 0) {
+        filled += 1;
+      } else if (node.value === value && value.length > 0) {
+        filled += 1;
+      } else if (digitsOnly(node.value) === digitsOnly(value) && digitsOnly(value).length > 0) {
+        filled += 1;
+      }
+    } catch {
+      // One bad field (e.g. free-text country) must never abort the rest of the fill.
     }
   }
   return filled;
@@ -930,7 +1059,9 @@ export function watchAndFillAutofillValues(
   options?: WatchAutofillFillOptions,
 ): () => void {
   const timeoutMs = options?.timeoutMs ?? 10_000;
-  const kindFilter = new Set(options?.kinds ?? ["cc-number", "cc-exp", "cc-csc", "cc-name"]);
+  const kindFilter = new Set(
+    options?.kinds ?? ["cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc", "cc-name"],
+  );
   const filteredValues: Partial<Record<string, string>> = {};
   for (const [key, value] of Object.entries(values)) {
     if (kindFilter.has(key) && value) {
