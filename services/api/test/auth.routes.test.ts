@@ -94,6 +94,9 @@ test("POST /auth/email/start returns challenge", async () => {
 });
 
 test("POST /auth/email/start maps EmailTemplateError to 503", async () => {
+  // Distinctive SMTP cause markers (digits alone can collide with snowflake requestId).
+  const smtpCause =
+    "connect ECONNREFUSED 127.0.0.1:4019 smtp-host=mail.internal.example smtp-user=leak-user";
   const res = await dispatch({
     method: "POST",
     url: "/auth/email/start",
@@ -102,7 +105,7 @@ test("POST /auth/email/start maps EmailTemplateError to 503", async () => {
     authService: createAuthStub({
       startEmailLogin: async () => {
         throw new EmailTemplateError("EMAIL_SEND_FAILED", "smtp send failed", {
-          cause: "connect ECONNREFUSED 127.0.0.1:4019",
+          cause: smtpCause,
         });
       },
     }),
@@ -113,12 +116,34 @@ test("POST /auth/email/start maps EmailTemplateError to 503", async () => {
     error: string;
     message: string;
     details?: Record<string, unknown>;
+    requestId?: string;
   };
   assert.equal(payload.error, "EMAIL_SEND_FAILED");
   assert.equal(payload.message, "email send failed");
   assert.equal(payload.details, undefined);
-  assert.equal(res.body.includes("ECONNREFUSED"), false);
-  assert.equal(res.body.includes("4019"), false);
+  assert.equal(typeof payload.requestId, "string");
+  assert.ok((payload.requestId ?? "").length > 0);
+
+  // requestId is a decimal snowflake and may contain digit substrings like "4019"
+  // by chance — assert leak markers only on client-visible fields excluding it.
+  const { requestId: _requestId, ...clientVisible } = payload;
+  const visibleJson = JSON.stringify(clientVisible);
+  for (const marker of [
+    "ECONNREFUSED",
+    "4019",
+    "127.0.0.1",
+    "mail.internal.example",
+    "leak-user",
+    "smtp send failed",
+    smtpCause,
+  ]) {
+    assert.equal(
+      visibleJson.includes(marker),
+      false,
+      `SMTP detail marker must not appear outside requestId: ${marker}`,
+    );
+  }
+  assert.equal(Object.keys(payload).sort().join(","), "error,message,requestId");
 });
 
 
