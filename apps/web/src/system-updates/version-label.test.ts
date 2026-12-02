@@ -86,7 +86,7 @@ describe("sidebar version label", () => {
     });
   });
 
-  it("labels core and enterprise short SHAs when both are present", () => {
+  it("keeps the sidebar label core-only when an enterprise SHA is also present", () => {
     expect(
       formatSidebarVersionLabel({
         version: "0.0.0-dev",
@@ -94,7 +94,7 @@ describe("sidebar version label", () => {
         enterpriseCommitSha: ENTERPRISE_SHA,
       }),
     ).toEqual({
-      label: `v0.0.0-dev (core ${SHORT_SHA} · enterprise ${ENTERPRISE_SHORT})`,
+      label: `v0.0.0-dev (${SHORT_SHA})`,
       tooltip: FULL_SHA,
       enterpriseTooltip: ENTERPRISE_SHA,
     });
@@ -121,25 +121,19 @@ describe("formatVersionWithCommitShas", () => {
     expect(formatVersionWithCommitShas({ version: "1.0.0", commitSha: "nope" })).toBe("1.0.0");
   });
 
-  it("appends an unlabeled short SHA for core only", () => {
+  it("appends an unlabeled short SHA", () => {
     expect(
       formatVersionWithCommitShas({
         version: "1.0.0-betta.3",
         commitSha: FULL_SHA,
-        shortShaLen: 7,
       }),
-    ).toBe("1.0.0-betta.3 (6e6ee86)");
-  });
-
-  it("labels both SHAs when enterprise is present", () => {
+    ).toBe(`1.0.0-betta.3 (${SHORT_SHA})`);
     expect(
       formatVersionWithCommitShas({
         version: "1.0.0-betta.3",
-        commitSha: FULL_SHA,
-        enterpriseCommitSha: ENTERPRISE_SHA,
-        shortShaLen: 7,
+        commitSha: ENTERPRISE_SHA,
       }),
-    ).toBe("1.0.0-betta.3 (core 6e6ee86 · enterprise abcdef0)");
+    ).toBe(`1.0.0-betta.3 (${ENTERPRISE_SHORT})`);
   });
 });
 
