@@ -829,6 +829,55 @@ export function applyPageLocaleAddressFormat(
   }
 }
 
+/**
+ * True when a stored name part looks like a full person name (FIO) rather than a
+ * single given / family / additional token — e.g. first-name mistakenly holds
+ * «Petr Sergeevich Sidorov».
+ */
+export function looksLikeFullPersonName(
+  value: string,
+  values?: Partial<Record<string, string>>,
+): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || !/\s/.test(trimmed)) {
+    return false;
+  }
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  if (tokens.length >= 3) {
+    return true;
+  }
+  const full = (values?.name ?? "").trim();
+  if (full && trimmed === full) {
+    return true;
+  }
+  const family = (values?.["family-name"] ?? "").trim();
+  if (family && trimmed !== family && trimmed.toLowerCase().includes(family.toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
+/** Resolve given / family / additional for page fields — never fill given-name with full FIO. */
+export function resolvePersonNamePartForKind(
+  kind: "given-name" | "family-name" | "additional-name",
+  values: Partial<Record<string, string>>,
+): string {
+  const direct = (values[kind] ?? "").trim();
+  const full = (values.name ?? "").trim();
+  if (direct && !looksLikeFullPersonName(direct, values)) {
+    return direct;
+  }
+  const splitSource = looksLikeFullPersonName(direct, values) ? direct : full;
+  const split = splitPersonFullName(splitSource);
+  if (kind === "given-name") {
+    return split.given || "";
+  }
+  if (kind === "family-name") {
+    return split.family || (!looksLikeFullPersonName(direct, values) ? direct : "") || "";
+  }
+  return split.additional || (!looksLikeFullPersonName(direct, values) ? direct : "") || "";
+}
+
 /** Parse vault `cc-exp` (`12/28`, `12 / 2028`, `12-28`) into month + year parts. */
 export function parseCardExpiryParts(raw: string): { month: string; year: string } | null {
   const trimmed = raw.trim();
@@ -928,41 +977,21 @@ function resolveAutofillValueForKind(
         .join(" ")
         .trim();
   }
-  if (!value && (kind === "given-name" || kind === "family-name" || kind === "additional-name")) {
-    const split = splitPersonFullName(values.name || "");
-    if (kind === "given-name") {
-      value = split.given || "";
-    } else if (kind === "family-name") {
-      value = split.family || "";
-    } else {
-      value = split.additional || "";
-    }
+  if (kind === "given-name" || kind === "family-name" || kind === "additional-name") {
+    value = resolvePersonNamePartForKind(kind, values);
   }
-  if (kind === "cc-exp" || kind === "cc-exp-month" || kind === "cc-exp-year") {
+  if (kind === "cc-exp") {
+    // autocomplete=cc-exp / single MM/YY field — always the combined vault value.
+    // Never infer month/year from placeholder "MM/YY" (that used to yield year-only "28").
+    value = values["cc-exp"] || value;
+  } else if (kind === "cc-exp-month" || kind === "cc-exp-year") {
     const combined = values["cc-exp"] || "";
-    const parts = parseCardExpiryParts(combined || values["cc-exp-month"] || values["cc-exp-year"] || "");
+    const parts = parseCardExpiryParts(combined || values[kind] || "");
     const target = options?.target ?? null;
-    const hint = `${target?.name || ""} ${target?.id || ""} ${target?.placeholder || ""} ${
-      target?.getAttribute?.("aria-label") || ""
-    }`.toLowerCase();
-    const wantsMonth =
-      kind === "cc-exp-month" ||
-      /month|(?:^|[^a-z])mm(?:[^a-z]|$)|мес/.test(hint) ||
-      (target?.maxLength === 2 && !/y|год|year/.test(hint));
-    const wantsYear =
-      kind === "cc-exp-year" ||
-      /year|(?:^|[^a-z])yy(?:yy)?(?:[^a-z]|$)|год/.test(hint) ||
-      target?.maxLength === 4;
-    if (parts && wantsMonth && !wantsYear) {
-      value = parts.month;
-    } else if (parts && wantsYear) {
-      value = formatCardExpiryYearForInput(parts.year, target);
-    } else if (kind === "cc-exp-month") {
+    if (kind === "cc-exp-month") {
       value = parts?.month || values["cc-exp-month"] || "";
-    } else if (kind === "cc-exp-year") {
-      value = formatCardExpiryYearForInput(parts?.year || values["cc-exp-year"] || "", target);
     } else {
-      value = combined || value;
+      value = formatCardExpiryYearForInput(parts?.year || values["cc-exp-year"] || "", target);
     }
   }
   if (kind === "country" && value) {

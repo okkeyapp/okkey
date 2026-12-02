@@ -13,9 +13,11 @@ import {
   digitsOnly,
   formatCardExpiryYearForInput,
   loginIdentifierPriorityFromHints,
+  looksLikeFullPersonName,
   otpValuesForFields,
   parseCardExpiryParts,
   resolveFillValueForInput,
+  resolvePersonNamePartForKind,
 } from "./loginFormFields.ts";
 
 describe("classifyLoginInput email heuristics", () => {
@@ -569,6 +571,19 @@ describe("maska-aware credit card fill formatting", () => {
     assert.equal(resolveFillValueForInput(withMask(""), "4111111111111111"), "4111111111111111");
   });
 
+  it("classifies combined pay.html cc-exp (placeholder MM/YY) as cc-exp, not year", () => {
+    assert.equal(
+      classifyAutofillInput({
+        type: "text",
+        name: "cc-exp",
+        id: "cc-exp",
+        autocomplete: "cc-exp",
+        placeholder: "MM/YY",
+      }),
+      "cc-exp",
+    );
+  });
+
   it("classifies Robokassa validTo / cvc fields for deferred fill", () => {
     assert.equal(
       classifyAutofillInput({
@@ -644,6 +659,43 @@ describe("card expiry month/year split", () => {
     assert.equal(
       formatCardExpiryYearForInput("2028", { maxLength: 2, placeholder: "YY" } as HTMLInputElement),
       "28",
+    );
+  });
+});
+
+describe("person name part resolution for given-name", () => {
+  it("returns only the given token when vault given-name holds full FIO", () => {
+    assert.equal(looksLikeFullPersonName("Petr Sergeevich Sidorov"), true);
+    assert.equal(
+      resolvePersonNamePartForKind("given-name", {
+        "given-name": "Petr Sergeevich Sidorov",
+        "family-name": "Sidorov",
+        name: "Petr Sergeevich Sidorov",
+      }),
+      "Petr",
+    );
+    assert.equal(
+      resolvePersonNamePartForKind("given-name", {
+        "given-name": "Пётр Сергеевич Сидоров",
+        "family-name": "Сидоров",
+        name: "Пётр Сергеевич Сидоров",
+      }),
+      "Пётр",
+    );
+    assert.equal(
+      resolvePersonNamePartForKind("family-name", {
+        "given-name": "Petr Sergeevich Sidorov",
+        "family-name": "Sidorov",
+        name: "Petr Sergeevich Sidorov",
+      }),
+      "Sidorov",
+    );
+    assert.equal(
+      resolvePersonNamePartForKind("given-name", {
+        "given-name": "Petr",
+        "family-name": "Sidorov",
+      }),
+      "Petr",
     );
   });
 });

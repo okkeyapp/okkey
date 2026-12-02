@@ -191,6 +191,22 @@ describe("specialty autofill fill mapping (loyalty / vehicle / travel)", () => {
     assert.equal((window.document.querySelector("#exp") as HTMLInputElement).value, "12 / 28");
   });
 
+  it("pay.html: autocomplete=cc-exp + placeholder MM/YY gets the combined expiry", async () => {
+    const stamp = `${Date.now()}-pay-combined-exp`;
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <form id="pay">
+          <input id="cc-exp" name="cc-exp" autocomplete="cc-exp" placeholder="MM/YY" />
+        </form>
+      </body></html>`,
+    );
+    const { window } = dom;
+    installDomGlobals(window);
+    const { fillAutofillValues } = await loadFillModule(stamp);
+    fillAutofillValues(window.document, { "cc-exp": "12/28" });
+    assert.equal((window.document.querySelector("#cc-exp") as HTMLInputElement).value, "12/28");
+  });
+
   it("fills db-username when label is User and name is db_user", async () => {
     const stamp = `${Date.now()}-db-user`;
     const dom = new JSDOM(
@@ -245,5 +261,37 @@ describe("specialty autofill fill mapping (loyalty / vehicle / travel)", () => {
     assert.equal((window.document.querySelector("#lname") as HTMLInputElement).value, "Фамилия");
     assert.ok((window.document.querySelector("#country") as HTMLInputElement).value.length > 0);
     assert.equal((window.document.querySelector("#pnum") as HTMLInputElement).value, "4510123456");
+  });
+
+  it("profile.html: given-name gets only Petr when vault given-name holds full FIO", async () => {
+    const stamp = `${Date.now()}-profile-fname`;
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <form id="profile">
+          <input id="fname" name="fname" autocomplete="given-name" />
+          <input id="lname" name="lname" autocomplete="family-name" />
+        </form>
+      </body></html>`,
+    );
+    const { window } = dom;
+    installDomGlobals(window);
+    const { fillAutofillValues } = await loadFillModule(stamp);
+    fillAutofillValues(window.document, {
+      "given-name": "Petr Sergeevich Sidorov",
+      "family-name": "Sidorov",
+      name: "Petr Sergeevich Sidorov",
+    });
+    assert.equal((window.document.querySelector("#fname") as HTMLInputElement).value, "Petr");
+    assert.equal((window.document.querySelector("#lname") as HTMLInputElement).value, "Sidorov");
+
+    (window.document.querySelector("#fname") as HTMLInputElement).value = "";
+    (window.document.querySelector("#lname") as HTMLInputElement).value = "";
+    fillAutofillValues(window.document, {
+      "given-name": "Пётр Сергеевич Сидоров",
+      "family-name": "Сидоров",
+      name: "Пётр Сергеевич Сидоров",
+    });
+    assert.equal((window.document.querySelector("#fname") as HTMLInputElement).value, "Пётр");
+    assert.equal((window.document.querySelector("#lname") as HTMLInputElement).value, "Сидоров");
   });
 });

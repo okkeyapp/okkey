@@ -461,10 +461,21 @@ export function extractAutofillValues(
     }
   }
 
-  // Passport / profile full-name only: split into given / additional / family when missing.
-  if (map.name && (!map["given-name"] || !map["family-name"] || !map["additional-name"])) {
-    const split = splitPersonFullName(map.name);
-    if (!map["given-name"] && split.given) {
+  // Passport / profile full-name: split into given / additional / family when missing,
+  // and replace a multi-token "given-name" that is actually the full FIO.
+  const fullName = map.name?.trim() || "";
+  const givenLooksFull =
+    Boolean(map["given-name"]) &&
+    (/\s/.test(map["given-name"]!) &&
+      (map["given-name"]!.trim() === fullName ||
+        map["given-name"]!.trim().split(/\s+/).length >= 3 ||
+        Boolean(
+          map["family-name"] &&
+            map["given-name"]!.toLowerCase().includes(map["family-name"]!.toLowerCase()),
+        )));
+  if (fullName || givenLooksFull) {
+    const split = splitPersonFullName(givenLooksFull ? map["given-name"]! : fullName);
+    if ((!map["given-name"] || givenLooksFull) && split.given) {
       map["given-name"] = split.given;
     }
     if (!map["additional-name"] && split.additional) {
@@ -472,6 +483,9 @@ export function extractAutofillValues(
     }
     if (!map["family-name"] && split.family) {
       map["family-name"] = split.family;
+    }
+    if (!map.name && split.given) {
+      map.name = [split.given, split.additional, split.family].filter(Boolean).join(" ");
     }
   }
 

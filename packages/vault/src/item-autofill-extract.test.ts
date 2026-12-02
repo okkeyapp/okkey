@@ -347,6 +347,33 @@ describe("extractAutofillValues", () => {
     assert.equal(values["family-name"], "Фамилия");
   });
 
+  it("replaces a multi-token first-name that is actually full FIO", () => {
+    const values = extractAutofillValues(
+      item({
+        categoryId: "personal_data",
+        fields: [
+          {
+            id: "first-name",
+            type: "text",
+            sectionId: "personal",
+            order: 0,
+            value: { kind: "text", text: "Petr Sergeevich Sidorov" },
+          },
+          {
+            id: "last-name",
+            type: "text",
+            sectionId: "personal",
+            order: 1,
+            value: { kind: "text", text: "Sidorov" },
+          },
+        ],
+      }),
+    );
+    assert.equal(values["given-name"], "Petr");
+    assert.equal(values["additional-name"], "Sergeevich");
+    assert.equal(values["family-name"], "Sidorov");
+  });
+
   it("extracts loyalty_card without mapping card-number to cc-number", () => {
     const values = extractAutofillValues(
       item({
