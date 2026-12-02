@@ -82,7 +82,7 @@ The default `.env` from the installer sets `DEPLOY_ENV=dev`, `CRYPTO_ALLOWED_PRO
 ## What this release does not cover
 
 - An independent security audit has not been done.
-- v1.0.0-beta.3 is not production-ready.
+- v1.0.0-beta.4 is not production-ready.
 - The browser extension is not part of this release.
 - A newly chosen master password must be at least 12 characters. Accounts that already have a shorter password can still unlock.
 - The server can open authenticator secrets, because it seals them with `SESSION_SECRET`.
