@@ -189,7 +189,7 @@ export class SetupService {
   }
 
   private setupCodeOperatorHint(): string {
-    return "restart the API process to mint a fresh one-time setup code, or set OKKEY_SETUP_CODE / OKKEY_SETUP_CODE_HASH and restart";
+    return "restart the API process to clear the lockout; the same setup code keeps working when its hash is in .env — a new code is logged only if OKKEY_SETUP_CODE / OKKEY_SETUP_CODE_HASH are unset";
   }
 
   private async isSetupCompleted(): Promise<boolean> {

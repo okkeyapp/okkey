@@ -57,22 +57,22 @@ got="$(resolve_env_value OKKEY_IMAGE_TAG)"
   exit 1
 }
 
-# --- compose_image_tag: ENTERPRISE → IMAGE_TAG → 1.0.0-beta.3 ---
-printf 'OKKEY_IMAGE_TAG=1.0.0-beta.3\nOKKEY_ENTERPRISE_IMAGE_TAG=dev\n' > .env
+# --- compose_image_tag: ENTERPRISE → IMAGE_TAG → 1.0.0-beta.4 ---
+printf 'OKKEY_IMAGE_TAG=1.0.0-beta.4\nOKKEY_ENTERPRISE_IMAGE_TAG=dev\n' > .env
 got="$(compose_image_tag)"
 [[ "${got}" == "dev" ]] || {
   echo "FAIL: enterprise tag should win: [${got}]" >&2
   exit 1
 }
-printf 'OKKEY_IMAGE_TAG=1.0.0-beta.3\n' > .env
+printf 'OKKEY_IMAGE_TAG=1.0.0-beta.4\n' > .env
 got="$(compose_image_tag)"
-[[ "${got}" == "1.0.0-beta.3" ]] || {
+[[ "${got}" == "1.0.0-beta.4" ]] || {
   echo "FAIL: image tag from .env: [${got}]" >&2
   exit 1
 }
 printf 'OTHER=1\n' > .env
 got="$(compose_image_tag)"
-[[ "${got}" == "1.0.0-beta.3" ]] || {
+[[ "${got}" == "1.0.0-beta.4" ]] || {
   echo "FAIL: compose default tag: [${got}]" >&2
   exit 1
 }

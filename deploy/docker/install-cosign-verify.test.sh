@@ -31,8 +31,8 @@ head -n 30 "${INSTALL_SH}" | grep -Fq -- '--allow-candidate' || fail "script hea
 head -n 30 "${INSTALL_SH}" | grep -Fq -- '--allow-dev' || fail "script header missing --allow-dev"
 
 # Default git ref is the documented release tag, not the dev branch.
-grep -Fq 'OKKEY_REF="${OKKEY_REF:-v1.0.0-beta.3}"' "${INSTALL_SH}" || fail "default OKKEY_REF must be v1.0.0-beta.3"
-head -n 20 "${INSTALL_SH}" | grep -Fq 'okkey/v1.0.0-beta.3/deploy/docker/install.sh' || fail "header must download install.sh from the release tag"
+grep -Fq 'OKKEY_REF="${OKKEY_REF:-v1.0.0-beta.4}"' "${INSTALL_SH}" || fail "default OKKEY_REF must be v1.0.0-beta.4"
+head -n 20 "${INSTALL_SH}" | grep -Fq 'okkey/v1.0.0-beta.4/deploy/docker/install.sh' || fail "header must download install.sh from the release tag"
 if head -n 20 "${INSTALL_SH}" | grep -Fq 'okkey/dev/deploy/docker/install.sh'; then
   fail "header must not download install.sh from the dev branch"
 fi
@@ -64,8 +64,8 @@ verify_line="$(grep -n '^verify_pulled_image_signatures "\${skip_pull}"' "${INST
 up_line="$(grep -n '^run_compose \.env up -d$' "${INSTALL_SH}" | head -1 | cut -d: -f1)"
 [[ -n "${verify_line}" && -n "${up_line}" ]] || fail "could not locate verify / compose up"
 [[ "${verify_line}" -lt "${up_line}" ]] || fail "verify (line ${verify_line}) must run before compose up (line ${up_line})"
-# Default image tag must match compose (${OKKEY_IMAGE_TAG:-1.0.0-beta.3}).
-grep -Fq 'image_tag:-1.0.0-beta.3' "${INSTALL_SH}" || fail "compose_image_tag default must be 1.0.0-beta.3"
+# Default image tag must match compose (${OKKEY_IMAGE_TAG:-1.0.0-beta.4}).
+grep -Fq 'image_tag:-1.0.0-beta.4' "${INSTALL_SH}" || fail "compose_image_tag default must be 1.0.0-beta.4"
 grep -Fq 'OKKEY_ENTERPRISE_IMAGE_TAG' "${INSTALL_SH}" || fail "install.sh must honor OKKEY_ENTERPRISE_IMAGE_TAG like compose"
 
 # Expected keyless identity: this repo's publish-images workflow, GitHub Actions OIDC.
@@ -256,7 +256,7 @@ ${RUN_OUT}"
 }
 
 # SemVer tag: verify identity, then compose up.
-run_install "1.0.0-beta.3" 1 0 --
+run_install "1.0.0-beta.4" 1 0 --
 [[ "${RUN_RC}" -eq 0 ]] || fail "SemVer install should succeed
 ${RUN_OUT}"
 [[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "SemVer order wrong:
@@ -274,7 +274,7 @@ ${RUN_COSIGN}"
 for image in api worker web; do
   printf '%s\n' "${RUN_COSIGN}" | grep -Fq "ghcr.io/okkeyapp/${image}@sha256:" || fail "missing ${image} digest verify
 ${RUN_COSIGN}"
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.3" || fail "did not inspect ${image}:1.0.0-beta.3
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.4" || fail "did not inspect ${image}:1.0.0-beta.4
 ${RUN_DOCKER}"
 done
 
@@ -292,7 +292,7 @@ printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/dev' && fail ":dev without opt-i
 ${RUN_COSIGN}"
 
 # Foreign / missing signature stops before compose up.
-run_install "1.0.0-beta.3" 1 1 --
+run_install "1.0.0-beta.4" 1 1 --
 [[ "${RUN_RC}" -ne 0 ]] || fail "bad signature should fail"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'cosign verify failed' || fail "missing verify-failed error
 ${RUN_OUT}"
@@ -312,7 +312,7 @@ ${RUN_OUT}"
 assert_no_up
 
 # Explicit CLI bypass prints a loud warning and skips cosign.
-run_install "1.0.0-beta.3" 0 0 -- --skip-cosign-verify
+run_install "1.0.0-beta.4" 0 0 -- --skip-cosign-verify
 [[ "${RUN_RC}" -eq 0 ]] || fail "CLI bypass should succeed
 ${RUN_OUT}"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'WARNING: image signature verification is DISABLED (--skip-cosign-verify).' || fail "CLI warning missing
@@ -429,7 +429,7 @@ ${RUN_COSIGN}"
 
 # Explicit identity override without heads/dev + allow-dev must fail loudly.
 CUSTOM_IDENTITY='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/tags/v1\.2\.3$'
-run_install "1.0.0-beta.3" 1 0 \
+run_install "1.0.0-beta.4" 1 0 \
   OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP="${CUSTOM_IDENTITY}" \
   OKKEY_COSIGN_ALLOW_DEV=1 --
 [[ "${RUN_RC}" -ne 0 ]] || fail "allow-dev + override without heads/dev must fail loudly
@@ -441,7 +441,7 @@ assert_no_up
 
 # Explicit override that already includes heads/dev wins (allow-dev does not rewrite it).
 CUSTOM_DEV_IDENTITY='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/dev|tags/v1\.2\.3)$'
-run_install "1.0.0-beta.3" 1 0 \
+run_install "1.0.0-beta.4" 1 0 \
   OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP="${CUSTOM_DEV_IDENTITY}" \
   OKKEY_COSIGN_ALLOW_DEV=1 --
 [[ "${RUN_RC}" -eq 0 ]] || fail "custom identity with heads/dev should succeed
@@ -452,7 +452,7 @@ printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_DEV_IDENTITY}" && fail "
 ${RUN_COSIGN}"
 
 # Explicit override alone (no allow-dev) still replaces built-ins.
-run_install "1.0.0-beta.3" 1 0 \
+run_install "1.0.0-beta.4" 1 0 \
   OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP="${CUSTOM_IDENTITY}" --
 [[ "${RUN_RC}" -eq 0 ]] || fail "custom identity override should succeed
 ${RUN_OUT}"
@@ -480,7 +480,7 @@ ${RUN_COSIGN}"
 # --- Image ref resolution: process env > .env > default (same as compose) ---
 
 # Process-env image names (absent from .env) must be what cosign verifies.
-run_install "1.0.0-beta.3" 1 0 \
+run_install "1.0.0-beta.4" 1 0 \
   OKKEY_API_IMAGE=registry.example/okkey/api \
   OKKEY_WORKER_IMAGE=registry.example/okkey/worker \
   OKKEY_WEB_IMAGE=registry.example/okkey/web --
@@ -491,7 +491,7 @@ ${RUN_SEQUENCE}"
 for image in api worker web; do
   printf '%s\n' "${RUN_COSIGN}" | grep -Fq "registry.example/okkey/${image}@sha256:" || fail "cosign must verify process-env ${image}
 ${RUN_COSIGN}"
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "registry.example/okkey/${image}:1.0.0-beta.3" || fail "inspect must use process-env ${image}
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "registry.example/okkey/${image}:1.0.0-beta.4" || fail "inspect must use process-env ${image}
 ${RUN_DOCKER}"
   printf '%s\n' "${RUN_COSIGN}" | grep -Fq "ghcr.io/okkeyapp/${image}@sha256:" && fail "must not verify default ghcr ${image} when process env set
 ${RUN_COSIGN}"
@@ -503,23 +503,23 @@ printf '%s\n' "${RUN_ENV}" | grep -Eq '^OKKEY_API_IMAGE=' && fail "must not rewr
 ${RUN_ENV}"
 
 # Existing .env tag A + exported OKKEY_IMAGE_TAG=B → verify inspects tag B.
-run_install "1.0.0-beta.3" 1 0 OKKEY_IMAGE_TAG=exported-tag-b --
+run_install "1.0.0-beta.4" 1 0 OKKEY_IMAGE_TAG=exported-tag-b --
 [[ "${RUN_RC}" -eq 0 ]] || fail "process-env tag override should succeed
 ${RUN_OUT}"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'OKKEY_IMAGE_TAG=exported-tag-b is set in the process environment — this run uses it for pull/verify, but it is not written to the existing .env' || fail "missing existing-.env tag note
 ${RUN_OUT}"
-printf '%s\n' "${RUN_ENV}" | grep -Eq '^OKKEY_IMAGE_TAG=1.0.0-beta.3$' || fail "must not rewrite existing .env tag
+printf '%s\n' "${RUN_ENV}" | grep -Eq '^OKKEY_IMAGE_TAG=1.0.0-beta.4$' || fail "must not rewrite existing .env tag
 ${RUN_ENV}"
 for image in api worker web; do
   printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:exported-tag-b" || fail "inspect must use process-env tag for ${image}
 ${RUN_DOCKER}"
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.3" && fail "must not inspect .env tag when process-env tag wins for ${image}
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.4" && fail "must not inspect .env tag when process-env tag wins for ${image}
 ${RUN_DOCKER}"
 done
 
 # .env-only image overrides still drive verify when process env is unset.
 INSTALL_ENV_EXTRA=$'OKKEY_API_IMAGE=envfile.example/okkey/api\nOKKEY_WORKER_IMAGE=envfile.example/okkey/worker\nOKKEY_WEB_IMAGE=envfile.example/okkey/web'
-run_install "1.0.0-beta.3" 1 0 --
+run_install "1.0.0-beta.4" 1 0 --
 unset INSTALL_ENV_EXTRA
 [[ "${RUN_RC}" -eq 0 ]] || fail ".env-only custom images should succeed
 ${RUN_OUT}"
@@ -530,7 +530,7 @@ done
 
 # Process env wins over a conflicting .env image name (compose interpolation order).
 INSTALL_ENV_EXTRA='OKKEY_API_IMAGE=envfile.example/okkey/api'
-run_install "1.0.0-beta.3" 1 0 OKKEY_API_IMAGE=process.example/okkey/api --
+run_install "1.0.0-beta.4" 1 0 OKKEY_API_IMAGE=process.example/okkey/api --
 unset INSTALL_ENV_EXTRA
 [[ "${RUN_RC}" -eq 0 ]] || fail "process-env over .env should succeed
 ${RUN_OUT}"
@@ -545,7 +545,7 @@ printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'ghcr.io/okkeyapp/web@sha256:' || fail 
 ${RUN_COSIGN}"
 
 # Defaults apply when neither process env nor .env sets image names.
-run_install "1.0.0-beta.3" 1 0 --
+run_install "1.0.0-beta.4" 1 0 --
 [[ "${RUN_RC}" -eq 0 ]] || fail "default images should succeed
 ${RUN_OUT}"
 for image in api worker web; do
@@ -555,8 +555,8 @@ done
 
 # Fresh install persists exported OKKEY_*_IMAGE into .env.
 FRESH_INSTALL=1
-run_install "1.0.0-beta.3" 1 0 \
-  OKKEY_IMAGE_TAG=1.0.0-beta.3 \
+run_install "1.0.0-beta.4" 1 0 \
+  OKKEY_IMAGE_TAG=1.0.0-beta.4 \
   OKKEY_API_IMAGE=registry.example/okkey/api \
   OKKEY_WORKER_IMAGE=registry.example/okkey/worker \
   OKKEY_WEB_IMAGE=registry.example/okkey/web --
@@ -577,12 +577,12 @@ ${RUN_COSIGN}"
 done
 
 # Empty process-env OKKEY_IMAGE_TAG must not fall through to .env (compose :- semantics).
-# .env uses a sentinel tag; compose/install default pin is 1.0.0-beta.3.
+# .env uses a sentinel tag; compose/install default pin is 1.0.0-beta.4.
 run_install "from-env-should-not-win" 1 0 OKKEY_IMAGE_TAG= --
 [[ "${RUN_RC}" -eq 0 ]] || fail "empty process-env tag should still install with compose default
 ${RUN_OUT}"
 for image in api worker web; do
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.3" || fail "empty process tag must use compose default for ${image}
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.4" || fail "empty process tag must use compose default for ${image}
 ${RUN_DOCKER}"
   printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:from-env-should-not-win" && fail "empty process tag must not use .env tag for ${image}
 ${RUN_DOCKER}"
@@ -590,7 +590,7 @@ done
 
 # Quoted .env image names are stripped like compose.
 INSTALL_ENV_EXTRA=$'OKKEY_API_IMAGE="quoted.example/okkey/api"\nOKKEY_WORKER_IMAGE=\'quoted.example/okkey/worker\'\nOKKEY_WEB_IMAGE="quoted.example/okkey/web"'
-run_install "1.0.0-beta.3" 1 0 --
+run_install "1.0.0-beta.4" 1 0 --
 unset INSTALL_ENV_EXTRA
 [[ "${RUN_RC}" -eq 0 ]] || fail "quoted .env image names should succeed
 ${RUN_OUT}"
@@ -602,7 +602,7 @@ done
 # OKKEY_ENTERPRISE_IMAGE_TAG in .env wins over OKKEY_IMAGE_TAG (compose order).
 # Unsigned enterprise :dev must fail closed before compose up (stops on first image).
 INSTALL_ENV_EXTRA=$'OKKEY_ENTERPRISE_IMAGE_TAG=dev\nOKKEY_API_IMAGE=ghcr.io/example/okkey-enterprise/api\nOKKEY_WORKER_IMAGE=ghcr.io/example/okkey-enterprise/worker\nOKKEY_WEB_IMAGE=ghcr.io/example/okkey-enterprise/web'
-run_install "1.0.0-beta.3" 1 1 --
+run_install "1.0.0-beta.4" 1 1 --
 unset INSTALL_ENV_EXTRA
 [[ "${RUN_RC}" -ne 0 ]] || fail "unsigned enterprise tag override must fail"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'cosign verify failed' || fail "enterprise override missing verify-failed error
@@ -610,7 +610,7 @@ ${RUN_OUT}"
 assert_no_up
 printf '%s\n' "${RUN_DOCKER}" | grep -Fq 'ghcr.io/example/okkey-enterprise/api:dev' || fail "enterprise override must inspect api:dev
 ${RUN_DOCKER}"
-printf '%s\n' "${RUN_DOCKER}" | grep -Fq 'ghcr.io/example/okkey-enterprise/api:1.0.0-beta.3' && fail "enterprise override must not inspect api with OKKEY_IMAGE_TAG
+printf '%s\n' "${RUN_DOCKER}" | grep -Fq 'ghcr.io/example/okkey-enterprise/api:1.0.0-beta.4' && fail "enterprise override must not inspect api with OKKEY_IMAGE_TAG
 ${RUN_DOCKER}"
 printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'ghcr.io/example/okkey-enterprise/api@sha256:' || fail "enterprise override cosign must target api:dev digest
 ${RUN_COSIGN}"
@@ -620,7 +620,7 @@ ${RUN_COSIGN}"
 
 # Matching enterprise override with a good signature still verifies :dev.
 INSTALL_ENV_EXTRA=$'OKKEY_ENTERPRISE_IMAGE_TAG=dev\nOKKEY_API_IMAGE=ghcr.io/example/okkey-enterprise/api\nOKKEY_WORKER_IMAGE=ghcr.io/example/okkey-enterprise/worker\nOKKEY_WEB_IMAGE=ghcr.io/example/okkey-enterprise/web'
-run_install "1.0.0-beta.3" 1 0 --
+run_install "1.0.0-beta.4" 1 0 --
 unset INSTALL_ENV_EXTRA
 [[ "${RUN_RC}" -eq 0 ]] || fail "signed enterprise override should succeed
 ${RUN_OUT}"
@@ -642,7 +642,7 @@ OKKEY_WEB_IMAGE=ghcr.io/example/okkey-enterprise/web
 OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${CORE_OVERRIDE_IDENTITY}
 OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${EXPECTED_ENTERPRISE_IDENTITY}"
 REQUIRE_COSIGN_IDENTITY="${EXPECTED_ENTERPRISE_IDENTITY}" \
-  run_install "1.0.0-beta.3" 1 0 --
+  run_install "1.0.0-beta.4" 1 0 --
 unset INSTALL_ENV_EXTRA REQUIRE_COSIGN_IDENTITY
 [[ "${RUN_RC}" -eq 0 ]] || fail "Enterprise install with both identities must verify with Enterprise identity
 ${RUN_OUT}"
@@ -659,7 +659,7 @@ done
 INSTALL_ENV_EXTRA="OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${CORE_OVERRIDE_IDENTITY}
 OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${EXPECTED_ENTERPRISE_IDENTITY}"
 REQUIRE_COSIGN_IDENTITY="${CORE_OVERRIDE_IDENTITY}" \
-  run_install "1.0.0-beta.3" 1 0 --
+  run_install "1.0.0-beta.4" 1 0 --
 unset INSTALL_ENV_EXTRA REQUIRE_COSIGN_IDENTITY
 [[ "${RUN_RC}" -eq 0 ]] || fail "Core install with both identities must keep Core identity
 ${RUN_OUT}"

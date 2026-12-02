@@ -254,7 +254,7 @@ describe("system update version button", () => {
     expect(button).not.toHaveAttribute("title");
   });
 
-  it("labels core and enterprise short SHAs when both are present", async () => {
+  it("shows only the core short SHA when an enterprise SHA is also present", async () => {
     const enterpriseSha = "abcdef0123456789abcdef0123456789abcdef01";
     status.releaseTag = null;
     status.currentVersion = "0.0.0-dev";
@@ -263,9 +263,9 @@ describe("system update version button", () => {
     status.enterpriseCommitSha = enterpriseSha;
     renderButton();
     const button = await screen.findByTestId("system-update-version");
-    expect(button).toHaveTextContent(
-      `v0.0.0-dev (core ${FULL_SHA.slice(0, 8)} · enterprise ${enterpriseSha.slice(0, 8)})`,
-    );
+    expect(button).toHaveTextContent(`v0.0.0-dev (${FULL_SHA.slice(0, 8)})`);
+    expect(button).not.toHaveTextContent("enterprise");
+    expect(button).not.toHaveTextContent(enterpriseSha.slice(0, 8));
     expect(button).toHaveAttribute("data-commit-sha", FULL_SHA);
     expect(button).toHaveAttribute("data-enterprise-commit-sha", enterpriseSha);
   });

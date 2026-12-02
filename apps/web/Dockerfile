@@ -62,11 +62,14 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
 
 # nginx:1.30.8-alpine-slim (stable channel on Alpine 3.24).
 # alpine-slim keeps the SPA entrypoint/modules we need and drops unused XSLT
-# libs. Pin a digest that already ships nginx >= 1.30.7-r0 so the publish
-# Trivy CRITICAL/HIGH gate stays clean without apk upgrades or CVE exceptions.
-# (Official alpine-slim world pins an exact nginx version, so an apk package
-# refresh of nginx alone is a no-op — bump the base digest instead.)
+# libs. Pin a digest that already ships nginx >= 1.30.7-r0. Official alpine-slim
+# world pins an exact nginx version, so bump the base digest to change nginx —
+# do not apk-upgrade nginx itself.
+# Temporary targeted refresh of Alpine packages flagged by the image scan until
+# the official image ships fixed packages. Keep this digest; upgrade only the
+# allow-listed packages below (no bare apk upgrade).
 FROM nginx:1.30.8-alpine-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900 AS runtime
+RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client
 COPY apps/web/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY apps/web/docker/docker-entrypoint.sh /docker-entrypoint.d/40-okkey-runtime-config.sh
 COPY --from=builder /src/apps/web/dist /usr/share/nginx/html
