@@ -29,4 +29,15 @@ describe("faviconMonogramBackgroundColor", () => {
     expect(FAVICON_MONOGRAM_COLORS).toContain(color);
     expect(faviconMonogramBackgroundColor("")).toBe(FAVICON_MONOGRAM_COLORS[0]);
   });
+
+  it("varies by both Latin letters, not only the first", () => {
+    expect(faviconMonogramBackgroundColor("GO")).not.toBe(faviconMonogramBackgroundColor("GI"));
+    expect(faviconMonogramBackgroundColor("YA")).not.toBe(faviconMonogramBackgroundColor("YO"));
+  });
+
+  it("hashes Cyrillic monograms the same way as Latin", () => {
+    const color = faviconMonogramBackgroundColor("МИ");
+    expect(FAVICON_MONOGRAM_COLORS).toContain(color);
+    expect(faviconMonogramBackgroundColor("МИ")).not.toBe(faviconMonogramBackgroundColor("АС"));
+  });
 });
