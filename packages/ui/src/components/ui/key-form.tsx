@@ -111,6 +111,7 @@ export { KeySection, type KeySectionProps, type KeySectionVariant } from "./key-
 export {
   KeyField,
   KeyFieldCopyIcon,
+  KeyFieldCopySuccessIcon,
   keyFieldTypeOptions,
   type KeyFieldProps,
   type KeyFieldTypeOption,

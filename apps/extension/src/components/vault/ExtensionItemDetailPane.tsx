@@ -315,7 +315,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
             </div>
 
             <KeyFormEditor
-              key={item.itemId}
+              key={`${item.itemId}:${item.updatedAtMs}`}
               mode="view"
               initialSections={formSections}
               fieldTypes={keyFormFieldTypes}

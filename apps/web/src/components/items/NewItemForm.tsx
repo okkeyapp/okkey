@@ -32,6 +32,7 @@ import { getDefaultSectionsForCategory } from "./itemCategoryDefaultSections";
 import ItemRecordFavicon from "./ItemRecordFavicon";
 import { ItemRecordFaviconField } from "./ItemRecordFaviconField";
 import ItemRecordField from "./ItemRecordField";
+import { renderMultilineRichText } from "./renderMultilineRichText";
 import NewItemSaveLocationSection, { useSyncedNewItemVaultId } from "./NewItemSaveLocationSection";
 import NewItemTagsSection from "./NewItemTagsSection";
 import { useAuthVault } from "../../auth/AuthVaultContext";
@@ -804,6 +805,7 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
             />
           );
         }}
+        renderMultilineRichText={renderMultilineRichText}
       />
 
       <NewItemTagsSection tags={tags} onTagsChange={setTags} t={t} />

@@ -132,9 +132,19 @@ function fieldValueFromForm(field: KeyFormEditorField): ItemFieldV2["value"] {
       };
     }
     case "multiline-text": {
-      const noteValue: { kind: "note"; note: string; disableClickCopy?: boolean } = { kind: "note", note: raw };
-      if (field.disableClickCopy) {
+      const noteValue: {
+        kind: "note";
+        note: string;
+        disableClickCopy?: boolean;
+        richTextEditor?: boolean;
+      } = { kind: "note", note: raw };
+      if (field.disableClickCopy === false) {
+        noteValue.disableClickCopy = false;
+      } else if (field.disableClickCopy === true) {
         noteValue.disableClickCopy = true;
+      }
+      if (field.richTextEditor === false) {
+        noteValue.richTextEditor = false;
       }
       return noteValue;
     }

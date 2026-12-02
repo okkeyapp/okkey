@@ -248,6 +248,11 @@ export default defineConfig({
     build: {
       assetsInlineLimit: 0,
     },
+    // Alias @okkey/* to source. Exclude them from prebundle so the popup does not
+    // keep a stale dist (missing markdown preview / old click-to-copy default).
+    optimizeDeps: {
+      exclude: ["@okkey/ui", "@okkey/vault-ui", "@okkey/types", "@okkey/i18n"],
+    },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

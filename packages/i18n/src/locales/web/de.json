@@ -912,6 +912,8 @@
   "web.keyForm.disableMask": "Maskierung deaktivieren",
   "web.keyForm.enableFullTextCopy": "Klicken zum Kopieren aktivieren",
   "web.keyForm.disableFullTextCopy": "Klicken zum Kopieren deaktivieren",
+  "web.keyForm.enableRichTextEditor": "Rich-Text-Editor aktivieren",
+  "web.keyForm.disableRichTextEditor": "Rich-Text-Editor deaktivieren",
   "web.keyForm.select.noOptions": "Keine Einträge",
   "web.keyForm.select.enterEdit": "Bearbeitungsmodus öffnen",
   "web.keyForm.select.exitEdit": "Bearbeitungsmodus beenden",

@@ -1226,11 +1226,11 @@ describe("itemPlaintextToKeyFormSections secure_note", () => {
     });
   });
 
-  it("round-trips multiline click-to-copy preference", () => {
+  it("round-trips multiline click-to-copy preference when explicitly enabled", () => {
     const sections = getDefaultSectionsForCategory("secure_note", messages).map((section) => ({
       ...section,
       fields: section.fields.map((field) =>
-        field.id === "note" ? { ...field, value: "Secret note", disableClickCopy: true } : field,
+        field.id === "note" ? { ...field, value: "Secret note", disableClickCopy: false } : field,
       ),
     }));
 
@@ -1246,15 +1246,104 @@ describe("itemPlaintextToKeyFormSections secure_note", () => {
     const noteField = item.fields.find((field) => field.id === "note");
     expect(noteField?.value.kind).toBe("note");
     if (noteField?.value.kind === "note") {
-      expect(noteField.value.disableClickCopy).toBe(true);
+      expect(noteField.value.disableClickCopy).toBe(false);
     }
 
     const restoredForEdit = itemPlaintextToKeyFormSections(item, messages, { includeEmptyFields: true });
     expect(restoredForEdit[0]?.fields.find((field) => field.id === "note")).toMatchObject({
       type: "multiline-text",
       value: "Secret note",
-      disableClickCopy: true,
+      disableClickCopy: false,
     });
+  });
+
+  it("omits disableClickCopy when left at default (disabled)", () => {
+    const sections = getDefaultSectionsForCategory("secure_note", messages).map((section) => ({
+      ...section,
+      fields: section.fields.map((field) =>
+        field.id === "note" ? { ...field, value: "Secret note" } : field,
+      ),
+    }));
+
+    const item = keyFormSectionsToItemPlaintext({
+      sections,
+      itemId: "item-secure-note-copy-default",
+      vaultId: "vault-1",
+      title: "Secure note",
+      categoryId: "secure_note",
+      nowMs: 1,
+    });
+
+    const noteField = item.fields.find((field) => field.id === "note");
+    expect(noteField?.value.kind).toBe("note");
+    if (noteField?.value.kind === "note") {
+      expect(noteField.value.disableClickCopy).toBeUndefined();
+    }
+  });
+
+  it("round-trips multiline rich-text editor preference (off)", () => {
+    const sections = getDefaultSectionsForCategory("secure_note", messages).map((section) => ({
+      ...section,
+      fields: section.fields.map((field) =>
+        field.id === "note"
+          ? { ...field, value: "## Note\n\n**bold**", richTextEditor: false }
+          : field,
+      ),
+    }));
+
+    const item = keyFormSectionsToItemPlaintext({
+      sections,
+      itemId: "item-secure-note-rich-1",
+      vaultId: "vault-1",
+      title: "Secure note",
+      categoryId: "secure_note",
+      nowMs: 1,
+    });
+
+    const noteField = item.fields.find((field) => field.id === "note");
+    expect(noteField?.value.kind).toBe("note");
+    if (noteField?.value.kind === "note") {
+      expect(noteField.value.richTextEditor).toBe(false);
+      expect(noteField.value.note).toBe("## Note\n\n**bold**");
+    }
+
+    const restoredForEdit = itemPlaintextToKeyFormSections(item, messages, { includeEmptyFields: true });
+    expect(restoredForEdit[0]?.fields.find((field) => field.id === "note")).toMatchObject({
+      type: "multiline-text",
+      value: "## Note\n\n**bold**",
+      richTextEditor: false,
+    });
+  });
+
+  it("omits richTextEditor when left at default (on)", () => {
+    const sections = getDefaultSectionsForCategory("secure_note", messages).map((section) => ({
+      ...section,
+      fields: section.fields.map((field) =>
+        field.id === "note" ? { ...field, value: "Plain markdown" } : field,
+      ),
+    }));
+
+    const item = keyFormSectionsToItemPlaintext({
+      sections,
+      itemId: "item-secure-note-rich-default",
+      vaultId: "vault-1",
+      title: "Secure note",
+      categoryId: "secure_note",
+      nowMs: 1,
+    });
+
+    const noteField = item.fields.find((field) => field.id === "note");
+    expect(noteField?.value.kind).toBe("note");
+    if (noteField?.value.kind === "note") {
+      expect(noteField.value.richTextEditor).toBeUndefined();
+    }
+
+    const restoredForEdit = itemPlaintextToKeyFormSections(item, messages, { includeEmptyFields: true });
+    expect(restoredForEdit[0]?.fields.find((field) => field.id === "note")).toMatchObject({
+      type: "multiline-text",
+      value: "Plain markdown",
+    });
+    expect(restoredForEdit[0]?.fields.find((field) => field.id === "note")?.richTextEditor).toBeUndefined();
   });
 
   it("normalizes legacy migrated note ids", () => {

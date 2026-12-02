@@ -48,6 +48,7 @@ import PurgeItemsConfirmPopup from "./PurgeItemsConfirmPopup";
 import { ItemsDetailPanelEmptyStateFill } from "./ItemsDetailPanelEmptyState";
 import ItemTagsReadonly from "./ItemTagsReadonly";
 import ItemRecordField from "./ItemRecordField";
+import { renderMultilineRichText } from "./renderMultilineRichText";
 import { downloadKeyFieldFileAttachment } from "../../api/key-field-files";
 import { useClientWebsiteIconSrc } from "../../items/faviconMode";
 import { useItemFaviconAttachmentUrl } from "../../items/useItemFaviconAttachmentUrl";
@@ -491,6 +492,7 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
             renderItemField={(props) => (
               <ItemRecordField {...props} t={t} excludeItemId={item.itemId} />
             )}
+            renderMultilineRichText={renderMultilineRichText}
           />
 
           {(item.tags ?? []).length > 0 ? (

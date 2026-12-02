@@ -912,6 +912,8 @@
   "web.keyForm.disableMask": "Masker uitschakelen",
   "web.keyForm.enableFullTextCopy": "Klikken om te kopiëren inschakelen",
   "web.keyForm.disableFullTextCopy": "Klikken om te kopiëren uitschakelen",
+  "web.keyForm.enableRichTextEditor": "Rich-text-editor inschakelen",
+  "web.keyForm.disableRichTextEditor": "Rich-text-editor uitschakelen",
   "web.keyForm.select.noOptions": "Geen items",
   "web.keyForm.select.enterEdit": "Naar bewerkingsmodus",
   "web.keyForm.select.exitEdit": "Bewerk-modus afsluiten",

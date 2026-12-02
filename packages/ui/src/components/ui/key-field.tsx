@@ -139,7 +139,7 @@ export function KeyFieldCopyIcon(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
-function CopySuccessIcon(props: React.SVGProps<SVGSVGElement>) {
+export function KeyFieldCopySuccessIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg
       width="16"
@@ -489,7 +489,7 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
     > | null>(null);
     const showCopySuccess = isCopied && copySuccessLabel != null;
     const currentCopyIcon = showCopySuccess
-      ? (copySuccessIcon ?? <CopySuccessIcon className="size-4" />)
+      ? (copySuccessIcon ?? <KeyFieldCopySuccessIcon className="size-4" />)
       : (copyIcon ?? <KeyFieldCopyIcon className="size-4" />);
 
     const multilineScrollMaxHeightPx =

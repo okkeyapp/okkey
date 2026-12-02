@@ -153,6 +153,13 @@ export { Input, type InputProps } from "./components/ui/input.js";
 export { Separator, type SeparatorProps } from "./components/ui/separator.js";
 export { Slider, type SliderProps } from "./components/ui/slider.js";
 export { Switch, type SwitchProps } from "./components/ui/switch.js";
+export {
+  MarkdownHtmlPreview,
+  markdownToSafeHtml,
+  preprocessRichMarkdown,
+  type MarkdownHtmlPreviewProps,
+  type MarkdownHtmlPreviewSurface,
+} from "./components/ui/markdown-html-preview.js";
 export { ScrollArea, ScrollBar } from "./components/ui/scroll-area.js";
 export {
   Popup,
@@ -173,6 +180,7 @@ export {
 export {
   KeyField,
   KeyFieldCopyIcon,
+  KeyFieldCopySuccessIcon,
   KeyForm,
   KeySection,
   keyFieldTypeOptions,

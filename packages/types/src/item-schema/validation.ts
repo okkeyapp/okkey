@@ -72,8 +72,13 @@ export function normalizeFieldValue(type: string, value: unknown): FieldValueV2 
         kind: "note",
         note: typeof value.note === "string" ? value.note : "",
       };
-      if (value.disableClickCopy === true) {
+      if (value.disableClickCopy === false) {
+        noteValue.disableClickCopy = false;
+      } else if (value.disableClickCopy === true) {
         noteValue.disableClickCopy = true;
+      }
+      if (value.richTextEditor === false) {
+        noteValue.richTextEditor = false;
       }
       return noteValue;
     }

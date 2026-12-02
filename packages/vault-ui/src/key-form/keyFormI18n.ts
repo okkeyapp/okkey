@@ -38,6 +38,8 @@ export type KeyFormEditorMessages = {
   disableMask: string;
   enableFullTextCopy: string;
   disableFullTextCopy: string;
+  enableRichTextEditor: string;
+  disableRichTextEditor: string;
   selectNoOptions: string;
   enterSelectEdit: string;
   exitSelectEdit: string;
@@ -316,6 +318,8 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
     disableMask: t("web.keyForm.disableMask"),
     enableFullTextCopy: t("web.keyForm.enableFullTextCopy"),
     disableFullTextCopy: t("web.keyForm.disableFullTextCopy"),
+    enableRichTextEditor: t("web.keyForm.enableRichTextEditor"),
+    disableRichTextEditor: t("web.keyForm.disableRichTextEditor"),
     selectNoOptions: t("web.keyForm.select.noOptions"),
     enterSelectEdit: t("web.keyForm.select.enterEdit"),
     exitSelectEdit: t("web.keyForm.select.exitEdit"),

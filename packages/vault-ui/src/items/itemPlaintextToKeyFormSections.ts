@@ -1286,8 +1286,18 @@ function toFormField(
           totpAlgorithm: normalizeTotpAlgorithm(field.value.algorithm ?? DEFAULT_TOTP_ALGORITHM),
         }
       : {}),
-    ...(type === "multiline-text" && field.value.kind === "note" && field.value.disableClickCopy
+    ...(type === "multiline-text" &&
+    field.value.kind === "note" &&
+    field.value.disableClickCopy === false
+      ? { disableClickCopy: false }
+      : {}),
+    ...(type === "multiline-text" &&
+    field.value.kind === "note" &&
+    field.value.disableClickCopy === true
       ? { disableClickCopy: true }
+      : {}),
+    ...(type === "multiline-text" && field.value.kind === "note" && field.value.richTextEditor === false
+      ? { richTextEditor: false }
       : {}),
     ...(selectField?.selectOptions ? { selectOptions: selectField.selectOptions } : {}),
     ...(type === "item"

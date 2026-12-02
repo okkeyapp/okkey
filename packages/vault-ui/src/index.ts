@@ -1,12 +1,15 @@
 export {
   KeyFormEditor,
   SIGN_IN_WITH_SECTION_ID,
+  isMultilineRichTextEditorEnabled,
+  isMultilineClickCopyDisabled,
   type KeyFormEditorSectionVariant,
   type KeyFormSelectOption,
   type KeyFormEditorField,
   type KeyFormEditorSection,
   type KeyFormEditorProps,
   type KeyFormItemFieldRenderProps,
+  type KeyFormMultilineRichTextRenderProps,
   type RecoveryCodesValueChange,
   type KeyFormUrlAutofillScope,
 } from "./key-form/KeyFormEditor.js";

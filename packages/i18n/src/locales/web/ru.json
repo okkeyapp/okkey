@@ -912,6 +912,8 @@
   "web.keyForm.disableMask": "Отключить маску",
   "web.keyForm.enableFullTextCopy": "Включить копирование по клику",
   "web.keyForm.disableFullTextCopy": "Отключить копирование по клику",
+  "web.keyForm.enableRichTextEditor": "Включить редактор",
+  "web.keyForm.disableRichTextEditor": "Отключить редактор",
   "web.keyForm.select.noOptions": "Нет пунктов",
   "web.keyForm.select.enterEdit": "Войти в режим редактирования",
   "web.keyForm.select.exitEdit": "Выйти из редактирования",

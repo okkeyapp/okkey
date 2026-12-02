@@ -912,6 +912,8 @@
   "web.keyForm.disableMask": "Disable mask",
   "web.keyForm.enableFullTextCopy": "Enable click-to-copy",
   "web.keyForm.disableFullTextCopy": "Disable click-to-copy",
+  "web.keyForm.enableRichTextEditor": "Enable rich text editor",
+  "web.keyForm.disableRichTextEditor": "Disable rich text editor",
   "web.keyForm.select.noOptions": "No items",
   "web.keyForm.select.enterEdit": "Enter edit mode",
   "web.keyForm.select.exitEdit": "Exit edit mode",

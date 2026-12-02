@@ -32,6 +32,7 @@ import {
   KeyFieldOverlayPanel,
   KeyForm,
   KeySection,
+  MarkdownHtmlPreview,
   ScrollArea,
   Separator,
   Slider,
@@ -143,8 +144,15 @@ export type KeyFormEditorField = {
   deletable?: boolean;
   required?: boolean;
   urlAutofillScope?: KeyFormUrlAutofillScope;
-  /** When true, view mode hides click-to-copy for multiline text. */
+  /**
+   * Multiline click-to-copy. Omitted / true = disabled (default); false = enabled.
+   */
   disableClickCopy?: boolean;
+  /**
+   * Multiline rich-text editor. Omitted / true = on (default); false = plain markdown textarea.
+   * TipTap is injected by web via `renderMultilineRichText`; extension uses HTML preview only.
+   */
+  richTextEditor?: boolean;
   selectOptions?: readonly KeyFormSelectOption[];
   /**
    * TOTP parameters from the stored item (or last pasted otpauth URI).
@@ -177,12 +185,39 @@ export type KeyFormItemFieldRenderProps = {
   className?: string;
 };
 
+export type KeyFormMultilineRichTextRenderProps = {
+  value: string;
+  onChange: (value: string) => void;
+  mode: KeyFormMode;
+  fieldId: string;
+  placeholder?: string;
+  autoFocus?: boolean;
+  /** KeyForm section surface — additional inverts code-block chrome. */
+  sectionVariant: KeyFormEditorSectionVariant;
+};
+
+/** Rich-text editor is on unless explicitly disabled. */
+export function isMultilineRichTextEditorEnabled(
+  field: Pick<KeyFormEditorField, "richTextEditor">,
+): boolean {
+  return field.richTextEditor !== false;
+}
+
+/** Click-to-copy is off unless explicitly enabled (`disableClickCopy: false`). */
+export function isMultilineClickCopyDisabled(
+  field: Pick<KeyFormEditorField, "disableClickCopy">,
+): boolean {
+  return field.disableClickCopy !== false;
+}
+
 export type KeyFormEditorSection = {
   id: string;
   variant: KeyFormEditorSectionVariant;
   title?: string;
   fields: KeyFormEditorField[];
 };
+
+const EMPTY_KEY_FORM_SECTIONS: readonly KeyFormEditorSection[] = [];
 
 export type KeyFormEditorProps = {
   initialSections?: readonly KeyFormEditorSection[];
@@ -224,6 +259,12 @@ export type KeyFormEditorProps = {
    * so vault-ui stays free of workspace item context.
    */
   renderItemField?: (props: KeyFormItemFieldRenderProps) => ReactNode;
+  /**
+   * Web-only TipTap editor for multiline rich text (edit mode).
+   * Extension / apps without TipTap omit this — view uses MarkdownHtmlPreview;
+   * edit falls back to a plain textarea.
+   */
+  renderMultilineRichText?: (props: KeyFormMultilineRichTextRenderProps) => ReactNode;
   /** When true, show "+ Sign in with" before "+ Add section" (login category). */
   enableSignInWithSection?: boolean;
 };
@@ -682,6 +723,47 @@ function DisableCopyIcon(props: SVGProps<SVGSVGElement>) {
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden {...props}>
       <path d="M12.9427 12.9435C12.6926 13.1933 12.3535 13.3336 12 13.3335H6.66671C6.31309 13.3335 5.97395 13.193 5.7239 12.943C5.47385 12.6929 5.33337 12.3538 5.33337 12.0002V6.66683C5.33337 6.2975 5.48337 5.9635 5.72604 5.72216M8.00004 5.3335H12C12.3537 5.3335 12.6928 5.47397 12.9428 5.72402C13.1929 5.97407 13.3334 6.31321 13.3334 6.66683V10.6668" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M10.6666 5.33317V3.99984C10.6666 3.64622 10.5262 3.30708 10.2761 3.05703C10.0261 2.80698 9.68691 2.6665 9.33329 2.6665H5.33329M3.05463 3.05984C2.81463 3.29984 2.66663 3.63317 2.66663 3.99984V9.33317C2.66663 9.68679 2.8071 10.0259 3.05715 10.276C3.3072 10.526 3.64634 10.6665 3.99996 10.6665H5.33329" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M2 2L14 14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Bold "B" mark — show when rich text is off (action: enable editor). */
+function EnableRichTextIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden {...props}>
+      <path
+        d="M4.66663 3.3335H8.66663C9.28546 3.3335 9.87896 3.57933 10.3165 4.01691C10.7541 4.4545 11 5.04799 11 5.66683C11 6.28567 10.7541 6.87916 10.3165 7.31674C9.87896 7.75433 9.28546 8.00016 8.66663 8.00016H4.66663V3.3335Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8.66663 8H9.33329C9.95213 8 10.5456 8.24583 10.9832 8.68342C11.4208 9.121 11.6666 9.71449 11.6666 10.3333C11.6666 10.9522 11.4208 11.5457 10.9832 11.9832C10.5456 12.4208 9.95213 12.6667 9.33329 12.6667H4.66663V8"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Bold "B" with slash — show when rich text is on (action: disable editor). */
+function DisableRichTextIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden {...props}>
+      <path
+        d="M5.99996 3.3335H8.66663C9.14749 3.33353 9.6166 3.48213 10.0098 3.75897C10.403 4.03581 10.701 4.42737 10.8632 4.88007C11.0253 5.33278 11.0436 5.82452 10.9156 6.28803C10.7876 6.75154 10.5195 7.16418 10.148 7.4695M7.99996 8.00016H4.66663V4.66683"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M11.4046 11.408C11.2078 11.7874 10.9105 12.1054 10.5452 12.3274C10.1799 12.5493 9.76072 12.6667 9.33329 12.6667H4.66663V8"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
       <path d="M2 2L14 14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -1676,6 +1758,10 @@ type SortableFieldProps = {
   countryLocale?: string;
   selectConfigureMode?: boolean;
   valuePlaceholder?: string;
+  /** Custom value slot (select / TipTap / MarkdownHtmlPreview). */
+  valueChildren?: ReactNode;
+  /** When true, skip whitespace-pre-wrap so HTML preview can flow normally. */
+  richTextPreview?: boolean;
 };
 
 function SortableItemFieldShell({
@@ -1776,6 +1862,8 @@ function SortableField({
   countryLocale,
   selectConfigureMode = false,
   valuePlaceholder,
+  valueChildren,
+  richTextPreview = false,
 }: SortableFieldProps) {
   const secretKind = getSecretKind(field);
   const isMultiLineSecret = field.type === "secret" && secretKind === "multi-line";
@@ -1799,6 +1887,7 @@ function SortableField({
         autoFocusValueRequest={autoFocusValueRequest}
       />
     ) : undefined;
+  const fieldValueChildren = valueChildren ?? selectFieldContent;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: field.id,
     data: {
@@ -1818,11 +1907,13 @@ function SortableField({
       label={fieldDisplayLabel(field, messages, section.id)}
       surfaceRounding={surfaceRounding}
       value={value}
-      children={selectFieldContent}
+      children={fieldValueChildren}
       mode={mode}
       editableLabel={field.editableLabel}
-      editableValue={typeof value === "string" && !isSelectField && !selectConfigureMode}
-      multilineValue={field.type === "multiline-text" || isMultiLineSecret}
+      editableValue={typeof value === "string" && !isSelectField && !selectConfigureMode && !valueChildren}
+      multilineValue={
+        (field.type === "multiline-text" || isMultiLineSecret) && !valueChildren
+      }
       secretMultilineValue={isMultiLineSecret}
       dateValue={dateValue}
       addressValue={addressValue}
@@ -1863,14 +1954,16 @@ function SortableField({
         section.variant === "primary" && hideBottomBorder && "border-b-transparent",
       )}
       valueClassName={
-        field.type === "multiline-text" ||
-        field.type === "note" ||
-        field.type === "address" ||
-        field.type === "recovery-codes" ||
-        isMultiLineSecret ||
-        selectConfigureMode
-          ? "whitespace-pre-wrap break-words"
-          : undefined
+        richTextPreview
+          ? "break-words"
+          : field.type === "multiline-text" ||
+              field.type === "note" ||
+              field.type === "address" ||
+              field.type === "recovery-codes" ||
+              isMultiLineSecret ||
+              selectConfigureMode
+            ? "whitespace-pre-wrap break-words"
+            : undefined
       }
       controlButtonClassName={section.variant === "additional" ? "hover:!bg-card" : undefined}
       copyValue={copyValue ?? field.copyValue}
@@ -1977,7 +2070,7 @@ function SortableSection({
 }
 
 export function KeyFormEditor({
-  initialSections = [],
+  initialSections = EMPTY_KEY_FORM_SECTIONS,
   mode = "edit",
   addSectionLabel = "Add section with field",
   addFieldLabel = "Add field",
@@ -1998,6 +2091,7 @@ export function KeyFormEditor({
   onCopyText,
   renderAfterSection,
   renderItemField,
+  renderMultilineRichText,
   enableSignInWithSection = false,
 }: KeyFormEditorProps) {
   const messages = messagesProp ?? englishKeyFormEditorMessages;
@@ -2018,6 +2112,15 @@ export function KeyFormEditor({
   const [sections, setSections] = useState<DemoSection[]>(() => [...initialSections]);
   const sectionsRef = useRef(sections);
   sectionsRef.current = sections;
+
+  // View mode is driven by props — keep local state in sync when plaintext reloads
+  // for the same itemId (extension/web detail panes remount only on itemId change).
+  useEffect(() => {
+    if (mode !== "view") {
+      return;
+    }
+    setSections([...initialSections]);
+  }, [mode, initialSections]);
 
   useEffect(() => {
     onSectionsChange?.(sections);
@@ -2947,8 +3050,24 @@ export function KeyFormEditor({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={6} className="min-w-[14rem] p-1" onCloseAutoFocus={handleFieldDropdownCloseAutoFocus}>
               <DropdownMenuItem onSelect={() => toggleMultilineCopy(section.id, field.id)}>
-                {field.disableClickCopy ? <EnableCopyIcon className="size-4" /> : <DisableCopyIcon className="size-4" />}
-                {field.disableClickCopy ? messages.enableFullTextCopy : messages.disableFullTextCopy}
+                {isMultilineClickCopyDisabled(field) ? (
+                  <EnableCopyIcon className="size-4" />
+                ) : (
+                  <DisableCopyIcon className="size-4" />
+                )}
+                {isMultilineClickCopyDisabled(field)
+                  ? messages.enableFullTextCopy
+                  : messages.disableFullTextCopy}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => toggleMultilineRichTextEditor(section.id, field.id)}>
+                {isMultilineRichTextEditorEnabled(field) ? (
+                  <DisableRichTextIcon className="size-4" />
+                ) : (
+                  <EnableRichTextIcon className="size-4" />
+                )}
+                {isMultilineRichTextEditorEnabled(field)
+                  ? messages.disableRichTextEditor
+                  : messages.enableRichTextEditor}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -3056,11 +3175,36 @@ export function KeyFormEditor({
         section.id === sectionId
           ? {
               ...section,
-              fields: section.fields.map((field) =>
-                field.id === fieldId && field.type === "multiline-text"
-                  ? { ...field, disableClickCopy: !field.disableClickCopy }
-                  : field,
-              ),
+              fields: section.fields.map((field) => {
+                if (field.id !== fieldId || field.type !== "multiline-text") {
+                  return field;
+                }
+                // Default is disabled; enabling stores false, disabling clears the flag.
+                return isMultilineClickCopyDisabled(field)
+                  ? { ...field, disableClickCopy: false }
+                  : { ...field, disableClickCopy: undefined };
+              }),
+            }
+          : section,
+      ),
+    );
+  }
+
+  function toggleMultilineRichTextEditor(sectionId: string, fieldId: string) {
+    setSections((current) =>
+      current.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              fields: section.fields.map((field) => {
+                if (field.id !== fieldId || field.type !== "multiline-text") {
+                  return field;
+                }
+                const enabled = isMultilineRichTextEditorEnabled(field);
+                return enabled
+                  ? { ...field, richTextEditor: false }
+                  : { ...field, richTextEditor: undefined };
+              }),
             }
           : section,
       ),
@@ -3501,7 +3645,9 @@ export function KeyFormEditor({
     const isCardField = field.type === "card";
     const isCardExpiryField = field.type === "card-expiry";
     const isPinFieldType = field.type === "pin";
-    const isMultilineCopyDisabled = field.type === "multiline-text" && field.disableClickCopy === true;
+    const isMultilineTextField = field.type === "multiline-text" || field.type === "note";
+    const isMultilineCopyDisabled =
+      isMultilineTextField && isMultilineClickCopyDisabled(field);
     const isRecoveryCodesField = field.type === "recovery-codes";
     const isFileField = field.type === "file";
     const isRecoveryCodesRevealed = isRecoveryCodesField && visibleRecoveryCodesIds.has(field.id);
@@ -3519,6 +3665,31 @@ export function KeyFormEditor({
       : valueForField(section, field);
     const fieldActions = renderActions(section, field);
     const fieldFloatingActions = renderFloatingActions(field);
+    const multilineStringValue = typeof fieldValue === "string" ? fieldValue : "";
+    const useRichMultiline =
+      isMultilineTextField && isMultilineRichTextEditorEnabled(field);
+    const richPreviewSurface = section.variant === "additional" ? "additional" : "primary";
+    // TipTap only while editing on web. View (web + extension) is sanitized HTML,
+    // including the code-block copy button.
+    const multilineRichValueChildren =
+      useRichMultiline && mode === "edit" && renderMultilineRichText
+        ? renderMultilineRichText({
+            value: multilineStringValue,
+            onChange: (next) => updateFieldValue(section.id, field.id, next),
+            mode,
+            fieldId: field.id,
+            placeholder: messages.fieldPlaceholders[fieldValuePlaceholderKey(field)],
+            autoFocus: activeValueFieldId === field.id,
+            sectionVariant: section.variant,
+          })
+        : useRichMultiline
+          ? (
+            <MarkdownHtmlPreview
+              markdown={multilineStringValue}
+              surface={richPreviewSurface}
+            />
+          )
+          : undefined;
 
     return (
       <SortableField
@@ -3541,6 +3712,8 @@ export function KeyFormEditor({
         showBottomBorder={section.variant === "additional" && activeDrag?.type === "field"}
         hideTopBorder={section.variant === "primary" && !section.title && isFirstField && !isFieldDraggingInSection}
         hideBottomBorder={section.variant === "primary" && isLastField && !hasAddFieldButton}
+        valueChildren={multilineRichValueChildren}
+        richTextPreview={Boolean(multilineRichValueChildren)}
         copyValue={
           isMultilineCopyDisabled || isRecoveryCodesRevealed || isRecoveryCodesExhausted || isFileField
             ? ""
@@ -3670,6 +3843,41 @@ export function KeyFormEditor({
       );
     }
 
+    const previewMultilineString = typeof fieldValue === "string" ? fieldValue : "";
+    const previewIsMultilineTextField = field.type === "multiline-text" || field.type === "note";
+    const previewUseRichMultiline =
+      previewIsMultilineTextField && isMultilineRichTextEditorEnabled(field);
+    const previewRichChildren =
+      previewUseRichMultiline && mode === "edit" && renderMultilineRichText
+        ? renderMultilineRichText({
+            value: previewMultilineString,
+            onChange: () => undefined,
+            mode,
+            fieldId: field.id,
+            placeholder: messages.fieldPlaceholders[fieldValuePlaceholderKey(field)],
+            sectionVariant: section.variant,
+          })
+        : previewUseRichMultiline
+          ? (
+            <MarkdownHtmlPreview
+              markdown={previewMultilineString}
+              surface={section.variant === "additional" ? "additional" : "primary"}
+            />
+          )
+          : undefined;
+    const previewValueChildren = isSelectField ? (
+      <KeyFormSelectField
+        field={field}
+        value={fieldValue}
+        mode={mode}
+        onValueChange={() => undefined}
+        placeholder={selectFieldPlaceholder(field, messages)}
+        emptyOptionsMessage={messages.selectNoOptions}
+      />
+    ) : (
+      previewRichChildren
+    );
+
     return (
       <KeyField
         label={fieldDisplayLabel(field, messages, section.id)}
@@ -3679,22 +3887,13 @@ export function KeyFormEditor({
             : surfaceRoundingForField(section, mode, fieldIndex, false)
         }
         value={fieldValue}
-        children={
-          isSelectField ? (
-            <KeyFormSelectField
-              field={field}
-              value={fieldValue}
-              mode={mode}
-              onValueChange={() => undefined}
-              placeholder={selectFieldPlaceholder(field, messages)}
-              emptyOptionsMessage={messages.selectNoOptions}
-            />
-          ) : undefined
-        }
+        children={previewValueChildren}
         mode={mode}
         editableLabel={field.editableLabel}
-        editableValue={typeof fieldValue === "string" && !isSelectField}
-        multilineValue={field.type === "multiline-text" || isMultiLineSecret}
+        editableValue={typeof fieldValue === "string" && !isSelectField && !previewRichChildren}
+        multilineValue={
+          (field.type === "multiline-text" || isMultiLineSecret) && !previewRichChildren
+        }
         secretMultilineValue={isMultiLineSecret}
         dateValue={field.type === "date"}
         addressValue={field.type === "address"}
@@ -3747,16 +3946,23 @@ export function KeyFormEditor({
         )}
         style={isDraggedField && activeDrag?.type === "field" && activeDrag.width ? { width: activeDrag.width } : undefined}
         valueClassName={
-          field.type === "multiline-text" ||
-          field.type === "note" ||
-          field.type === "address" ||
-          field.type === "recovery-codes" ||
-          isMultiLineSecret
-            ? "whitespace-pre-wrap break-words"
-            : undefined
+          previewRichChildren
+            ? "break-words"
+            : field.type === "multiline-text" ||
+                field.type === "note" ||
+                field.type === "address" ||
+                field.type === "recovery-codes" ||
+                isMultiLineSecret
+              ? "whitespace-pre-wrap break-words"
+              : undefined
         }
         controlButtonClassName={section.variant === "additional" ? "hover:!bg-card" : undefined}
-        copyValue={field.copyValue}
+        copyValue={
+          (field.type === "multiline-text" || field.type === "note") &&
+          isMultilineClickCopyDisabled(field)
+            ? ""
+            : field.copyValue
+        }
         copyLabel={isWebsiteField ? messages.openWebsite : undefined}
         copySuccessLabel={isWebsiteField ? null : messages.copied}
         copyIcon={field.type === "url" ? <OpenWebsiteIcon className="size-4" /> : undefined}

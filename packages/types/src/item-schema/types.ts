@@ -78,8 +78,15 @@ export interface FieldValueUrl {
 export interface FieldValueNote {
   kind: "note";
   note: string;
-  /** When true, view mode hides click-to-copy for the full multiline value. */
+  /**
+   * Multiline click-to-copy. Omitted / true = disabled (default); false = enabled.
+   */
   disableClickCopy?: boolean;
+  /**
+   * When false, multiline field uses a plain textarea (markdown source).
+   * Omitted / true = rich-text editor enabled (default).
+   */
+  richTextEditor?: boolean;
 }
 
 export interface FieldValueFile {
