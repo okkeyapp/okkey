@@ -64,8 +64,20 @@ vi.mock("../../items/WorkspaceItemsContext", () => ({
   }),
 }));
 
+vi.mock("../../auth/AuthVaultContext", () => ({
+  useAuthVault: () => ({ accessToken: "token" }),
+}));
+
 vi.mock("../../items/faviconMode", () => ({
   useClientWebsiteIconSrc: () => null,
+}));
+
+vi.mock("../../items/useItemFaviconAttachmentUrl", () => ({
+  useItemFaviconAttachmentUrl: () => ({ imageSrc: undefined, loading: false }),
+}));
+
+vi.mock("../../items/useResolvedVaultEncryptionKey", () => ({
+  useResolvedVaultEncryptionKey: () => null,
 }));
 
 vi.mock("./ItemRecordFavicon", () => ({

@@ -14,7 +14,10 @@ import { normalizeLinkedAccountItemIds } from "@okkey/vault-ui";
 import { Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useState, type SVGProps } from "react";
 
+import { useAuthVault } from "../../auth/AuthVaultContext";
 import { useClientWebsiteIconSrc } from "../../items/faviconMode";
+import { useItemFaviconAttachmentUrl } from "../../items/useItemFaviconAttachmentUrl";
+import { useResolvedVaultEncryptionKey } from "../../items/useResolvedVaultEncryptionKey";
 import { useWorkspaceItems } from "../../items/WorkspaceItemsContext";
 import { CapsuleSearchIcon } from "../capsules/capsuleIcons";
 import ItemRecordFavicon from "./ItemRecordFavicon";
@@ -24,6 +27,7 @@ export type SignInWithOption = {
   title: string;
   description: string;
   urls: string[];
+  vaultId: string;
   faviconId?: string;
 };
 
@@ -46,6 +50,16 @@ const addAccountFieldTypes: readonly KeyFieldTypeOption[] = [
 ];
 
 function SignInWithOptionRow({ option }: { option: SignInWithOption }) {
+  const { accessToken } = useAuthVault();
+  const vaultKey = useResolvedVaultEncryptionKey(option.vaultId);
+  const faviconUrl = useItemFaviconAttachmentUrl({
+    accessToken,
+    vaultKey,
+    vaultId: option.vaultId,
+    itemId: option.id,
+    faviconId: option.faviconId,
+    enabled: Boolean(vaultKey && option.faviconId),
+  });
   const clientIconSrc = useClientWebsiteIconSrc(option.urls, !option.faviconId);
   return (
     <>
@@ -53,7 +67,8 @@ function SignInWithOptionRow({ option }: { option: SignInWithOption }) {
         categoryId="login"
         title={option.title}
         faviconId={option.faviconId}
-        previewImageSrc={clientIconSrc}
+        previewImageSrc={faviconUrl.imageSrc ?? clientIconSrc}
+        previewLoading={faviconUrl.loading}
         size={20}
         alt=""
       />
@@ -116,6 +131,7 @@ export default function SignInWithField({
         title: record.title,
         description: record.description,
         urls: record.urls,
+        vaultId: record.vaultId,
         faviconId: record.faviconId,
       }))
       .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));

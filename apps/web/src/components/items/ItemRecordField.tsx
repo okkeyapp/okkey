@@ -21,7 +21,10 @@ import type { KeyFormItemFieldRenderProps } from "@okkey/vault-ui";
 import { forwardRef, useCallback, useMemo, useState, type ComponentPropsWithoutRef, type SVGProps } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import { useAuthVault } from "../../auth/AuthVaultContext";
 import { useClientWebsiteIconSrc } from "../../items/faviconMode";
+import { useItemFaviconAttachmentUrl } from "../../items/useItemFaviconAttachmentUrl";
+import { useResolvedVaultEncryptionKey } from "../../items/useResolvedVaultEncryptionKey";
 import { useWorkspaceItems } from "../../items/WorkspaceItemsContext";
 import { ITEM_QUERY_PARAM } from "../../routes/paths";
 import { CapsuleCheckIcon, CapsuleSearchIcon } from "../capsules/capsuleIcons";
@@ -35,6 +38,7 @@ export type ItemRecordOption = {
   description: string;
   categoryId: string;
   urls: string[];
+  vaultId: string;
   faviconId?: string;
 };
 
@@ -121,6 +125,16 @@ const itemFieldOverlayTriggerClassName =
   "pointer-events-none absolute inset-0 z-10 invisible group-hover/key-field:visible group-hover/key-field:pointer-events-auto focus-visible:outline-none";
 
 function ItemRecordOptionRow({ option }: { option: ItemRecordOption }) {
+  const { accessToken } = useAuthVault();
+  const vaultKey = useResolvedVaultEncryptionKey(option.vaultId);
+  const faviconUrl = useItemFaviconAttachmentUrl({
+    accessToken,
+    vaultKey,
+    vaultId: option.vaultId,
+    itemId: option.id,
+    faviconId: option.faviconId,
+    enabled: Boolean(vaultKey && option.faviconId),
+  });
   const clientIconSrc = useClientWebsiteIconSrc(option.urls, !option.faviconId);
   return (
     <>
@@ -128,7 +142,8 @@ function ItemRecordOptionRow({ option }: { option: ItemRecordOption }) {
         categoryId={option.categoryId}
         title={option.title}
         faviconId={option.faviconId}
-        previewImageSrc={clientIconSrc}
+        previewImageSrc={faviconUrl.imageSrc ?? clientIconSrc}
+        previewLoading={faviconUrl.loading}
         size={FAVICON_SIZE}
         alt=""
       />
@@ -317,6 +332,7 @@ export default function ItemRecordField({
         description: record.description,
         categoryId: record.categoryId,
         urls: record.urls,
+        vaultId: record.vaultId,
         faviconId: record.faviconId,
       }))
       .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
@@ -341,6 +357,7 @@ export default function ItemRecordField({
       description: record.description,
       categoryId: record.categoryId,
       urls: record.urls,
+      vaultId: record.vaultId,
       faviconId: record.faviconId,
     } satisfies ItemRecordOption;
   }, [itemId, records, selected]);

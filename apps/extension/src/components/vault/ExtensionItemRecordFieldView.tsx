@@ -1,7 +1,6 @@
 import type { ExtensionItemListRecord } from "@okkey/vault";
 import {
   ItemRecordFavicon,
-  LazyItemRecordFavicon,
   useItemFaviconAttachmentUrl,
   type KeyFormItemFieldRenderProps,
 } from "@okkey/vault-ui";
@@ -89,7 +88,7 @@ function LinkedItemFavicon(props: {
   );
 
   return (
-    <LazyItemRecordFavicon
+    <ItemRecordFavicon
       categoryId={props.record.categoryId}
       title={props.record.title}
       faviconId={props.record.faviconId}
