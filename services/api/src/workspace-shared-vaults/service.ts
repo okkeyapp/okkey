@@ -220,7 +220,19 @@ export class WorkspaceSharedVaultsService {
     }
 
     const workspace = await this.requireWorkspaceAccess(workspaceId, actorId);
-    if (!workspaceHasPlanFeature(this.config, workspace, "sharedVaults")) {
+    const sharedVaultWrite = workspacePlanFeatureWriteDecision(
+      this.config,
+      workspace,
+      "sharedVaults",
+    );
+    if (!sharedVaultWrite.allowed) {
+      if (sharedVaultWrite.code === "PLAN_LICENSE_LAPSED") {
+        throw new WorkspaceSharedVaultsServiceError(
+          sharedVaultWrite.code,
+          sharedVaultWrite.status,
+          sharedVaultWrite.message,
+        );
+      }
       throw new WorkspaceSharedVaultsServiceError(
         "PLAN_FEATURE_REQUIRED",
         403,

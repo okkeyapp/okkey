@@ -93,10 +93,78 @@ export const ENTERPRISE_MODULE_FEATURES = [
   "monitoring",
 ] as const satisfies readonly PlanFeature[];
 
+/**
+ * Core seat / shared-vault growth features that soft-lock on a self-hosted license lapse.
+ * Existing shared vaults and members stay readable; creates and shared-vault item writes
+ * are rejected with {@link PLAN_LICENSE_LAPSED}. Personal vaults are not gated by this set.
+ */
+export const LICENSE_GROWTH_FEATURES = [
+  "sharedVaults",
+  "additionalWorkspaceMembers",
+] as const satisfies readonly PlanFeature[];
+
 const ENTERPRISE_MODULE_FEATURE_SET: ReadonlySet<string> = new Set(ENTERPRISE_MODULE_FEATURES);
+const LICENSE_GROWTH_FEATURE_SET: ReadonlySet<string> = new Set(LICENSE_GROWTH_FEATURES);
 
 export function isEnterpriseModuleFeature(feature: PlanFeature): boolean {
   return ENTERPRISE_MODULE_FEATURE_SET.has(feature);
+}
+
+export function isLicenseGrowthFeature(feature: PlanFeature): boolean {
+  return LICENSE_GROWTH_FEATURE_SET.has(feature);
+}
+
+/** Pre-expiry admin banner windows (inclusive day thresholds). */
+export type LicenseExpiryBannerThreshold = 30 | 7 | 1;
+
+const MS_PER_UTC_DAY = 24 * 60 * 60 * 1000;
+
+/** UTC calendar date as epoch-ms at 00:00:00.000Z (timezone-safe day math). */
+export function utcCalendarDayMs(epochMs: number): number {
+  const date = new Date(epochMs);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+/**
+ * Whole UTC calendar days from `now` until the license end date.
+ * Positive = not yet expired; `0` = expiry day; negative = already past.
+ * Returns `null` when `expiresAtIso` is missing or unparseable.
+ */
+export function licenseExpiryDaysRemaining(
+  expiresAtIso: string | null | undefined,
+  nowMs: number = Date.now(),
+): number | null {
+  if (typeof expiresAtIso !== "string" || expiresAtIso.trim() === "") {
+    return null;
+  }
+  const expiresMs = Date.parse(expiresAtIso);
+  if (!Number.isFinite(expiresMs)) {
+    return null;
+  }
+  return Math.round((utcCalendarDayMs(expiresMs) - utcCalendarDayMs(nowMs)) / MS_PER_UTC_DAY);
+}
+
+/**
+ * Which pre-expiry banner to show for admins.
+ * Windows: 30…8 → 30, 7…2 → 7, 1 → 1. Outside (31+, 0, past) → null
+ * (0 / past use the existing lapsed note instead).
+ */
+export function resolveLicenseExpiryBannerThreshold(
+  daysRemaining: number | null | undefined,
+): LicenseExpiryBannerThreshold | null {
+  if (daysRemaining == null || !Number.isFinite(daysRemaining)) {
+    return null;
+  }
+  if (daysRemaining > 30 || daysRemaining <= 0) {
+    return null;
+  }
+  if (daysRemaining > 7) {
+    return 30;
+  }
+  if (daysRemaining > 1) {
+    return 7;
+  }
+  return 1;
 }
 
 /** How a plan feature applies: full use, installed-but-unpaid, or absent. */
@@ -155,7 +223,8 @@ export type PlanEntitlementOptions = {
    * Applies when `deploymentMode` is `self_hosted` and the plugin reported a
    * lapse — independent of {@link enterpriseModulesActive} / verification.
    * Leave unset by default (fail-closed). When set, create/update of
-   * {@link ENTERPRISE_MODULE_FEATURES} is lapsed and quotas fall back to self-hosted FREE.
+   * {@link ENTERPRISE_MODULE_FEATURES} and {@link LICENSE_GROWTH_FEATURES} is lapsed
+   * and quotas fall back to self-hosted FREE.
    */
   enterpriseLicenseLapsed?: boolean | null;
 };
@@ -452,6 +521,11 @@ export function planFeatureAccess(
     }
   }
   if (base) {
+    // FREE still grants shared vaults / member seats, but a self-hosted lapse
+    // soft-locks growth (new vaults, invites, shared-vault item writes).
+    if (isSelfHostedEnterpriseLicenseLapsed(options) && isLicenseGrowthFeature(feature)) {
+      return "lapsed";
+    }
     return "granted";
   }
   if (

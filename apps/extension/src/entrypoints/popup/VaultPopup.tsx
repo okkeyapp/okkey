@@ -72,6 +72,10 @@ import {
   ExtensionItemDetailPane,
 } from "../../components/vault/ExtensionItemDetailPane";
 import {
+  extensionSharedVaultItemsReadOnly,
+  syncExtensionEnterpriseLicenseState,
+} from "../../lib/enterpriseLicenseState";
+import {
   ExtensionItemsListPane,
   getActiveCategoryLabel,
   type ExtensionListFilter,
@@ -886,6 +890,10 @@ export function VaultPopup(props: VaultPopupProps) {
     };
   }, [loadWorkspaces, onUnauthorized, t]);
 
+  useEffect(() => {
+    void syncExtensionEnterpriseLicenseState(apiBaseUrl);
+  }, [apiBaseUrl]);
+
   // Mirror web WorkspaceFoldersContext: folder sync is independent of item read
   // so an items failure cannot wipe the sidebar, and share-C / crypto are ready
   // before personal-events decrypt. Skip while painting from the offline cache.
@@ -1054,13 +1062,16 @@ export function VaultPopup(props: VaultPopupProps) {
 
   const canDeleteItem = useCallback(
     (vaultId: string, itemCreatedByUserId?: string | null) => {
+      if (extensionSharedVaultItemsReadOnly() && !personalVaultIds.has(vaultId)) {
+        return false;
+      }
       if (!profilesReady) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId, itemCreatedByUserId);
       return ctx ? profileAllowsEntriesDelete(ctx) : false;
     },
-    [buildPermitsContext, profilesReady],
+    [buildPermitsContext, personalVaultIds, profilesReady],
   );
 
   const canUseFunction = useCallback(
@@ -1773,6 +1784,15 @@ export function VaultPopup(props: VaultPopupProps) {
                 canFavorite={
                   serverOffline ? true : canUseFunction(selectedItem.vaultId, "favorite")
                 }
+                canEdit={
+                  serverOffline
+                    ? true
+                    : !(
+                        extensionSharedVaultItemsReadOnly() &&
+                        selectedVault != null &&
+                        !selectedVault.isPersonal
+                      )
+                }
                 canDelete={
                   serverOffline
                     ? true
@@ -1782,7 +1802,13 @@ export function VaultPopup(props: VaultPopupProps) {
                       )
                 }
                 canArchive={
-                  serverOffline ? true : canUseFunction(selectedItem.vaultId, "archive")
+                  serverOffline
+                    ? true
+                    : extensionSharedVaultItemsReadOnly() &&
+                        selectedVault != null &&
+                        !selectedVault.isPersonal
+                      ? false
+                      : canUseFunction(selectedItem.vaultId, "archive")
                 }
                 canChangeFolder={!selectedItem.deleted}
                 actionsDisabledReason={serverOffline ? offlineActionRequiresServer : null}

@@ -20,6 +20,8 @@ import AdditionalMembersUpsell from "./AdditionalMembersUpsell";
 import MembersListCard from "./MembersListCard";
 import MembersSectionHeader from "./MembersSectionHeader";
 import { canInviteAdditionalWorkspaceMembers } from "./membersPlanAccess";
+import LapsedLicenseNote from "../../../../plan/LapsedLicenseNote";
+import { webPlanFeatureAccess } from "../../../../workspace/planEntitlements";
 
 type WorkspaceSettingsMembersSectionProps = {
   workspaceId: string;
@@ -43,6 +45,8 @@ export default function WorkspaceSettingsMembersSection({
   const [members, setMembers] = useState<WorkspaceMemberDto[]>([]);
 
   const canManageAdditional = canInviteAdditionalWorkspaceMembers(workspace);
+  const membersAccess = webPlanFeatureAccess(workspace, "additionalWorkspaceMembers");
+  const membersLapsed = membersAccess === "lapsed";
 
   const load = useCallback(async () => {
     if (!core) {
@@ -88,7 +92,11 @@ export default function WorkspaceSettingsMembersSection({
     [navigate, location.pathname, location.search],
   );
 
-  const additionalMembersUpsell = <AdditionalMembersUpsell t={t} />;
+  const additionalMembersUpsell = membersLapsed ? (
+    <LapsedLicenseNote t={t} variant="growth" />
+  ) : (
+    <AdditionalMembersUpsell t={t} />
+  );
 
   return (
     <div className="flex flex-col gap-9">
@@ -119,6 +127,8 @@ export default function WorkspaceSettingsMembersSection({
               onMemberClick={openOwnerMemberCard}
             />
           ) : null}
+
+          {membersLapsed ? <LapsedLicenseNote t={t} variant="growth" /> : null}
 
           <AdditionalMembersSection
             workspaceId={workspaceId}

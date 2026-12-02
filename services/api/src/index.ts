@@ -633,6 +633,10 @@ async function main(): Promise<void> {
       enterpriseModulesActive: enterpriseModulesActive(),
       enterpriseLicenseManagementAvailable: enterpriseLicenseManagementAvailable(),
       deploymentMode: publicDeploymentMode(),
+      // Soft-lock + expiry for client banners / shared-vault read-only UI.
+      // Expiry is null until the enterprise plugin publishes a date.
+      enterpriseLicenseLapsed: config.enterpriseLicenseLapsed === true,
+      enterpriseLicenseExpiresAt: config.enterpriseLicenseExpiresAt,
       requestId: ctx.requestId,
     });
   });

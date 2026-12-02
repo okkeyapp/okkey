@@ -49,7 +49,10 @@ import {
   PlanQuotaExceededError,
   type WorkspaceStorageQuotaService,
 } from "../storage-quota/service.ts";
-import { evaluateSharedVaultItemCreateGate } from "./shared-vault-item-create-gate.ts";
+import {
+  evaluateSharedVaultItemWriteGate,
+  type SharedVaultItemMutation,
+} from "./shared-vault-item-write-gate.ts";
 
 const SYNC_EVENT_TYPES = new Set([
   "ITEM_CREATE",
@@ -603,8 +606,12 @@ export class SyncService {
     if (!SYNC_EVENT_TYPES.has(input.eventType)) {
       throw new SyncServiceError("SYNC_INVALID_EVENT_TYPE", 400, "invalid eventType");
     }
-    if (input.eventType === "ITEM_CREATE") {
-      await this.assertSharedVaultItemCreateAllowed(vault);
+    if (
+      input.eventType === "ITEM_CREATE" ||
+      input.eventType === "ITEM_UPDATE" ||
+      input.eventType === "ITEM_DELETE"
+    ) {
+      await this.assertSharedVaultItemMutationAllowed(vault, input.eventType);
     }
     if (!Number.isInteger(input.baseVersion) || input.baseVersion < 0) {
       throw new SyncServiceError(
@@ -937,10 +944,14 @@ export class SyncService {
   }
 
   /**
-   * When `sharedVaults` is off, existing shared vaults stay readable/editable,
-   * but new items / move-into shared must be denied.
+   * Shared-vault item CREATE / UPDATE / DELETE:
+   * - self-hosted license lapse → 402 (read-only shared vaults; personal unaffected)
+   * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE stay allowed
    */
-  private async assertSharedVaultItemCreateAllowed(vault: VaultRecord): Promise<void> {
+  private async assertSharedVaultItemMutationAllowed(
+    vault: VaultRecord,
+    eventType: SharedVaultItemMutation,
+  ): Promise<void> {
     if (vault.isPersonal) {
       return;
     }
@@ -962,10 +973,11 @@ export class SyncService {
         : {}),
     };
     const workspace = await this.workspaces.findById(vault.workspaceId);
-    const decision = evaluateSharedVaultItemCreateGate({
+    const decision = evaluateSharedVaultItemWriteGate({
       vault,
       workspace,
       config: planConfig,
+      eventType,
     });
     if (!decision.ok) {
       throw new SyncServiceError(decision.code, decision.statusCode, decision.message);

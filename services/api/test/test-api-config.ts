@@ -57,6 +57,7 @@ export function createTestApiConfig(overrides: Partial<ApiConfig> = {}): ApiConf
     enterpriseModulesPath: "",
     enterpriseLicenseVerified: false,
     enterpriseLicenseLapsed: false,
+    enterpriseLicenseExpiresAt: null,
     snowflakeNodeId: 1,
     port: 4000,
     logLevel: "debug",
