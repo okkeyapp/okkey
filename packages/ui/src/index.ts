@@ -198,6 +198,8 @@ export {
   formControlTextClassName,
   inputLikeControlClassName,
   segmentedControlTabClassName,
+  formControlRestingShadowClassName,
+  keyFieldAdditionalOverlayBgClassName,
   mutedSurfaceActiveBgClassName,
   mutedSurfaceActiveBgImportantClassName,
   mutedSurfaceHoverBgClassName,

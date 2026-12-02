@@ -7,6 +7,7 @@ import {
 } from "@okkey/vault-ui";
 import {
   cn,
+  keyFieldAdditionalOverlayBgClassName,
   mutedSurfaceHoverBgClassName,
   type KeyFieldSurfaceRounding,
 } from "@okkey/ui";
@@ -166,7 +167,7 @@ export function ExtensionItemRecordFieldView({
           <span
             className={cn(
               keyFieldOverlayActionClassName,
-              isAdditional ? "bg-secondary" : keyFieldOverlayActionBgClassName,
+              isAdditional ? keyFieldAdditionalOverlayBgClassName : keyFieldOverlayActionBgClassName,
             )}
           >
             <span className={keyFieldOverlayActionRowClassName}>

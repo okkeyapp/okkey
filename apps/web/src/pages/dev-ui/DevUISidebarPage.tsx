@@ -43,7 +43,7 @@ export default function DevUISidebarPage() {
           <div className="relative flex h-[min(640px,75vh)] min-h-[360px] w-max min-w-full">
             <OkkeyAppSidebar className="h-full min-h-0">
               <OkkeyAppSidebarToolbar />
-              <div className="mt-2 mr-2 mb-2 flex min-h-0 flex-1 items-center justify-center rounded-xl bg-background px-6 text-sm text-muted-foreground shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]">
+              <div className="mt-2 mr-2 mb-2 flex min-h-0 flex-1 items-center justify-center rounded-xl bg-background px-6 text-sm text-muted-foreground shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-none">
                 Main content
               </div>
             </OkkeyAppSidebar>

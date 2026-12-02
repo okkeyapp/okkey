@@ -13,6 +13,7 @@ import {
   ScrollArea,
   cn,
   getKeyFieldSurfaceRounding,
+  keyFieldAdditionalOverlayBgClassName,
   mutedSurfaceHoverBgClassName,
   type KeyFieldSurfaceRounding,
 } from "@okkey/ui";
@@ -403,7 +404,7 @@ export default function ItemRecordField({
             <span
               className={cn(
                 itemFieldOverlayActionClassName,
-                sectionVariant === "additional" && "bg-secondary",
+                sectionVariant === "additional" && keyFieldAdditionalOverlayBgClassName,
               )}
             >
               <span className={itemFieldOverlayActionRowClassName}>

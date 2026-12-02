@@ -41,6 +41,7 @@ import {
   TooltipTrigger,
   cn,
   getKeyFieldSurfaceRounding,
+  keyFieldAdditionalOverlayBgClassName,
   keyFormAdditionalFieldBorderClassName,
   mutedSurfaceActiveBgClassName,
   mutedSurfaceHoverBgClassName,
@@ -1884,7 +1885,9 @@ function SortableField({
       copyHoverActiveClassName={
         section.variant === "additional" ? mutedSurfaceActiveBgClassName : "bg-secondary"
       }
-      copyTextClassName={section.variant === "additional" ? "bg-secondary" : undefined}
+      copyTextClassName={
+        section.variant === "additional" ? keyFieldAdditionalOverlayBgClassName : undefined
+      }
       onCopyAction={onCopyAction}
       onLabelChange={onLabelChange}
       onValueChange={onValueChange}
@@ -3764,7 +3767,9 @@ export function KeyFormEditor({
         copyHoverActiveClassName={
           section.variant === "additional" ? mutedSurfaceActiveBgClassName : "bg-secondary"
         }
-        copyTextClassName={section.variant === "additional" ? "bg-secondary" : undefined}
+        copyTextClassName={
+          section.variant === "additional" ? keyFieldAdditionalOverlayBgClassName : undefined
+        }
         onCopyAction={field.type === "url" ? openWebsite : undefined}
       />
     );
