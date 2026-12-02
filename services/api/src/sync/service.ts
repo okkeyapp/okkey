@@ -31,7 +31,12 @@ import type {
 import type { VaultItemSoftDeletesRepository } from "../storage/vault-item-soft-deletes.ts";
 import type { UsersRepository } from "../storage/repositories.ts";
 import type { ApiConfig } from "../config.ts";
-import { SYNC_EVENTS_BATCH_MAX } from "@okkey/types";
+import {
+  PLAN_LICENSE_LAPSED,
+  PLAN_LICENSE_LAPSED_MESSAGE,
+  PLAN_LICENSE_LAPSED_STATUS,
+  SYNC_EVENTS_BATCH_MAX,
+} from "@okkey/types";
 import {
   decodeEncryptedBlobFromStorage,
   mergeEncryptedBlobMeta,
@@ -947,6 +952,7 @@ export class SyncService {
    * Shared-vault item CREATE / UPDATE / DELETE:
    * - self-hosted license lapse → 402 (read-only shared vaults; personal unaffected)
    * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE stay allowed
+   * Unit fixtures without a workspaces repo keep UPDATE/DELETE ungated (pre-TSK-275).
    */
   private async assertSharedVaultItemMutationAllowed(
     vault: VaultRecord,
@@ -954,13 +960,6 @@ export class SyncService {
   ): Promise<void> {
     if (vault.isPersonal) {
       return;
-    }
-    if (!this.workspaces) {
-      throw new SyncServiceError(
-        "PLAN_FEATURE_REQUIRED",
-        403,
-        "shared vaults are not available on this plan",
-      );
     }
     const planConfig: PlanEntitlementRuntimeConfig = {
       deploymentMode: this.config.deploymentMode,
@@ -972,6 +971,30 @@ export class SyncService {
         ? { enterpriseLicenseLapsed: true }
         : {}),
     };
+
+    // Lapse soft-lock does not need a workspace row — config flag is enough.
+    if (
+      planConfig.deploymentMode === "self_hosted" &&
+      planConfig.enterpriseLicenseLapsed === true
+    ) {
+      throw new SyncServiceError(
+        PLAN_LICENSE_LAPSED,
+        PLAN_LICENSE_LAPSED_STATUS,
+        PLAN_LICENSE_LAPSED_MESSAGE,
+      );
+    }
+
+    if (eventType !== "ITEM_CREATE") {
+      return;
+    }
+
+    if (!this.workspaces) {
+      throw new SyncServiceError(
+        "PLAN_FEATURE_REQUIRED",
+        403,
+        "shared vaults are not available on this plan",
+      );
+    }
     const workspace = await this.workspaces.findById(vault.workspaceId);
     const decision = evaluateSharedVaultItemWriteGate({
       vault,

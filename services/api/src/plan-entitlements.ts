@@ -2,6 +2,7 @@ import {
   getPlanQuotaLimits,
   hasPlanFeature,
   planEntitlementOptionsFromWorkspace,
+  planFeatureReadable,
   planFeatureWriteDecision,
   type PlanEntitlementOptions,
   type PlanFeature,
@@ -106,6 +107,23 @@ export function workspaceHasPlanFeature(
   feature: PlanFeature,
 ): boolean {
   return hasPlanFeature(
+    workspace.planTier,
+    feature,
+    workspacePlanEntitlementOptions(config, workspace),
+  );
+}
+
+/**
+ * True for granted and soft-locked (lapsed) features — list / manage existing
+ * rows. Creates still use {@link workspaceHasPlanFeature} /
+ * {@link workspacePlanFeatureWriteDecision}.
+ */
+export function workspacePlanFeatureReadable(
+  config: PlanEntitlementRuntimeConfig,
+  workspace: WorkspacePlanEntitlementSource,
+  feature: PlanFeature,
+): boolean {
+  return planFeatureReadable(
     workspace.planTier,
     feature,
     workspacePlanEntitlementOptions(config, workspace),

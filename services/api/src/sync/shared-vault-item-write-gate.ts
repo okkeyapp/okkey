@@ -8,7 +8,6 @@ import {
 import type { VaultRecord, WorkspaceRecord } from "../storage/repositories.ts";
 import {
   workspaceHasPlanFeature,
-  workspacePlanEntitlementOptions,
   workspacePlanFeatureWriteDecision,
   type PlanEntitlementRuntimeConfig,
 } from "../plan-entitlements.ts";
@@ -42,17 +41,14 @@ export function evaluateSharedVaultItemWriteGate(input: {
   if (input.vault.isPersonal) {
     return { ok: true };
   }
-  if (!input.workspace) {
-    return {
-      ok: false,
-      code: "WORKSPACE_NOT_FOUND",
-      statusCode: 404,
-      message: "workspace not found",
-    };
-  }
 
-  const entitlementOptions = workspacePlanEntitlementOptions(input.config, input.workspace);
-  if (isSelfHostedEnterpriseLicenseLapsed(entitlementOptions)) {
+  // Soft-lock from config alone (workspace row optional for UPDATE/DELETE fixtures).
+  if (
+    isSelfHostedEnterpriseLicenseLapsed({
+      deploymentMode: input.config.deploymentMode,
+      enterpriseLicenseLapsed: input.config.enterpriseLicenseLapsed === true,
+    })
+  ) {
     return {
       ok: false,
       code: PLAN_LICENSE_LAPSED,
@@ -63,6 +59,15 @@ export function evaluateSharedVaultItemWriteGate(input: {
 
   if (input.eventType !== "ITEM_CREATE") {
     return { ok: true };
+  }
+
+  if (!input.workspace) {
+    return {
+      ok: false,
+      code: "WORKSPACE_NOT_FOUND",
+      statusCode: 404,
+      message: "workspace not found",
+    };
   }
 
   const write = workspacePlanFeatureWriteDecision(input.config, input.workspace, "sharedVaults");

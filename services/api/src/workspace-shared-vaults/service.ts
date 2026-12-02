@@ -2,6 +2,7 @@ import { generateEntityId, isEntityId } from "../entity-id.ts";
 import {
   workspaceGetPlanQuotaLimits,
   workspaceHasPlanFeature,
+  workspacePlanFeatureReadable,
   workspacePlanFeatureWriteDecision,
   type PlanEntitlementRuntimeConfig,
   type WorkspacePlanEntitlementSource,
@@ -404,7 +405,7 @@ export class WorkspaceSharedVaultsService {
       if (vault.ownerId !== actorId && workspace.ownerId !== actorId) {
         throw new WorkspaceSharedVaultsServiceError("ACCESS_DENIED", 403, "access denied");
       }
-    } else if (!workspaceHasPlanFeature(this.config, workspace, "sharedVaults")) {
+    } else if (!workspacePlanFeatureReadable(this.config, workspace, "sharedVaults")) {
       throw new WorkspaceSharedVaultsServiceError(
         "PLAN_FEATURE_REQUIRED",
         403,
@@ -655,7 +656,9 @@ export class WorkspaceSharedVaultsService {
       throw new WorkspaceSharedVaultsServiceError("BAD_REQUEST", 400, "personal vault access cannot be updated");
     }
     const workspace = await this.requireWorkspaceAccess(vault.workspaceId, actorId);
-    if (!workspaceHasPlanFeature(this.config, workspace, "sharedVaults")) {
+    // Existing shared vaults stay manageable when soft-locked (lapsed); creates use
+    // the write decision. Custom profiles still return PLAN_LICENSE_LAPSED below.
+    if (!workspacePlanFeatureReadable(this.config, workspace, "sharedVaults")) {
       throw new WorkspaceSharedVaultsServiceError(
         "PLAN_FEATURE_REQUIRED",
         403,
