@@ -33,14 +33,23 @@ export function writeLicenseRequestSentAt(workspaceId: string, iso: string): voi
   }
 }
 
+/**
+ * BCP-47 tag for the compact sent-at stamp.
+ * English keeps `en-GB` (day-first, historical); every other app locale uses {@link intlLocaleTag}.
+ */
+export function licenseRequestSentAtIntlTag(locale: string): string {
+  if (locale === "en") {
+    return "en-GB";
+  }
+  return intlLocaleTag(locale);
+}
+
 export function formatLicenseRequestSentAt(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  // Day-first compact stamp: RU via intl map; English keeps en-GB (historical).
-  const tag = locale === "en" ? "en-GB" : intlLocaleTag(locale);
-  return new Intl.DateTimeFormat(tag, {
+  return new Intl.DateTimeFormat(licenseRequestSentAtIntlTag(locale), {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
