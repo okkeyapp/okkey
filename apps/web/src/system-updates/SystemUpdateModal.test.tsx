@@ -146,13 +146,49 @@ describe("system update popup", () => {
     expect(screen.getByRole("heading", { name: "Offline package" })).toBeInTheDocument();
   });
 
-  it("shows a muted notice when online updates are disabled by the server administrator", () => {
-    renderModal(status({ isolated: true, updates: [] }));
+  it("shows installed versions in isolated mode while keeping online update actions hidden", () => {
+    renderModal(
+      status({
+        isolated: true,
+        updates: [],
+        currentVersion: "1.0.0",
+        commitSha: "6e6ee86abcdef0123456789abcdef0123456789",
+        enterpriseCommitSha: "abcdef0123456789abcdef0123456789abcdef01",
+        components: [
+          {
+            component: "okkey",
+            installedVersion: "1.0.0",
+            update: null,
+            checkError: null,
+            feedConfigured: true,
+            minCoreVersion: null,
+            releaseNotesUrl: null,
+          },
+          {
+            component: "enterprise",
+            installedVersion: "1.0.0",
+            update: null,
+            checkError: null,
+            feedConfigured: true,
+            minCoreVersion: null,
+            releaseNotesUrl: null,
+          },
+        ],
+      }),
+    );
     expect(screen.getByTestId("system-update-online-disabled")).toHaveTextContent(
       "Online updates are disabled by the server administrator. Use an offline package below.",
     );
-    expect(screen.queryByTestId("system-update-row-okkey")).not.toBeInTheDocument();
+    const okkeyRow = screen.getByTestId("system-update-row-okkey");
+    expect(okkeyRow).toHaveTextContent("Current version 1.0.0 (6e6ee86a)");
+    expect(okkeyRow).not.toHaveTextContent("enterprise");
+    expect(okkeyRow).not.toHaveTextContent("abcdef01");
+    expect(screen.getByTestId("system-update-row-enterprise")).toHaveTextContent(
+      "Current version 1.0.0 (abcdef01)",
+    );
     expect(screen.queryByTestId("system-update-apply-all")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("system-update-apply-okkey")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("system-update-apply-enterprise")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Offline package" })).toBeInTheDocument();
   });
 
@@ -185,11 +221,12 @@ describe("system update popup", () => {
         ],
       }),
     );
-    expect(screen.getByTestId("system-update-row-okkey")).toHaveTextContent(
-      "Current version 1.0.0-betta.3 (core 6e6ee86 · enterprise abcdef0)",
-    );
+    const okkeyRow = screen.getByTestId("system-update-row-okkey");
+    expect(okkeyRow).toHaveTextContent("Current version 1.0.0-betta.3 (6e6ee86a)");
+    expect(okkeyRow).not.toHaveTextContent("enterprise");
+    expect(okkeyRow).not.toHaveTextContent("abcdef01");
     expect(screen.getByTestId("system-update-row-enterprise")).toHaveTextContent(
-      "Current version 1.0.0-betta.3 (abcdef0)",
+      "Current version 1.0.0-betta.3 (abcdef01)",
     );
   });
 
@@ -215,7 +252,7 @@ describe("system update popup", () => {
       }),
     );
     expect(screen.getByTestId("system-update-row-okkey")).toHaveTextContent(
-      "Current version 0.0.0-dev (6e6ee86)",
+      "Current version 0.0.0-dev (6e6ee86a)",
     );
   });
 
@@ -242,7 +279,7 @@ describe("system update popup", () => {
       }),
     );
     const row = screen.getByTestId("system-update-row-okkey");
-    expect(row).toHaveTextContent("Current version 0.0.0-dev (6e6ee86)");
+    expect(row).toHaveTextContent("Current version 0.0.0-dev (6e6ee86a)");
     expect(row).not.toHaveTextContent("enterprise");
     expect(screen.queryByTestId("system-update-row-enterprise")).not.toBeInTheDocument();
   });
