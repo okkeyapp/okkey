@@ -39,10 +39,10 @@ if (!/OKKEY_API_PUBLIC_URL/.test(entrypoint)) {
   fail("apps/web/docker/docker-entrypoint.sh must read OKKEY_API_PUBLIC_URL at runtime");
 }
 
-const clientSrc = read("apps/web/src/api/client.ts");
-if (!/import\.meta\.env\.PROD\s*\?\s*""\s*:\s*"http:\/\/localhost:4000"/.test(clientSrc)) {
+const apiBaseSrc = read("apps/web/src/api/apiBaseUrl.ts");
+if (!/import\.meta\.env\.PROD\s*\?\s*""\s*:\s*"http:\/\/localhost:4000"/.test(apiBaseSrc)) {
   fail(
-    "apps/web/src/api/client.ts must use import.meta.env.PROD ? \"\" : localhost so production DCE strips the default",
+    "apps/web/src/api/apiBaseUrl.ts must use import.meta.env.PROD ? \"\" : localhost so production DCE strips the default",
   );
 }
 
