@@ -85,9 +85,9 @@
     "url": "https://accounts.nintendo.com/",
     "lang": "EN",
     "status": "captured",
-    "httpStatus": 302,
-    "cachedAt": "2026-12-03T19:58:26.579Z",
-    "detail": "inputs=0 visible=0"
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:33:02.109Z",
+    "detail": "inputs=13 visible=2 headed=true"
   },
   {
     "pageId": "accounts.shopify.com__3af816c1",
@@ -95,8 +95,8 @@
     "url": "https://www.shopify.com/login",
     "lang": "EN",
     "status": "blocked",
-    "httpStatus": 200,
-    "detail": "anti-bot interstitial"
+    "httpStatus": 403,
+    "detail": "HTTP 403"
   },
   {
     "pageId": "accounts.spotify.com__ed007f9c",
@@ -123,7 +123,7 @@
     "url": "https://aliexpress.ru/",
     "lang": "RU",
     "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://aliexpress.ru/\", waiting until \"domcontentloaded\"\n"
+    "detail": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"https://aliexpress.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "app.tuta.com__7386cdd8",
@@ -142,8 +142,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:50:12.131Z",
-    "detail": "inputs=7 visible=0"
+    "cachedAt": "2026-12-03T20:18:27.914Z",
+    "detail": "inputs=7 visible=0 headed=true"
   },
   {
     "pageId": "auth.openai.com__0ea07fc3",
@@ -170,8 +170,10 @@
     "domain": "bcs.ru",
     "url": "https://bcs.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://bcs.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:24:11.541Z",
+    "detail": "inputs=2 visible=2 headed=true loginClick=a:has-text('Войти')"
   },
   {
     "pageId": "bolt.eu__cba80817",
@@ -180,8 +182,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:58:06.410Z",
-    "detail": "inputs=4 visible=0 consent=button:has-text('Allow all')"
+    "cachedAt": "2026-12-03T20:33:05.078Z",
+    "detail": "inputs=4 visible=0 headed=true consent=button:has-text('Allow all')"
   },
   {
     "pageId": "boosty.to__b1fc1ebd",
@@ -190,8 +192,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:58:39.765Z",
-    "detail": "inputs=0 visible=0 consent=button:has-text('I agree') loginClick=button:has-text('Log in') (same-url)"
+    "cachedAt": "2026-12-03T20:33:47.189Z",
+    "detail": "inputs=0 visible=0 headed=true consent=button:has-text('I agree') loginClick=button:has-text('Log in') (same-url)"
   },
   {
     "pageId": "bsky.app__8fd02f86",
@@ -238,16 +240,16 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:56:28.737Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:29:23.895Z",
+    "detail": "inputs=3 visible=2 headed=true"
   },
   {
     "pageId": "cloud.vk.com__d14856e8",
     "domain": "cloud.vk.com",
     "url": "https://msk.cloud.vk.com/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://msk.cloud.vk.com/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://msk.cloud.vk.com/\nCall log:\n  - navigating to \"https://msk.cloud.vk.com/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "console.cloud.google.com__02935d5f",
@@ -266,16 +268,16 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:56:44.129Z",
-    "detail": "inputs=3 visible=0"
+    "cachedAt": "2026-12-03T20:29:30.545Z",
+    "detail": "inputs=3 visible=2 headed=true"
   },
   {
     "pageId": "console.yandex.cloud__cce4cf8e",
     "domain": "console.yandex.cloud",
     "url": "https://console.yandex.cloud/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://console.yandex.cloud/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://console.yandex.cloud/\nCall log:\n  - navigating to \"https://console.yandex.cloud/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "dash.cloudflare.com__94f7a1f8",
@@ -314,8 +316,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:52.039Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:35:51.444Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "demo.opencart.com__c55088f0",
@@ -333,8 +335,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:56.182Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:36:30.209Z",
+    "detail": "inputs=54 visible=0 headed=true"
   },
   {
     "pageId": "demo.prestashop.com__587ce983",
@@ -343,8 +345,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:13.399Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:34:26.276Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "demo.qnap.com__ba998b25",
@@ -371,8 +373,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:48.457Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:35:30.127Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "discord.com__d04b102a",
@@ -391,8 +393,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:51:05.827Z",
-    "detail": "inputs=2 visible=0"
+    "cachedAt": "2026-12-03T20:19:13.794Z",
+    "detail": "inputs=2 visible=0 headed=true"
   },
   {
     "pageId": "eda.yandex.ru__89ba3911",
@@ -420,8 +422,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:50:11.336Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:18:13.475Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "flowwow.com__2647e43a",
@@ -430,8 +432,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:52:28.083Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:21:14.840Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "foxford.ru__dbdc777b",
@@ -533,8 +535,10 @@
     "domain": "i.tochka.com",
     "url": "https://i.tochka.com/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://i.tochka.com/\nCall log:\n  - navigating to \"https://i.tochka.com/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:23:10.312Z",
+    "detail": "inputs=2 visible=2 headed=true"
   },
   {
     "pageId": "id.atlassian.com__9a725e50",
@@ -551,8 +555,8 @@
     "domain": "id.rambler.ru",
     "url": "https://mail.rambler.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://mail.rambler.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://mail.rambler.ru/\nCall log:\n  - navigating to \"https://mail.rambler.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "id.vk.ru__eac015da",
@@ -579,8 +583,8 @@
     "domain": "kontur.ru",
     "url": "https://kontur.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://kontur.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://kontur.ru/\nCall log:\n  - navigating to \"https://kontur.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "kuper.ru__80d493f8",
@@ -596,8 +600,8 @@
     "domain": "lenta.ru",
     "url": "https://lenta.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://lenta.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://lenta.ru/\nCall log:\n  - navigating to \"https://lenta.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "lesta.ru__968ce375",
@@ -614,8 +618,8 @@
     "domain": "lk.rosreestr.ru",
     "url": "https://lk.rosreestr.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://lk.rosreestr.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://lk.rosreestr.ru/\nCall log:\n  - navigating to \"https://lk.rosreestr.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "lk.sfr.gov.ru__5a810fe4",
@@ -624,18 +628,17 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:53:53.701Z",
-    "detail": "inputs=4 visible=0 loginClick=a[href*='login' i]"
+    "cachedAt": "2026-12-03T20:25:10.129Z",
+    "detail": "inputs=4 visible=0 headed=true loginClick=a[href*='login' i]"
   },
   {
     "pageId": "lkfl2.nalog.gov.ru__9a2aaea0",
     "domain": "lkfl2.nalog.gov.ru",
     "url": "https://www.nalog.gov.ru/",
     "lang": "RU",
-    "status": "captured",
+    "status": "error",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:56:29.870Z",
-    "detail": "inputs=0 visible=0"
+    "detail": "page.evaluate: Execution context was destroyed, most likely because of a navigation"
   },
   {
     "pageId": "login.coinbase.com__d4bfd658",
@@ -714,8 +717,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:45.334Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:35:28.054Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "login.yahoo.com__b37574e5",
@@ -753,8 +756,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:51:31.991Z",
-    "detail": "inputs=0 visible=0 loginClick=a[href*='auth' i]"
+    "cachedAt": "2026-12-03T20:20:08.556Z",
+    "detail": "inputs=0 visible=0 headed=true loginClick=a[href*='auth' i]"
   },
   {
     "pageId": "medium.com__2cece6f8",
@@ -772,26 +775,25 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:57:14.820Z",
-    "detail": "inputs=1 visible=0"
+    "cachedAt": "2026-12-03T20:30:53.471Z",
+    "detail": "inputs=1 visible=0 headed=true"
   },
   {
     "pageId": "megamarket.ru__42582c78",
     "domain": "megamarket.ru",
     "url": "https://megamarket.ru/",
     "lang": "RU",
-    "status": "captured",
+    "status": "blocked",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:51:55.687Z",
-    "detail": "inputs=0 visible=0"
+    "detail": "anti-bot interstitial"
   },
   {
     "pageId": "mkb.ru__7a45c2d7",
     "domain": "mkb.ru",
     "url": "https://online.mkb.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://online.mkb.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://online.mkb.ru/\nCall log:\n  - navigating to \"https://online.mkb.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "my.gov.au__9e34db4c",
@@ -800,24 +802,26 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:54:30.958Z",
-    "detail": "inputs=8 visible=0 loginClick=button:has-text('Sign in')"
+    "cachedAt": "2026-12-03T20:26:12.352Z",
+    "detail": "inputs=8 visible=0 headed=true loginClick=button:has-text('Sign in')"
   },
   {
     "pageId": "my.modulbank.ru__38c6122e",
     "domain": "my.modulbank.ru",
     "url": "https://my.modulbank.ru/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://my.modulbank.ru/\nCall log:\n  - navigating to \"https://my.modulbank.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:23:03.604Z",
+    "detail": "inputs=1 visible=1 headed=true"
   },
   {
     "pageId": "my.selectel.ru__1370b97e",
     "domain": "my.selectel.ru",
     "url": "https://my.selectel.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://my.selectel.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://my.selectel.ru/\nCall log:\n  - navigating to \"https://my.selectel.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "myaccount.nytimes.com__4267058c",
@@ -833,8 +837,8 @@
     "domain": "nethouse.ru",
     "url": "https://nethouse.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://nethouse.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://nethouse.ru/\nCall log:\n  - navigating to \"https://nethouse.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "netology.ru__578684cd",
@@ -862,8 +866,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:56:50.490Z",
-    "detail": "inputs=3 visible=0"
+    "cachedAt": "2026-12-03T20:30:15.271Z",
+    "detail": "inputs=3 visible=0 headed=true"
   },
   {
     "pageId": "online.raiffeisen.ru__978da72d",
@@ -872,32 +876,36 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:53:16.838Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:22:52.213Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "online.sberbank.ru__b078eddb",
     "domain": "online.sberbank.ru",
     "url": "https://online.sberbank.ru/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://online.sberbank.ru/\nCall log:\n  - navigating to \"https://online.sberbank.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:22:12.539Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "online.vtb.ru__e5d9bd01",
     "domain": "online.vtb.ru",
     "url": "https://online.vtb.ru/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://online.vtb.ru/\nCall log:\n  - navigating to \"https://online.vtb.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:22:24.580Z",
+    "detail": "inputs=1 visible=1 headed=true"
   },
   {
     "pageId": "pass.rzd.ru__b4f17ec5",
     "domain": "pass.rzd.ru",
     "url": "https://pass.rzd.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://pass.rzd.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://pass.rzd.ru/\nCall log:\n  - navigating to \"https://pass.rzd.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "passport.yandex.ru__4168feba",
@@ -916,16 +924,16 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:51:05.395Z",
-    "detail": "inputs=12 visible=0 loginClick=a[href*='auth' i] (same-url)"
+    "cachedAt": "2026-12-03T20:19:30.431Z",
+    "detail": "inputs=1 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
   },
   {
     "pageId": "planfix.ru__526d2c4b",
     "domain": "planfix.ru",
     "url": "https://planfix.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://planfix.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://planfix.ru/\nCall log:\n  - navigating to \"https://planfix.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "play.grafana.org__a2fff2cf",
@@ -994,16 +1002,17 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:58:00.468Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:32:38.170Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "sbis.ru__526c9b1b",
     "domain": "sbis.ru",
     "url": "https://sbis.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://sbis.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "httpStatus": 200,
+    "detail": "page.evaluate: Execution context was destroyed, most likely because of a navigation"
   },
   {
     "pageId": "school.moodledemo.net__86aba515",
@@ -1022,8 +1031,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:53:29.958Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:24:13.793Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "secure.login.gov__3a2dde98",
@@ -1061,16 +1070,18 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:12.667Z",
-    "detail": "inputs=16 visible=0 loginClick=a:has-text('Войти') (same-url)"
+    "cachedAt": "2026-12-03T20:34:07.662Z",
+    "detail": "inputs=18 visible=1 headed=true loginClick=a:has-text('Войти') (same-url)"
   },
   {
     "pageId": "skyeng.ru__0e025cb1",
     "domain": "skyeng.ru",
     "url": "https://skyeng.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://skyeng.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:34:40.805Z",
+    "detail": "inputs=15 visible=3 headed=true loginClick=button:has-text('Войти') (same-url)"
   },
   {
     "pageId": "slack.com__3adc6dce",
@@ -1079,8 +1090,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:55:42.616Z",
-    "detail": "inputs=0 visible=0 loginClick=a[href*='signin' i]"
+    "cachedAt": "2026-12-03T20:28:16.244Z",
+    "detail": "inputs=0 visible=0 headed=true loginClick=a[href*='signin' i]"
   },
   {
     "pageId": "sprinthost.ru__16bd34e3",
@@ -1089,8 +1100,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:56:48.713Z",
-    "detail": "inputs=0 visible=0 loginClick=a[href*='auth' i] (same-url)"
+    "cachedAt": "2026-12-03T20:30:15.455Z",
+    "detail": "inputs=0 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
   },
   {
     "pageId": "sso.beget.com__a252a5c6",
@@ -1149,8 +1160,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:57:57.580Z",
-    "detail": "inputs=2 visible=0 loginClick=a[href*='auth' i] (same-url)"
+    "cachedAt": "2026-12-03T20:32:12.986Z",
+    "detail": "inputs=2 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
   },
   {
     "pageId": "taxi.yandex.ru__801960e6",
@@ -1159,8 +1170,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:58:20.874Z",
-    "detail": "inputs=10 visible=0 loginClick=button:has-text('Войти') (same-url)"
+    "cachedAt": "2026-12-03T20:32:47.394Z",
+    "detail": "inputs=10 visible=0 headed=true loginClick=button:has-text('Войти') (same-url)"
   },
   {
     "pageId": "tenchat.ru__7129d000",
@@ -1187,8 +1198,8 @@
     "domain": "timepad.ru",
     "url": "https://timepad.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://timepad.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://timepad.ru/\nCall log:\n  - navigating to \"https://timepad.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "timeweb.com__4a865b4e",
@@ -1197,8 +1208,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:56:12.818Z",
-    "detail": "inputs=0 visible=0 consent=button:has-text('Согласен') loginClick=a[href*='auth' i]"
+    "cachedAt": "2026-12-03T20:29:01.642Z",
+    "detail": "inputs=0 visible=0 headed=true consent=button:has-text('Согласен') loginClick=a[href*='auth' i]"
   },
   {
     "pageId": "travelata.ru__7cc581cc",
@@ -1216,8 +1227,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:52.555Z",
-    "detail": "inputs=4 visible=0"
+    "cachedAt": "2026-12-03T20:35:47.950Z",
+    "detail": "inputs=4 visible=0 headed=true"
   },
   {
     "pageId": "uchi.ru__4ca8efe8",
@@ -1275,8 +1286,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:50:51.623Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:18:58.300Z",
+    "detail": "inputs=1 visible=1 headed=true loginClick=a[href*='login' i] (same-url)"
   },
   {
     "pageId": "vkplay.ru__0783ea14",
@@ -1303,8 +1314,10 @@
     "domain": "web.alfabank.ru",
     "url": "https://web.alfabank.ru/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://web.alfabank.ru/\nCall log:\n  - navigating to \"https://web.alfabank.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:22:17.780Z",
+    "detail": "inputs=1 visible=1 headed=true"
   },
   {
     "pageId": "web.telegram.org__9008e159",
@@ -1380,8 +1393,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:54:50.020Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:26:54.066Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.aeroflot.ru__e2ef5737",
@@ -1390,8 +1403,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:57:30.625Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:31:28.844Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.agoda.com__e5f113a9",
@@ -1469,17 +1482,18 @@
     "url": "https://www.avito.ru/",
     "lang": "RU",
     "status": "blocked",
-    "httpStatus": 429,
-    "detail": "HTTP 429"
+    "httpStatus": 439,
+    "detail": "HTTP 439"
   },
   {
     "pageId": "www.bankofamerica.com__cd6249a2",
     "domain": "www.bankofamerica.com",
     "url": "https://www.bankofamerica.com/login/",
     "lang": "EN",
-    "status": "blocked",
-    "httpStatus": 403,
-    "detail": "HTTP 403"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:24:02.357Z",
+    "detail": "inputs=13 visible=2 headed=true"
   },
   {
     "pageId": "www.bestbuy.com__ab740584",
@@ -1506,9 +1520,10 @@
     "domain": "www.canva.com",
     "url": "https://www.canva.com/login",
     "lang": "EN",
-    "status": "blocked",
-    "httpStatus": 403,
-    "detail": "HTTP 403"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:28:08.403Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.cian.ru__6b77d0df",
@@ -1517,8 +1532,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:52:15.739Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:20:39.765Z",
+    "detail": "inputs=1 visible=1 headed=true"
   },
   {
     "pageId": "www.citilink.ru__8aaa9a01",
@@ -1545,8 +1560,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:00:04.128Z",
-    "detail": "inputs=0 visible=0 consent=button[aria-label*='Accept' i] loginClick=a:has-text('Sign in') (same-url)"
+    "cachedAt": "2026-12-03T20:36:43.889Z",
+    "detail": "inputs=0 visible=0 headed=true consent=button[aria-label*='Accept' i] loginClick=a:has-text('Sign in') (same-url)"
   },
   {
     "pageId": "www.detmir.ru__3cda0ff7",
@@ -1565,8 +1580,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:58.200Z",
-    "detail": "inputs=22 visible=0"
+    "cachedAt": "2026-12-03T20:36:14.980Z",
+    "detail": "inputs=22 visible=0 headed=true"
   },
   {
     "pageId": "www.dns-shop.ru__480b5865",
@@ -1582,9 +1597,10 @@
     "domain": "www.doordash.com",
     "url": "https://www.doordash.com/consumer/login/",
     "lang": "EN",
-    "status": "blocked",
-    "httpStatus": 403,
-    "detail": "HTTP 403"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:32:33.667Z",
+    "detail": "inputs=3 visible=2 headed=true"
   },
   {
     "pageId": "www.drive2.ru__aad97e13",
@@ -1603,8 +1619,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:52:19.569Z",
-    "detail": "inputs=7 visible=0"
+    "cachedAt": "2026-12-03T20:21:04.530Z",
+    "detail": "inputs=7 visible=0 headed=true"
   },
   {
     "pageId": "www.dropbox.com__6695a28a",
@@ -1621,9 +1637,10 @@
     "domain": "www.drupal.org",
     "url": "https://www.drupal.org/user/login",
     "lang": "EN",
-    "status": "blocked",
+    "status": "captured",
     "httpStatus": 200,
-    "detail": "anti-bot interstitial"
+    "cachedAt": "2026-12-03T20:34:00.844Z",
+    "detail": "inputs=5 visible=3 headed=true"
   },
   {
     "pageId": "www.duolingo.com__78a33d1e",
@@ -1710,8 +1727,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:53:23.843Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:23:43.946Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.fssp.gov.ru__f3bd62d7",
@@ -1737,8 +1754,10 @@
     "domain": "www.gosuslugi.ru",
     "url": "https://www.gosuslugi.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.gosuslugi.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:24:47.953Z",
+    "detail": "inputs=0 visible=0 headed=true loginClick=a[href*='login' i]"
   },
   {
     "pageId": "www.gov.spb.ru__586636f6",
@@ -1753,9 +1772,10 @@
     "domain": "www.hilton.com",
     "url": "https://www.hilton.com/en/hilton-honors/login/",
     "lang": "EN",
-    "status": "blocked",
-    "httpStatus": 403,
-    "detail": "HTTP 403"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:32:28.336Z",
+    "detail": "inputs=2 visible=2 headed=true"
   },
   {
     "pageId": "www.ikea.com__e36d3834",
@@ -1771,8 +1791,10 @@
     "domain": "www.insales.ru",
     "url": "https://www.insales.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.insales.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:35:24.312Z",
+    "detail": "inputs=4 visible=1 headed=true consent=button:has-text('Принять') loginClick=a[href*='login' i]"
   },
   {
     "pageId": "www.instagram.com__b820e4c7",
@@ -1799,8 +1821,10 @@
     "domain": "www.ispmanager.com",
     "url": "https://www.ispmanager.com/demo",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.ispmanager.com/demo\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:36:42.088Z",
+    "detail": "inputs=19 visible=0 headed=true"
   },
   {
     "pageId": "www.ivi.ru__a3069136",
@@ -1809,8 +1833,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:57:16.505Z",
-    "detail": "inputs=0 visible=0 consent=button:has-text('Согласен') loginClick=a:has-text('Войти')"
+    "cachedAt": "2026-12-03T20:30:29.680Z",
+    "detail": "inputs=0 visible=0 headed=true consent=button:has-text('Согласен') loginClick=a:has-text('Войти')"
   },
   {
     "pageId": "www.khanacademy.org__2c144964",
@@ -1859,8 +1883,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:51:45.585Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:20:33.418Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.leroymerlin.ru__4c74436c",
@@ -1896,7 +1920,7 @@
     "url": "https://www.livejournal.com/",
     "lang": "RU",
     "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.livejournal.com/\", waiting until \"domcontentloaded\"\n"
+    "detail": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"https://www.livejournal.com/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "www.marriott.com__0eacd631",
@@ -1904,8 +1928,8 @@
     "url": "https://www.marriott.com/",
     "lang": "EN",
     "status": "blocked",
-    "httpStatus": 403,
-    "detail": "HTTP 403"
+    "httpStatus": 200,
+    "detail": "anti-bot interstitial"
   },
   {
     "pageId": "www.mos.ru__b130ef3b",
@@ -1924,16 +1948,18 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:54:56.558Z",
-    "detail": "inputs=1 visible=0"
+    "cachedAt": "2026-12-03T20:27:35.985Z",
+    "detail": "inputs=1 visible=0 headed=true"
   },
   {
     "pageId": "www.mtsbank.ru__59ffbb50",
     "domain": "www.mtsbank.ru",
     "url": "https://online.mtsbank.ru/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://online.mtsbank.ru/\nCall log:\n  - navigating to \"https://online.mtsbank.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:23:19.578Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.mvideo.ru__bdf34097",
@@ -1959,19 +1985,19 @@
     "domain": "www.nic.ru",
     "url": "https://www.nic.ru/login/",
     "lang": "RU",
-    "status": "captured",
+    "status": "error",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:55:52.571Z",
-    "detail": "inputs=0 visible=0"
+    "detail": "page.evaluate: Execution context was destroyed, most likely because of a navigation"
   },
   {
     "pageId": "www.nike.com__81a3dc11",
     "domain": "www.nike.com",
     "url": "https://www.nike.com/login",
     "lang": "EN",
-    "status": "blocked",
+    "status": "captured",
     "httpStatus": 200,
-    "detail": "anti-bot interstitial"
+    "cachedAt": "2026-12-03T20:21:47.297Z",
+    "detail": "inputs=3 visible=1 headed=true"
   },
   {
     "pageId": "www.notion.so__7ea9281c",
@@ -1990,16 +2016,16 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:57:56.098Z",
-    "detail": "inputs=4 visible=0 loginClick=a[href*='auth' i] (same-url)"
+    "cachedAt": "2026-12-03T20:32:10.659Z",
+    "detail": "inputs=4 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
   },
   {
     "pageId": "www.ozon.ru__a2d168e9",
     "domain": "www.ozon.ru",
     "url": "https://www.ozon.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.ozon.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://www.ozon.ru/\nCall log:\n  - navigating to \"https://www.ozon.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "www.patreon.com__46088363",
@@ -2016,9 +2042,10 @@
     "domain": "www.paypal.com",
     "url": "https://www.paypal.com/",
     "lang": "EN",
-    "status": "blocked",
-    "httpStatus": 403,
-    "detail": "HTTP 403"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:24:43.124Z",
+    "detail": "inputs=4 visible=0 headed=true loginClick=a[href*='signin' i]"
   },
   {
     "pageId": "www.perekrestok.ru__74194899",
@@ -2045,17 +2072,16 @@
     "url": "https://ib.psbank.ru/",
     "lang": "RU",
     "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://ib.psbank.ru/\nCall log:\n  - navigating to \"https://ib.psbank.ru/\", waiting until \"domcontentloaded\"\n"
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://ib.psbank.ru/\nCall log:\n  - navigating to \"https://ib.psbank.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "www.rbc.ru__db31eaed",
     "domain": "www.rbc.ru",
     "url": "https://www.rbc.ru/",
     "lang": "RU",
-    "status": "captured",
+    "status": "blocked",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:57:11.940Z",
-    "detail": "inputs=0 visible=0"
+    "detail": "anti-bot interstitial"
   },
   {
     "pageId": "www.reddit.com__b1d003bd",
@@ -2073,7 +2099,8 @@
     "url": "https://www.reg.ru/user/login",
     "lang": "RU",
     "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.reg.ru/user/login\", waiting until \"domcontentloaded\"\n"
+    "httpStatus": 200,
+    "detail": "page.screenshot: Timeout 30000ms exceeded.\nCall log:\n  - taking page screenshot\n  - waiting for fonts to load...\n"
   },
   {
     "pageId": "www.revolut.com__ff4819fb",
@@ -2108,16 +2135,17 @@
     "url": "https://online.rshb.ru/",
     "lang": "RU",
     "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://online.rshb.ru/\nCall log:\n  - navigating to \"https://online.rshb.ru/\", waiting until \"domcontentloaded\"\n"
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://online.rshb.ru/\nCall log:\n  - navigating to \"https://online.rshb.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "www.s7.ru__56e4baba",
     "domain": "www.s7.ru",
     "url": "https://www.s7.ru/",
     "lang": "RU",
-    "status": "blocked",
-    "httpStatus": 403,
-    "detail": "HTTP 403"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:31:17.876Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.signin.service.gov.uk__9fcd45b9",
@@ -2126,8 +2154,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:54:17.540Z",
-    "detail": "inputs=9 visible=0"
+    "cachedAt": "2026-12-03T20:25:45.011Z",
+    "detail": "inputs=9 visible=0 headed=true"
   },
   {
     "pageId": "www.skyscanner.com__4291065d",
@@ -2136,16 +2164,17 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:57:55.337Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:32:07.013Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.sovcombank.ru__65f957e5",
     "domain": "www.sovcombank.ru",
     "url": "https://online.sovcombank.ru/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://online.sovcombank.ru/\nCall log:\n  - navigating to \"https://online.sovcombank.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "blocked",
+    "httpStatus": 401,
+    "detail": "HTTP 401"
   },
   {
     "pageId": "www.sportmaster.ru__7ed3a89d",
@@ -2161,8 +2190,10 @@
     "domain": "www.superjob.ru",
     "url": "https://www.superjob.ru/user/login/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_HTTP2_PROTOCOL_ERROR at https://www.superjob.ru/user/login/\nCall log:\n  - navigating to \"https://www.superjob.ru/user/login/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:18:31.917Z",
+    "detail": "inputs=1 visible=1 headed=true"
   },
   {
     "pageId": "www.target.com__df9247dd",
@@ -2171,16 +2202,18 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:52:57.377Z",
-    "detail": "inputs=5 visible=0"
+    "cachedAt": "2026-12-03T20:21:54.925Z",
+    "detail": "inputs=5 visible=0 headed=true"
   },
   {
     "pageId": "www.tbank.ru__a36a366b",
     "domain": "www.tbank.ru",
     "url": "https://www.tbank.ru/auth/login/",
     "lang": "RU",
-    "status": "error",
-    "detail": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://www.tbank.ru/auth/login/\nCall log:\n  - navigating to \"https://www.tbank.ru/auth/login/\", waiting until \"domcontentloaded\"\n"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:22:05.629Z",
+    "detail": "inputs=1 visible=1 headed=true"
   },
   {
     "pageId": "www.theguardian.com__748cd8e0",
@@ -2199,8 +2232,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:51:36.024Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:19:55.923Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.tutu.ru__f4ff0315",
@@ -2229,8 +2262,8 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:58:01.650Z",
-    "detail": "inputs=0 visible=0 consent=button:has-text('Got it')"
+    "cachedAt": "2026-12-03T20:32:58.749Z",
+    "detail": "inputs=0 visible=0 headed=true consent=button:has-text('Got it')"
   },
   {
     "pageId": "www.ucoz.ru__c3d3fb9b",
@@ -2239,8 +2272,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:59:32.670Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:35:06.593Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.udemy.com__780addf7",
@@ -2267,24 +2300,25 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T19:52:52.879Z",
-    "detail": "inputs=0 visible=0"
+    "cachedAt": "2026-12-03T20:21:42.433Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.webasyst.ru__32881051",
     "domain": "www.webasyst.ru",
     "url": "https://www.webasyst.ru/login/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.webasyst.ru/login/\", waiting until \"domcontentloaded\"\n"
+    "status": "blocked",
+    "httpStatus": 200,
+    "detail": "anti-bot interstitial"
   },
   {
     "pageId": "www.wildberries.ru__b50dc492",
     "domain": "www.wildberries.ru",
     "url": "https://www.wildberries.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.wildberries.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://www.wildberries.ru/\nCall log:\n  - navigating to \"https://www.wildberries.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "www.yclients.com__daa60a64",
@@ -2300,17 +2334,18 @@
     "domain": "www.youla.ru",
     "url": "https://www.youla.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://www.youla.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://www.youla.ru/\nCall log:\n  - navigating to \"https://www.youla.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "x.com__dcabe2a5",
     "domain": "x.com",
     "url": "https://x.com/i/flow/login",
     "lang": "EN",
-    "status": "blocked",
-    "httpStatus": 403,
-    "detail": "HTTP 403"
+    "status": "captured",
+    "httpStatus": 200,
+    "cachedAt": "2026-12-03T20:19:32.433Z",
+    "detail": "inputs=2 visible=1 headed=true"
   },
   {
     "pageId": "yoomoney.ru__ccf1a983",
@@ -2327,8 +2362,8 @@
     "domain": "zakupki.gov.ru",
     "url": "https://zakupki.gov.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to \"https://zakupki.gov.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://zakupki.gov.ru/\nCall log:\n  - navigating to \"https://zakupki.gov.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "zoom.us__033c0179",

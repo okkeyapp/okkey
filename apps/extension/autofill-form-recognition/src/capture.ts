@@ -22,6 +22,8 @@ const BLOCK_STATUSES = new Set([400, 401, 403, 418, 429, 439, 498, 503]);
 export type CaptureOptions = {
   limit?: number;
   domains?: string[];
+  /** When set, only capture these pageIds (same corpus URLs; no site substitution). */
+  pageIds?: string[];
   timeoutMs?: number;
   /** When true, skip domains whose notes/http_status already mark bot-block. */
   skipKnownBlocked?: boolean;
@@ -35,6 +37,20 @@ export type CaptureOptions = {
    * Synthetic fixture pages are never rewritten.
    */
   resetAnnotatorB?: boolean;
+  /** Launch Chromium headed (requires a display / xvfb). Default false. */
+  headed?: boolean;
+  /**
+   * Allow TLS certificate errors inside the capture browser context only
+   * (for known CERT_AUTHORITY_INVALID corpus URLs). Default false.
+   */
+  ignoreHTTPSErrors?: boolean;
+  /** Poll for at least one visible fillable input before screenshot (ms). Default 0. */
+  waitForVisibleInputsMs?: number;
+  /**
+   * When true, merge this run's results into the existing capture-status.json
+   * by pageId (preserves statuses for pages not in this run).
+   */
+  mergeCaptureStatus?: boolean;
 };
 
 function isKnownBlocked(site: CorpusSite): boolean {
@@ -327,24 +343,68 @@ function recordBlockedStatusOnly(
   }
 }
 
+async function gotoWithDnsRetry(
+  page: { goto: (url: string, opts: { waitUntil: "domcontentloaded"; timeout: number }) => Promise<unknown> },
+  url: string,
+  timeoutMs: number,
+): Promise<unknown> {
+  try {
+    return await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/ERR_NAME_NOT_RESOLVED/i.test(message)) {
+      throw error;
+    }
+    // One DNS retry only; never substitute another URL.
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    return await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+  }
+}
+
+async function waitForVisibleInputs(
+  page: { evaluate: (fn: () => InPageSnapshot[]) => Promise<InPageSnapshot[]>; waitForTimeout: (ms: number) => Promise<void> },
+  budgetMs: number,
+): Promise<InPageSnapshot[]> {
+  const deadline = Date.now() + Math.max(0, budgetMs);
+  let snapshots = (await page.evaluate(SNAPSHOT_EVAL)) as InPageSnapshot[];
+  while (Date.now() < deadline) {
+    if (snapshots.some((snap) => snap.visible)) {
+      return snapshots;
+    }
+    await page.waitForTimeout(750);
+    snapshots = (await page.evaluate(SNAPSHOT_EVAL)) as InPageSnapshot[];
+  }
+  return snapshots;
+}
+
 export async function captureSite(
   site: CorpusSite,
   options?: {
     timeoutMs?: number;
     preserveAnnotatorA?: boolean;
     resetAnnotatorB?: boolean;
+    headed?: boolean;
+    ignoreHTTPSErrors?: boolean;
+    waitForVisibleInputsMs?: number;
   },
 ): Promise<CaptureStatusEntry> {
   const pageId = pageIdForSite(site);
   const timeoutMs = options?.timeoutMs ?? 25_000;
   const preserveAnnotatorA = options?.preserveAnnotatorA !== false;
   const resetAnnotatorB = options?.resetAnnotatorB !== false;
+  const headed = Boolean(options?.headed);
+  const ignoreHTTPSErrors = Boolean(options?.ignoreHTTPSErrors);
+  const waitForVisibleInputsMs = options?.waitForVisibleInputsMs ?? 0;
   const { chromium } = await loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({
+    headless: !headed,
+    args: headed ? ["--disable-blink-features=AutomationControlled"] : undefined,
+  });
   const context = await browser.newContext({
     userAgent: USER_AGENT,
     locale: site.lang === "RU" ? "ru-RU" : "en-US",
     viewport: { width: 1280, height: 720 },
+    ignoreHTTPSErrors,
   });
   const page = await context.newPage();
   let entry: CaptureStatusEntry = {
@@ -356,11 +416,11 @@ export async function captureSite(
   };
 
   try {
-    const response = await page.goto(site.url, {
-      waitUntil: "domcontentloaded",
-      timeout: timeoutMs,
-    });
-    const httpStatus = response?.status();
+    const response = (await gotoWithDnsRetry(page, site.url, timeoutMs)) as
+      | { status?: () => number }
+      | null
+      | undefined;
+    const httpStatus = response?.status?.();
     entry.httpStatus = httpStatus;
     if (httpStatus && BLOCK_STATUSES.has(httpStatus)) {
       entry.status = "blocked";
@@ -370,19 +430,19 @@ export async function captureSite(
     }
 
     // Wait for a real rendered paint / network settle; never submit credentials.
-    await page.waitForLoadState("networkidle", { timeout: Math.min(timeoutMs, 12_000) }).catch(() => undefined);
-    await page.waitForTimeout(1200);
+    await page.waitForLoadState("networkidle", { timeout: Math.min(timeoutMs, 15_000) }).catch(() => undefined);
+    await page.waitForTimeout(1500);
 
     const consent = await dismissConsentBanners(page);
     if (consent) {
-      await page.waitForTimeout(600);
-      await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => undefined);
+      await page.waitForTimeout(700);
+      await page.waitForLoadState("networkidle", { timeout: 6000 }).catch(() => undefined);
     }
 
     const loginClick = await followLoginEntryPoint(page);
     if (loginClick) {
-      await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => undefined);
-      await page.waitForTimeout(1000);
+      await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => undefined);
+      await page.waitForTimeout(1200);
       // Consent may reappear on the login route.
       await dismissConsentBanners(page);
     }
@@ -396,7 +456,7 @@ export async function captureSite(
       return entry;
     }
 
-    const snapshots = (await page.evaluate(SNAPSHOT_EVAL)) as InPageSnapshot[];
+    const snapshots = await waitForVisibleInputs(page, waitForVisibleInputsMs);
     const html = await page.content();
     const dir = pageCacheDir(pageId);
     mkdirSync(dir, { recursive: true });
@@ -420,6 +480,8 @@ export async function captureSite(
           visibleInputCount: visibleCount,
           consentDismissed: consent ?? null,
           loginEntryClick: loginClick ?? null,
+          headed,
+          ignoreHTTPSErrors,
           screenshot: "screenshot.png",
         },
         null,
@@ -439,7 +501,7 @@ export async function captureSite(
 
     entry.status = "captured";
     entry.cachedAt = new Date().toISOString();
-    entry.detail = `inputs=${snapshots.length} visible=${visibleCount}${consent ? ` consent=${consent}` : ""}${loginClick ? ` loginClick=${loginClick}` : ""}`;
+    entry.detail = `inputs=${snapshots.length} visible=${visibleCount} headed=${headed}${consent ? ` consent=${consent}` : ""}${loginClick ? ` loginClick=${loginClick}` : ""}`;
     return entry;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -470,7 +532,11 @@ export type CaptureCorpusOptions = CaptureOptions & {
 export async function captureCorpus(options: CaptureCorpusOptions = {}): Promise<CaptureStatusEntry[]> {
   mkdirSync(CACHE_DIR, { recursive: true });
   const sites = loadCorpusSites();
+  const pageIdFilter = options.pageIds?.length ? new Set(options.pageIds) : null;
   const selected = sites.filter((site) => {
+    if (pageIdFilter) {
+      return pageIdFilter.has(pageIdForSite(site));
+    }
     if (options.domains?.length) {
       return options.domains.includes(site.domain);
     }
@@ -481,6 +547,8 @@ export async function captureCorpus(options: CaptureCorpusOptions = {}): Promise
   const concurrency = Math.max(1, options.concurrency ?? 4);
   const preserveAnnotatorA = options.preserveAnnotatorA !== false;
   const resetAnnotatorB = options.resetAnnotatorB !== false;
+  // When retrying a specific pageId set, do not skip "known blocked" CSV rows.
+  const skipKnownBlocked = pageIdFilter ? false : options.skipKnownBlocked !== false;
 
   const queue = [...limited];
   const workers = Array.from({ length: concurrency }, async () => {
@@ -489,7 +557,7 @@ export async function captureCorpus(options: CaptureCorpusOptions = {}): Promise
       if (!site) {
         return;
       }
-      if (options.skipKnownBlocked !== false && isKnownBlocked(site)) {
+      if (skipKnownBlocked && isKnownBlocked(site)) {
         const pageId = pageIdForSite(site);
         const entry: CaptureStatusEntry = {
           pageId,
@@ -513,6 +581,9 @@ export async function captureCorpus(options: CaptureCorpusOptions = {}): Promise
         timeoutMs: options.timeoutMs,
         preserveAnnotatorA,
         resetAnnotatorB,
+        headed: options.headed,
+        ignoreHTTPSErrors: options.ignoreHTTPSErrors,
+        waitForVisibleInputsMs: options.waitForVisibleInputsMs,
       });
       results.push(entry);
       console.log(`  → ${site.domain}: ${entry.status}${entry.detail ? ` (${entry.detail})` : ""}`);
@@ -520,8 +591,19 @@ export async function captureCorpus(options: CaptureCorpusOptions = {}): Promise
   });
   await Promise.all(workers);
 
-  // Stable order by domain for the committed status report.
   results.sort((a, b) => a.domain.localeCompare(b.domain));
+
+  if (options.mergeCaptureStatus) {
+    const previous = readCaptureStatus();
+    const byId = new Map(previous.map((row) => [row.pageId, row]));
+    for (const row of results) {
+      byId.set(row.pageId, row);
+    }
+    const merged = [...byId.values()].sort((a, b) => a.domain.localeCompare(b.domain));
+    writeFileSync(CAPTURE_STATUS_FILE, `${JSON.stringify(merged, null, 2)}\n`, "utf8");
+    return merged;
+  }
+
   writeFileSync(CAPTURE_STATUS_FILE, `${JSON.stringify(results, null, 2)}\n`, "utf8");
   return results;
 }
@@ -533,13 +615,11 @@ export function readCaptureStatus(): CaptureStatusEntry[] {
   return JSON.parse(readFileSync(CAPTURE_STATUS_FILE, "utf8")) as CaptureStatusEntry[];
 }
 
-/** Exported for tests / tooling — empty B template used by the blind pack. */
-export function emptyHumanAnnotatorB(
-  pageId: string,
-  url: string,
-  lang: InterfaceLang,
-  pageKind = inferPageKind([], url),
-) {
+/**
+ * Empty B template for the blind labeling pack.
+ * pageKind is left blank for the human annotator to fill (do not pre-fill "login").
+ */
+export function emptyHumanAnnotatorB(pageId: string, url: string, lang: InterfaceLang) {
   return {
     schemaVersion: 1 as const,
     pageId,
@@ -547,8 +627,8 @@ export function emptyHumanAnnotatorB(
     lang,
     annotator: "B" as const,
     status: "empty" as const,
-    pageKind,
+    pageKind: "" as const,
     forms: [] as [],
-    notes: "Reserved for independent human annotator B (blind labeling).",
+    notes: "Reserved for independent human annotator B (blind labeling). Fill pageKind and forms from the screenshot.",
   };
 }

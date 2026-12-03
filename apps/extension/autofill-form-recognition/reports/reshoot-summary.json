@@ -1,18 +1,29 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-03T20:05:07.685Z",
+  "generatedAt": "2026-12-03T20:36:56.364Z",
   "corpusSites": 247,
   "captureStatus": {
-    "captured": 158,
-    "blocked": 48,
-    "timeout": 26,
-    "error": 15
+    "captured": 176,
+    "blocked": 43,
+    "timeout": 3,
+    "error": 25
   },
-  "renderedWithHtmlAndScreenshot": 158,
-  "usableWithVisibleInputs": 105,
-  "renderedButNoVisibleInputs": 53,
-  "blockedOrTimeoutOrSkipped": 74,
-  "captureErrors": 15,
+  "renderedWithHtmlAndScreenshot": 176,
+  "usableWithVisibleInputs": 126,
+  "renderedButNoVisibleInputs": 50,
+  "blocked": 43,
+  "timeout": 3,
+  "error": 25,
+  "blockedOrTimeoutOrSkipped": 46,
+  "captureErrors": 25,
   "reaches150Usable": false,
-  "note": "HTML and screenshots remain in gitignored cache/. Annotator B empty pending human labeling."
+  "retryPass": {
+    "headed": true,
+    "display": ":99",
+    "ignoreHTTPSErrors": true,
+    "waitForVisibleInputsMs": 20000,
+    "timeoutMs": 60000,
+    "newlyUsableFromRetry": 21
+  },
+  "note": "HTML and screenshots remain in gitignored cache/. Annotator B empty pending human labeling. Headed Chromium via xvfb."
 }

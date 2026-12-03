@@ -19,8 +19,9 @@ Synthetic fixtures retain dual A/B annotations for the CI metrics smoke path.
 ## Notes
 
 - Corpus pages were reshot with Playwright Chromium into the gitignored `cache/` (HTML + screenshot + snapshots). Third-party HTML/screenshots are never committed.
+- A headed retry pass (Chromium `headless: false` under xvfb) re-attempted blocked/timeout/error pages and captured pages with zero visible inputs; pages that already had visible inputs were left untouched.
 - Annotator A files were preserved (not rewritten from hints during the reshoot).
-- Blind labeling pack for annotator B is produced outside git (screenshot + empty B template per rendered page; no A labels).
+- Blind labeling pack for annotator B is produced outside git (screenshot + empty B template with blank `pageKind` per rendered page; no A labels).
 - Schema has no adjudicated/gold field.
 
 ## Disagreements
