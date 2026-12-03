@@ -11,7 +11,7 @@ import {
   isManualItemComplete,
   renderMarkdownReport,
 } from "../release/lib/report.mjs";
-import { collectCiStatus } from "../release/lib/github.mjs";
+import { collectCiStatus, parseRepoFromRemote } from "../release/lib/github.mjs";
 import { candidateImageTags } from "../release/lib/images.mjs";
 import { classifySubjects } from "../release/lib/notes.mjs";
 import {
@@ -119,6 +119,46 @@ test("manual QA items start unchecked with no link", () => {
     assert.equal(item.manual, true);
     assert.equal(isManualItemComplete(item), false);
   }
+});
+
+test("parseRepoFromRemote accepts github host URLs and rejects host spoofing", () => {
+  assert.deepEqual(
+    parseRepoFromRemote("https://github.com/okkeyapp/okkey.git"),
+    { owner: "okkeyapp", repo: "okkey" },
+  );
+  assert.deepEqual(parseRepoFromRemote("git@github.com:okkeyapp/okkey.git"), {
+    owner: "okkeyapp",
+    repo: "okkey",
+  });
+  assert.deepEqual(parseRepoFromRemote("okkeyapp/okkey"), {
+    owner: "okkeyapp",
+    repo: "okkey",
+  });
+  // Substring spoof must not be treated as github.com
+  assert.deepEqual(
+    parseRepoFromRemote("https://evil.example/github.com/okkeyapp/okkey"),
+    { owner: "okkeyapp", repo: "okkey" },
+  );
+});
+
+test("markdown detail escapes backslash before pipe", () => {
+  const md = renderMarkdownReport({
+    version: "1.0.0-beta.4",
+    candidateRef: "release/1.0.0-beta.4",
+    candidateSha: "abc",
+    previousTag: null,
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    items: [
+      {
+        id: "ci",
+        title: "CI",
+        status: "PASS",
+        link: "https://example.com/ci",
+        detail: String.raw`path\with|pipe`,
+      },
+    ],
+  });
+  assert.match(md, /path\\\\with\\\|pipe/);
 });
 
 test("collectCiStatus PASS when all completed checks succeed", async () => {
