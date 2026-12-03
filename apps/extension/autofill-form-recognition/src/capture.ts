@@ -189,6 +189,9 @@ const SNAPSHOT_EVAL = () => {
     }
     return value.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`);
   };
+  const attrEscape = (value: string): string =>
+    // Escape backslashes first, then double quotes, for safe HTML attribute selectors.
+    value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const selectorFor = (el: HTMLInputElement): string => {
     if (el.id) {
       return `#${cssEscape(el.id)}`;
@@ -196,7 +199,7 @@ const SNAPSHOT_EVAL = () => {
     const name = el.getAttribute("name");
     const type = (el.type || "text").toLowerCase();
     if (name) {
-      return `input[type="${type}"][name="${name.replace(/"/g, '\\"')}"]`;
+      return `input[type="${attrEscape(type)}"][name="${attrEscape(name)}"]`;
     }
     const all = Array.from(document.querySelectorAll("input"));
     return `input:nth-of-type(${all.indexOf(el) + 1})`;
