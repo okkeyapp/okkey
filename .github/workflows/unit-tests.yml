@@ -120,6 +120,118 @@ jobs:
       - name: Run API e2e tests
         run: yarn test:e2e
 
+  # Dedicated check-run name consumed by scripts/release/prepare.mjs (TSK-78).
+  migrations-upgrade-test:
+    name: migrations-upgrade-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: okkey
+          POSTGRES_USER: okkey
+          POSTGRES_PASSWORD: okkey
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U okkey -d okkey"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      RUST_TOOLCHAIN: 1.86.0
+      WASM_PACK_VERSION: 0.13.1
+      CARGO_NET_RETRY: "10"
+      DATABASE_URL: postgresql://okkey:okkey@127.0.0.1:5432/okkey
+      REDIS_URL: redis://127.0.0.1:6379
+      DEPLOY_ENV: dev
+      NODE_ENV: test
+      JWT_SECRET: test-jwt-secret
+      SESSION_SECRET: test-session-secret
+      EMAIL_PROVIDER: logger
+      EMAIL_DEFAULT_LOCALE: en
+      EMAIL_FROM: no-reply@okkey.local
+      CRYPTO_ALLOWED_PROFILE_VERSIONS: "2"
+      CRYPTO_ROLLOUT_MODE: compat
+      CRYPTO_ROLLOUT_ENABLED: "true"
+      CRYPTO_ROLLOUT_STATE: resume
+      AUTH_RATE_LIMIT_REGISTER_COMPLETE_PER_IP: "100000"
+      AUTH_RATE_LIMIT_REGISTER_COMPLETE_PER_EMAIL: "100000"
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: okkey
+      S3_ACCESS_KEY: okkey
+      S3_SECRET_KEY: okkey-minio
+      S3_FORCE_PATH_STYLE: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "25"
+          cache: yarn
+
+      - name: Bootstrap crypto-wasm path for Yarn
+        run: node scripts/ensure-crypto-wasm-dist.mjs
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: bash scripts/ci/install-wasm-pack.sh
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Wait for Postgres and Redis ports
+        shell: bash
+        run: |
+          set -euo pipefail
+          wait_for_port() {
+            local host="$1"
+            local port="$2"
+            local name="$3"
+            local timeout="${4:-120}"
+            local elapsed=0
+            until (echo >"/dev/tcp/${host}/${port}") >/dev/null 2>&1; do
+              elapsed=$((elapsed + 1))
+              if [ "${elapsed}" -ge "${timeout}" ]; then
+                echo "::error::${name} is not reachable at ${host}:${port} after ${timeout}s"
+                return 1
+              fi
+              sleep 1
+            done
+            echo "${name} is reachable at ${host}:${port}"
+          }
+          wait_for_port 127.0.0.1 5432 postgres 120
+          wait_for_port 127.0.0.1 6379 redis 120
+
+      - name: Run previous-release schema upgrade test
+        run: |
+          set -euo pipefail
+          yarn build:wasm
+          yarn build:ts-sdk
+          yarn build:email
+          node --experimental-strip-types \
+            --import ./services/api/test/apply-api-test-rate-limits.ts \
+            --test --test-concurrency=1 \
+            services/api/test/migrations-previous-release-upgrade.test.ts
+
   clients:
     name: clients
     runs-on: ubuntu-latest
@@ -250,6 +362,7 @@ jobs:
     if: always()
     needs:
       - api
+      - migrations-upgrade-test
       - clients
       - crypto
     runs-on: ubuntu-latest
@@ -260,6 +373,7 @@ jobs:
           set -euo pipefail
           results=(
             "api=${{ needs.api.result }}"
+            "migrations-upgrade-test=${{ needs.migrations-upgrade-test.result }}"
             "clients=${{ needs.clients.result }}"
             "crypto=${{ needs.crypto.result }}"
           )
