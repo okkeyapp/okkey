@@ -7,5 +7,5 @@
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "habr.com__ae7a931c",
-  "url": "https://habr.com/ru/auth/login/",
+  "url": "https://account.habr.com/ru/ident/6ZkYtLmlD6OwNzirRByzfF52SAh6UmaMc51xPGZNJ13AGeoXpZ2ChPm8OAB64NQOeyX1Axya6OGVXOETyFaiSrafj-BMBC1SRjmQAWqmJC0ZXbUTCR4C3VByZRwndA05StL70mqT0RghFVVjs1E2QDqggUCzEx_3UYd6m7RKJeVtZjF54U-8-MAri_jVMNn3PmPcKope5NrPZKSc",
   "lang": "RU",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

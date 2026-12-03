@@ -1,11 +1,36 @@
 {
   "schemaVersion": 1,
   "pageId": "sso.beget.com__a252a5c6",
-  "url": "https://cp.beget.com/",
+  "url": "https://cp.beget.com/login",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "page.goto: Timeout 18000ms exceeded.\nCall log:\n  - navigating to \"https://cp.beget.com/\", waiting until \"domcontentloaded\"\n"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#login",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "id": "login",
+            "labelText": "Логин"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "id": "password",
+            "labelText": "Пароль"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

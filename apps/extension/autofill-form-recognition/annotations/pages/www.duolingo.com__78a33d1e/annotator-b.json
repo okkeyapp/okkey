@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.duolingo.com__78a33d1e",
-  "url": "https://www.duolingo.com/login",
+  "url": "https://www.duolingo.com/log-in?isLoggingIn=true",
   "lang": "EN",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

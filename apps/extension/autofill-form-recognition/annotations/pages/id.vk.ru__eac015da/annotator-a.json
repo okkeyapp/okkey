@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "id.vk.ru__eac015da",
-  "url": "https://id.vk.ru/",
+  "url": "https://id.vk.ru/about/id",
   "lang": "RU",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
 }

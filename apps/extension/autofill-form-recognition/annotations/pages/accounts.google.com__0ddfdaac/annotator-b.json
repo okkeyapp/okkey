@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "accounts.google.com__0ddfdaac",
-  "url": "https://accounts.google.com/signin",
+  "url": "https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn&flowEntry=ServiceLogin&dsh=S-820798828:1796209000694074",
   "lang": "EN",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "sso.beget.com__a252a5c6",
-  "url": "https://cp.beget.com/",
+  "url": "https://cp.beget.com/login",
   "lang": "RU",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

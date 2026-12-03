@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.reddit.com__b1d003bd",
-  "url": "https://www.reddit.com/login/",
+  "url": "https://www.reddit.com/login/?rdt=34246",
   "lang": "EN",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

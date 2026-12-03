@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.mos.ru__b130ef3b",
-  "url": "https://login.mos.ru/",
+  "url": "https://www.mos.ru/",
   "lang": "RU",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

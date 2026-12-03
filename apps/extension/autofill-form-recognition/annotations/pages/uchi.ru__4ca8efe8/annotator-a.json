@@ -9,7 +9,7 @@
   "forms": [
     {
       "formId": "form-1",
-      "selector": "form#login-block",
+      "selector": "form",
       "fields": [
         {
           "selector": "#login",
@@ -18,7 +18,8 @@
             "type": "text",
             "name": "login",
             "id": "login",
-            "autocomplete": "off"
+            "autocomplete": "off",
+            "placeholder": "Логин"
           }
         },
         {
@@ -28,11 +29,12 @@
             "type": "password",
             "name": "password",
             "id": "password",
-            "autocomplete": "off"
+            "autocomplete": "off",
+            "placeholder": "Пароль"
           }
         }
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.kinopoisk.ru__b3143dd1",
-  "url": "https://www.kinopoisk.ru/",
+  "url": "https://www.kinopoisk.ru/?utm_referrer=organic.kinopoisk.ru",
   "lang": "RU",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

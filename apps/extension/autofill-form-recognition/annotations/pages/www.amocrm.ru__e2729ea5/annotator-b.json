@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.amocrm.ru__e2729ea5",
-  "url": "https://www.amocrm.ru/account/login/",
+  "url": "https://www.amocrm.ru/support/user/login",
   "lang": "RU",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

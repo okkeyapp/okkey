@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.aliexpress.com__7680fd3e",
-  "url": "https://www.aliexpress.com/",
+  "url": "https://www.aliexpress.us/?gatewayAdapt=glo2usa",
   "lang": "EN",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

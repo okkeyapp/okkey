@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "yoomoney.ru__ccf1a983",
-  "url": "https://yoomoney.ru/yooid/login",
+  "url": "https://yoomoney.ru/yooid/signin/step/login?origin=Wallet&returnUrl=https%3A%2F%2Fyoomoney.ru%2F",
   "lang": "RU",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

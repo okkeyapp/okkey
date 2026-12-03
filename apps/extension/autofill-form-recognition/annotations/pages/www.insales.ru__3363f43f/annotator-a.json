@@ -4,26 +4,8 @@
   "url": "https://www.insales.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "annotated",
+  "status": "blocked",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "input[type=\"tel\"][name=\"phone\"]",
-          "role": "username",
-          "hints": {
-            "type": "tel",
-            "name": "phone",
-            "autocomplete": "tel",
-            "placeholder": "+7(___)-___--___",
-            "inputMode": "tel"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "forms": [],
+  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://www.insales.ru/\", waiting until \"domcontentloaded\"\n"
 }

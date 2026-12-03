@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "console.cloud.google.com__02935d5f",
-  "url": "https://console.cloud.google.com/",
+  "url": "https://accounts.google.com/v3/signin/identifier?continue=https://console.cloud.google.com/&followup=https://console.cloud.google.com/&osid=1&passive=1209600&service=cloudconsole&flowName=GlifWebSignIn&flowEntry=ServiceLogin&dsh=S-1542641252:1796209098967489",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -25,5 +25,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
 }

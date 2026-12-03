@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "zoom.us__033c0179",
-  "url": "https://zoom.us/signin",
+  "url": "https://zoom.us/signin#/login",
   "lang": "EN",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "anti-bot interstitial"
+  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
 }

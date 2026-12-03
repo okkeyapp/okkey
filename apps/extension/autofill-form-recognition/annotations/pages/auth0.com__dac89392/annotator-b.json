@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "auth0.com__dac89392",
-  "url": "https://manage.auth0.com/",
+  "url": "https://auth0.auth0.com/u/login/identifier?state=hKFo2SAtVlcydXNWcExMUE9QRkEtR3o5a3ZmWWNpcV83WnN3cKFur3VuaXZlcnNhbC1sb2dpbqN0aWTZIDN3aWpnUGk1TmFuWHJkaXFZVWFGUGt4NVE5bXdjX0oxo2NpZNkgekVZZnBvRnpVTUV6aWxoa0hpbGNXb05rckZmSjNoQUk",
   "lang": "EN",
   "annotator": "B",
   "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.playstation.com__6523fc7f",
-  "url": "https://id.sonyentertainmentnetwork.com/signin/",
+  "url": "https://id.sonyentertainmentnetwork.com/signin/#/signin?entry=%2Fsignin",
   "lang": "EN",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
 }
