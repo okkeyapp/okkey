@@ -6,7 +6,7 @@ export interface FieldTypeDefinition {
   /** When true, render masked and exclude from logs/screenshots in UI. */
   sensitive: boolean;
   /** Suggested input affordance on clients. */
-  editor: "text" | "password" | "totp" | "url" | "multiline" | "file";
+  editor: "text" | "password" | "totp" | "url" | "multiline" | "file" | "item";
   /** When true, password generator may be offered (client-only). */
   supportsPasswordGenerator?: boolean;
 }
@@ -18,6 +18,7 @@ const registry: Record<string, FieldTypeDefinition> = {
   url: { id: "url", sensitive: false, editor: "url" },
   note: { id: "note", sensitive: false, editor: "multiline" },
   file: { id: "file", sensitive: true, editor: "file" },
+  item: { id: "item", sensitive: false, editor: "item" },
 };
 
 export function getFieldTypeDefinition(type: string): FieldTypeDefinition | undefined {

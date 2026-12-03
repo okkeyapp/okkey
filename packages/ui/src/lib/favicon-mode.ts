@@ -1,8 +1,8 @@
 /**
- * How website icons are resolved.
- * - `off` (private default): monogram only; no remote lookup.
- * - `direct`: the Okkey API fetches the icon from the site (admin opt-in).
- * - `google`: the Okkey API asks Google's favicon service (admin opt-in).
+ * How website icons are resolved (mirrors API `FAVICON_PROVIDER`).
+ * - `direct` (server default when unset/blank): Okkey API fetches the icon from the site.
+ * - `off`: monogram only; no remote lookup.
+ * - `google`: the Okkey API asks Google's favicon service (explicit opt-in).
  * - `client`: the browser or extension loads `https://<host>/favicon.ico` itself.
  *   The Okkey API is not told the domain. The site and DNS still see the lookup.
  */

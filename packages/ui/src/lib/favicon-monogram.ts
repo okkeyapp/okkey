@@ -81,15 +81,14 @@ function takeMonogramLetters(input: string): string {
   return firstAlphanumericChars(trimmed, 2);
 }
 
-/** Background for monogram tiles — hue bucket from the first letter (1Password-style). */
+/**
+ * Background for monogram tiles — palette index from a stable hash of the full
+ * monogram (both letters), so Latin and non-Latin tiles vary like user avatars.
+ */
 export function faviconMonogramBackgroundColor(monogram: string): string {
-  const first = firstAlphanumericChar(monogram).toUpperCase();
-  if (!first) {
+  const key = takeMonogramLetters(monogram);
+  if (!key) {
     return SHADCN_500_HEX[0];
   }
-  const code = first.charCodeAt(0);
-  if (code >= 65 && code <= 90) {
-    return SHADCN_500_HEX[(code - 65) % SHADCN_500_HEX.length] ?? SHADCN_500_HEX[0];
-  }
-  return SHADCN_500_HEX[stableIndexFromString(monogram)] ?? SHADCN_500_HEX[0];
+  return SHADCN_500_HEX[stableIndexFromString(key)] ?? SHADCN_500_HEX[0];
 }

@@ -10,6 +10,13 @@ import { cn } from "./utils.js";
 /** Typography for editable form controls — ≥16px below `md` to avoid iOS focus zoom. */
 export const formControlTextClassName = "text-base md:text-sm";
 
+/**
+ * Resting elevation for inputs / outline buttons / tabs.
+ * Light: soft drop. Dark: none (border alone is enough on charcoal).
+ */
+export const formControlRestingShadowClassName =
+  "shadow-[0_1px_2px_hsl(var(--shadow)/0.05)] dark:shadow-none";
+
 /** Focus / focus-within chrome — `!` so plain `hover:` cannot override while focused. */
 const inputLikeFocusBorderClassName =
   "focus:!border-[color:var(--accent-active)] focus-visible:!border-[color:var(--accent-active)] " +
@@ -35,7 +42,7 @@ const inputLikeFocusRingClassName =
 
 export const inputLikeControlClassName =
   `h-9 w-full rounded-md border border-input bg-background px-3 ${formControlTextClassName} text-foreground transition-[color,box-shadow,border-color] ` +
-  "shadow-[0_1px_2px_hsl(var(--shadow)/0.05)] dark:shadow-[0_1px_2px_hsl(var(--shadow)/0.05)] " +
+  `${formControlRestingShadowClassName} ` +
   "placeholder:text-muted-foreground " +
   "hover:border-[color-mix(in_hsl,hsl(var(--input))_90%,hsl(var(--accent))_10%)] hover:shadow-none " +
   "dark:hover:border-[color-mix(in_hsl,hsl(var(--input))_88%,hsl(var(--accent))_12%)] " +
@@ -64,6 +71,7 @@ export function segmentedControlTabClassName(active: boolean): string {
           "dark:!border-[color:var(--accent-active)] dark:hover:!border-[color:var(--accent-active)]",
           "dark:focus:!border-[color:var(--accent-active)] dark:focus-visible:!border-[color:var(--accent-active)]",
           "dark:focus:hover:!border-[color:var(--accent-active)] dark:focus-visible:hover:!border-[color:var(--accent-active)]",
+          // Accent border already frames the tab; skip elevation smear in dark.
           "dark:!shadow-none dark:hover:!shadow-none dark:focus:!shadow-none dark:focus-visible:!shadow-none",
           "dark:focus:hover:!shadow-none dark:focus-visible:hover:!shadow-none",
         )
@@ -97,37 +105,48 @@ export const keyFormFieldSurfaceErrorRingClassName =
 export const mutedSurfaceHoverBgLightClassName =
   "color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)";
 
-/** Opaque dark hover — visual match for `muted/80` over `--secondary`. */
+/**
+ * Opaque dark hover on `--secondary` surfaces — mix in foreground so L lifts
+ * clearly (border-only mixes stayed within ~2% of secondary and looked flat).
+ */
 export const mutedSurfaceHoverBgDarkClassName =
-  "color-mix(in_srgb,hsl(var(--muted))_80%,hsl(var(--secondary))_20%)";
+  "color-mix(in_hsl,hsl(var(--secondary))_93%,hsl(var(--foreground))_7%)";
 
-/** Opaque dark open — visual match for `muted/90` over `--secondary`. */
+/** Opaque dark open — slightly stronger lift than hover. */
 export const mutedSurfaceOpenBgDarkClassName =
-  "color-mix(in_srgb,hsl(var(--muted))_90%,hsl(var(--secondary))_10%)";
+  "color-mix(in_hsl,hsl(var(--secondary))_88%,hsl(var(--foreground))_12%)";
 
 /** Hover background for tags, filters, and secondary list/key-form surfaces. */
 export const mutedSurfaceHoverBgClassName =
-  "hover:bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:hover:bg-[color-mix(in_srgb,hsl(var(--muted))_80%,hsl(var(--secondary))_20%)]";
+  "hover:bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:hover:bg-[color-mix(in_hsl,hsl(var(--secondary))_93%,hsl(var(--foreground))_7%)]";
 
 /** Active/pressed background matching {@link mutedSurfaceHoverBgClassName}. */
 export const mutedSurfaceActiveBgClassName =
-  "bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:bg-[color-mix(in_srgb,hsl(var(--muted))_80%,hsl(var(--secondary))_20%)]";
+  "bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:bg-[color-mix(in_hsl,hsl(var(--secondary))_93%,hsl(var(--foreground))_7%)]";
 
 /** {@link mutedSurfaceHoverBgClassName} with `!` to override component variants (e.g. ghost Button). */
 export const mutedSurfaceHoverBgImportantClassName =
-  "hover:!bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:hover:!bg-[color-mix(in_srgb,hsl(var(--muted))_80%,hsl(var(--secondary))_20%)]";
+  "hover:!bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:hover:!bg-[color-mix(in_hsl,hsl(var(--secondary))_93%,hsl(var(--foreground))_7%)]";
 
 /** {@link mutedSurfaceActiveBgClassName} with `!` to override component variants. */
 export const mutedSurfaceActiveBgImportantClassName =
-  "!bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:!bg-[color-mix(in_srgb,hsl(var(--muted))_80%,hsl(var(--secondary))_20%)]";
+  "!bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:!bg-[color-mix(in_hsl,hsl(var(--secondary))_93%,hsl(var(--foreground))_7%)]";
 
-/** Open menu/trigger background (dark uses 90% muted blend). */
+/** Open menu/trigger background (dark lifts further than hover). */
 export const mutedSurfaceOpenBgClassName =
-  "data-[state=open]:bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:data-[state=open]:bg-[color-mix(in_srgb,hsl(var(--muted))_90%,hsl(var(--secondary))_10%)]";
+  "data-[state=open]:bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:data-[state=open]:bg-[color-mix(in_hsl,hsl(var(--secondary))_88%,hsl(var(--foreground))_12%)]";
 
 /** {@link mutedSurfaceOpenBgClassName} with `!` to override component variants. */
 export const mutedSurfaceOpenBgImportantClassName =
-  "data-[state=open]:!bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:data-[state=open]:!bg-[color-mix(in_srgb,hsl(var(--muted))_90%,hsl(var(--secondary))_10%)]";
+  "data-[state=open]:!bg-[color-mix(in_srgb,hsl(var(--border))_90%,hsl(var(--secondary))_10%)] dark:data-[state=open]:!bg-[color-mix(in_hsl,hsl(var(--secondary))_88%,hsl(var(--foreground))_12%)]";
+
+/**
+ * KeyField copy/open chip on additional (secondary) sections.
+ * Light: `--secondary` (reads on the darker border-mix hover).
+ * Dark: a step above field hover.
+ */
+export const keyFieldAdditionalOverlayBgClassName =
+  "bg-secondary dark:bg-[color-mix(in_hsl,hsl(var(--secondary))_85%,hsl(var(--foreground))_15%)]";
 
 /** Divider on additional (gray) KeyForm sections — one step lighter than `--secondary`. */
 export const keyFormAdditionalDividerBorderYClassName =

@@ -248,6 +248,15 @@ export default defineConfig({
     build: {
       assetsInlineLimit: 0,
     },
+    // Alias @okkey/* to source. Exclude them from prebundle so the popup does not
+    // keep a stale dist (missing markdown preview / old click-to-copy default).
+    optimizeDeps: {
+      // Keep workspace packages on source aliases (avoid stale prebundles missing
+      // MarkdownHtmlPreview / click-to-copy defaults). Prebundle marked/dompurify so
+      // the popup markdown preview resolves cleanly under MV3.
+      exclude: ["@okkey/ui", "@okkey/vault-ui", "@okkey/types", "@okkey/i18n"],
+      include: ["marked", "dompurify"],
+    },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

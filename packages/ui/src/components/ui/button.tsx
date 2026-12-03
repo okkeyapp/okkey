@@ -27,7 +27,7 @@ const buttonVariants = cva(
         danger:
           "bg-destructive/15 dark:bg-destructive/8 text-destructive hover:bg-destructive/85 hover:text-destructive-foreground active:bg-destructive active:text-destructive-foreground focus:shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] focus-visible:shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] dark:focus:shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] dark:focus-visible:shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] focus:hover:shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] focus-visible:hover:shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] dark:focus:hover:shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] dark:focus-visible:hover:shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)]",
         outline:
-          "border border-input bg-background text-foreground shadow-[0_1px_2px_hsl(var(--shadow)/0.05)] dark:shadow-[0_1px_2px_hsl(var(--shadow)/0.05)] " +
+          "border border-input bg-background text-foreground shadow-[0_1px_2px_hsl(var(--shadow)/0.05)] dark:shadow-none " +
           "hover:border-[color-mix(in_hsl,hsl(var(--input))_90%,hsl(var(--accent))_10%)] hover:bg-muted hover:shadow-none " +
           "dark:hover:border-[color-mix(in_hsl,hsl(var(--input))_88%,hsl(var(--accent))_12%)] " +
           "focus:!border-[color:var(--accent-active)] focus-visible:!border-[color:var(--accent-active)] " +

@@ -1381,8 +1381,7 @@ export default function NewCapsulePopup({
           </Button>
         ) : null}
 
-        {(advancedOpen || (accessSettingsMounted && !accessSettingsActive)) &&
-        (forceMaxViews || accessSettingsMounted) ? (
+        {advancedOpen && (forceMaxViews || accessSettingsMounted) ? (
           <div className="overflow-hidden rounded-xl bg-secondary">
             {accessSettingsMounted && !accessSettingsActive ? (
               <p className="px-4 pt-4 text-sm leading-5 text-muted-foreground">

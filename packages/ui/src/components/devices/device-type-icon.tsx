@@ -212,7 +212,7 @@ export function DeviceTypeIcon({ form, brand, className, label }: DeviceTypeIcon
       aria-hidden={label ? undefined : true}
     >
       <div
-        className="pointer-events-none absolute left-0 top-0"
+        className="pointer-events-none absolute left-0 top-0 dark:invert"
         style={spriteStyle(
           devicesSprite,
           DEVICE_CELL_X2,

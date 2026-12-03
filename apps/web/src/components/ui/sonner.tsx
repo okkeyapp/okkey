@@ -36,7 +36,7 @@ export function Toaster(props: ToasterProps) {
       toastOptions={{
         classNames: {
           toast:
-            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
+            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-transparent group-[.toaster]:shadow-[0_10px_15px_-3px_hsl(var(--shadow)/0.1),0_4px_6px_-4px_hsl(var(--shadow)/0.1)] dark:group-[.toaster]:shadow-[0_0_0_3px_hsl(var(--shadow)/0.12)]",
           title: "text-foreground",
           description: "text-foreground",
           actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
