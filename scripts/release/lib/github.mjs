@@ -21,14 +21,32 @@ export function parseRepoFromRemote(remoteUrl = "") {
     process.env.GITHUB_REPOSITORY ||
     process.env.GITHUB_REPO ||
     "okkeyapp/okkey";
-  if (raw.includes("github.com")) {
-    const m = raw.match(/github\.com[:/]([^/]+)\/([^/.]+)(?:\.git)?/);
-    if (m) return { owner: m[1], repo: m[2] };
+
+  // SSH: git@github.com:owner/repo.git
+  const ssh = raw.match(/^git@github\.com:([^/]+)\/([^/.]+?)(?:\.git)?$/);
+  if (ssh) return { owner: ssh[1], repo: ssh[2] };
+
+  // HTTPS (or any URL with a github.com host). Use URL parsing so a substring
+  // like evil.com/github.com/... cannot spoof the host.
+  try {
+    const asUrl = raw.includes("://") ? raw : `https://${raw}`;
+    const parsed = new URL(asUrl);
+    if (parsed.hostname === "github.com" || parsed.hostname === "www.github.com") {
+      const parts = parsed.pathname.replace(/^\/+/, "").split("/");
+      if (parts.length >= 2 && parts[0] && parts[1]) {
+        return { owner: parts[0], repo: parts[1].replace(/\.git$/, "") };
+      }
+    }
+  } catch {
+    /* fall through */
   }
-  if (raw.includes("/")) {
-    const [owner, repo] = raw.split("/");
-    if (owner && repo) return { owner, repo: repo.replace(/\.git$/, "") };
+
+  // owner/repo shorthand (GITHUB_REPOSITORY)
+  if (/^[^/]+\/[^/]+$/.test(raw.trim())) {
+    const [owner, repo] = raw.trim().split("/");
+    return { owner, repo: repo.replace(/\.git$/, "") };
   }
+
   return { owner: "okkeyapp", repo: "okkey" };
 }
 

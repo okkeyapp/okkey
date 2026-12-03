@@ -108,7 +108,11 @@ export function renderMarkdownReport(report) {
   lines.push("|--------|------|------|--------|");
   for (const item of report.items) {
     const link = item.link ? item.link : "no link yet";
-    const detail = (item.detail || "").replace(/\|/g, "\\|").replace(/\n/g, " ");
+    // Escape backslashes first, then pipes, so "\|" cannot break the table.
+    const detail = (item.detail || "")
+      .replace(/\\/g, "\\\\")
+      .replace(/\|/g, "\\|")
+      .replace(/\r?\n/g, " ");
     lines.push(
       `| ${statusLabel(item)} | ${item.title} | ${link} | ${detail} |`,
     );
