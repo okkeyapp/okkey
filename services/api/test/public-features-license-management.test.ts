@@ -22,12 +22,16 @@ import { createTestApiConfig } from "./test-api-config.ts";
 function publicFeaturesProbe(config: {
   enterpriseModulesEnabled: boolean;
   enterpriseLicenseVerified: boolean;
+  enterpriseLicenseLapsed?: boolean;
+  enterpriseLicenseExpiresAt?: string | null;
   deploymentMode: "self_hosted" | "saas";
 }) {
   return {
     enterpriseModulesActive: isEnterpriseModulesEntitlementActive(config),
     enterpriseLicenseManagementAvailable: config.enterpriseModulesEnabled === true,
     deploymentMode: config.deploymentMode,
+    enterpriseLicenseLapsed: config.enterpriseLicenseLapsed === true,
+    enterpriseLicenseExpiresAt: config.enterpriseLicenseExpiresAt ?? null,
   };
 }
 
@@ -106,9 +110,13 @@ test("402 PLAN_LICENSE_LAPSED only when the license actually lapsed", () => {
     enterpriseModulesEnabled: true,
     enterpriseLicenseVerified: false,
     enterpriseLicenseLapsed: true,
+    enterpriseLicenseExpiresAt: "2026-01-01T00:00:00.000Z",
   });
-  assert.equal(publicFeaturesProbe(config).enterpriseLicenseManagementAvailable, true);
-  assert.equal(publicFeaturesProbe(config).enterpriseModulesActive, false);
+  const features = publicFeaturesProbe(config);
+  assert.equal(features.enterpriseLicenseManagementAvailable, true);
+  assert.equal(features.enterpriseModulesActive, false);
+  assert.equal(features.enterpriseLicenseLapsed, true);
+  assert.equal(features.enterpriseLicenseExpiresAt, "2026-01-01T00:00:00.000Z");
 
   for (const feature of ENTERPRISE_MODULE_FEATURES) {
     const write = workspacePlanFeatureWriteDecision(config, { planTier: "ENTERPRISE" }, feature);

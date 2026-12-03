@@ -7,7 +7,7 @@ import type {
 } from "../storage/repositories.ts";
 import type { ApiConfig } from "../config.ts";
 import {
-  workspaceHasPlanFeature,
+  workspacePlanFeatureReadable,
   type PlanEntitlementRuntimeConfig,
 } from "../plan-entitlements.ts";
 import { isEntityId } from "../entity-id.ts";
@@ -124,7 +124,7 @@ export class VaultService {
       if (!canManage) {
         throw new VaultServiceError("ACCESS_DENIED", 403, "access denied");
       }
-      if (!workspaceHasPlanFeature(this.config, workspace, "sharedVaults")) {
+      if (!workspacePlanFeatureReadable(this.config, workspace, "sharedVaults")) {
         throw new VaultServiceError(
           "PLAN_FEATURE_REQUIRED",
           403,

@@ -182,6 +182,12 @@ export interface ApiConfig {
    * calls `setEnterpriseLicenseLapsed`). Not read from the environment.
    */
   enterpriseLicenseLapsed: boolean;
+  /**
+   * ISO-8601 license end instant reported by the enterprise plugin (self-hosted).
+   * Used for pre-expiry admin banners. Null until the plugin publishes a date.
+   * Not read from the environment; never log the raw license payload.
+   */
+  enterpriseLicenseExpiresAt: string | null;
   defaultEmailLocale: string;
   /** Base URL for links in transactional email (e.g. https://app.example.com); empty = text-only hints */
   publicAppBaseUrl: string;
@@ -586,6 +592,7 @@ export function loadConfig(): ApiConfig {
     enterpriseLicenseKey: (process.env.OKKEY_LICENSE_KEY ?? "").trim(),
     enterpriseLicenseVerified: false,
     enterpriseLicenseLapsed: false,
+    enterpriseLicenseExpiresAt: null,
     updateIsolated: parseBoolean(process.env.OKKEY_UPDATE_ISOLATED, false),
     updateAgentUrl: (process.env.OKKEY_UPDATE_AGENT_URL ?? "").trim(),
     updateAgentToken: (process.env.OKKEY_UPDATE_AGENT_TOKEN ?? "").trim(),

@@ -52,6 +52,8 @@ import { downloadKeyFieldFileAttachment } from "../../api/key-field-files";
 import { useClientWebsiteIconSrc } from "../../items/faviconMode";
 import { useItemFaviconAttachmentUrl } from "../../items/useItemFaviconAttachmentUrl";
 import { useResolvedVaultEncryptionKey } from "../../items/useResolvedVaultEncryptionKey";
+import LapsedLicenseNote from "../../plan/LapsedLicenseNote";
+import { webSharedVaultItemsReadOnly } from "../../workspace/planEntitlements";
 import { useWorkspaceMemberDisplayNames } from "../../workspace/useWorkspaceMemberDisplayNames";
 
 type ItemDetailCardProps = {
@@ -476,6 +478,10 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
             />
             <h1 className="min-w-0 flex-1 text-xl font-semibold leading-7 text-foreground">{item.title}</h1>
           </div>
+
+          {webSharedVaultItemsReadOnly() && vault && !vault.isPersonal ? (
+            <LapsedLicenseNote t={t} variant="sharedVault" />
+          ) : null}
 
           <KeyFormEditor
             key={item.itemId}
