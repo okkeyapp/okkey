@@ -17,8 +17,9 @@ export type AutofillFieldGroup = {
 };
 
 /**
- * Visibility checks used before fill. Hidden / zero-size / off-screen / aria-hidden
- * fields must never receive values.
+ * Shared visibility check for form-type detection and fill.
+ * Hidden / zero-size / off-screen / aria-hidden / inert fields must never
+ * count as credentials or receive values.
  */
 export function isElementVisiblyFillable(
   el: HTMLInputElement | HTMLTextAreaElement,
@@ -84,7 +85,8 @@ export function isElementVisiblyFillable(
 
 /**
  * Extract logical field groups: each nested form separately, then top-level forms,
- * then orphan inputs (no `<form>` ancestor) as one logical group when present.
+ * then attach nearby orphan login companions (HTML parser drops nested `<form>` and
+ * can leave the password outside the closed outer form), then remaining orphans.
  *
  * Walks open shadow roots via {@link queryAutofillInputs}.
  */
@@ -120,11 +122,208 @@ export function extractAutofillFieldGroups(root: ParentNode): AutofillFieldGroup
     }
     return !input.form && !closestForm(input);
   });
-  if (orphans.length > 0) {
-    groups.push({ form: null, inputs: orphans, orphan: true, nested: false });
+
+  // Pair orphan username/password with nearby incomplete login forms (parser-dropped nested forms).
+  attachNearbyOrphanLoginCompanions(groups, orphans, assigned);
+
+  const remainingOrphans = orphans.filter((input) => !assigned.has(input));
+  if (remainingOrphans.length > 0) {
+    groups.push({ form: null, inputs: remainingOrphans, orphan: true, nested: false });
   }
 
   return groups;
+}
+
+/**
+ * Inputs for the logical autofill group containing `anchor` (form + nearby orphans).
+ * Falls back to the owning form or the document when no group match exists.
+ */
+export function resolveLogicalAutofillInputs(anchor: HTMLInputElement): HTMLInputElement[] {
+  const doc = anchor.ownerDocument;
+  if (!doc) {
+    return [anchor];
+  }
+  const groups = extractAutofillFieldGroups(doc);
+  const matched = groups.find((group) => group.inputs.includes(anchor));
+  if (matched && matched.inputs.length > 0) {
+    return matched.inputs;
+  }
+  const form = anchor.form ?? closestForm(anchor);
+  if (form) {
+    return queryAutofillInputs(form);
+  }
+  return queryAutofillInputs(doc);
+}
+
+/**
+ * Attach orphan password/username fields that sit next to a form which is missing
+ * the complementary login field after the HTML parser dropped a nested `<form>`.
+ * Search fields are never attached.
+ */
+function attachNearbyOrphanLoginCompanions(
+  groups: AutofillFieldGroup[],
+  orphans: HTMLInputElement[],
+  assigned: Set<HTMLInputElement>,
+): void {
+  for (const group of groups) {
+    if (!group.form || group.orphan) {
+      continue;
+    }
+    const hasPassword = group.inputs.some(isVisiblePasswordInput);
+    const hasIdentifier = group.inputs.some(isVisibleLoginIdentifierInput);
+    if (hasPassword === hasIdentifier) {
+      // Complete login shape, or neither side — leave orphans alone.
+      continue;
+    }
+
+    const needed: "password" | "identifier" = hasIdentifier ? "password" : "identifier";
+    const companion = pickNearestOrphanCompanion(group.form, orphans, assigned, needed);
+    if (!companion) {
+      continue;
+    }
+    group.inputs.push(companion);
+    assigned.add(companion);
+  }
+}
+
+function pickNearestOrphanCompanion(
+  form: HTMLFormElement,
+  orphans: HTMLInputElement[],
+  assigned: Set<HTMLInputElement>,
+  needed: "password" | "identifier",
+): HTMLInputElement | null {
+  const candidates = orphans.filter((input) => {
+    if (assigned.has(input)) {
+      return false;
+    }
+    if (!isElementVisiblyFillable(input)) {
+      return false;
+    }
+    if (isSearchLikeInput(input)) {
+      return false;
+    }
+    if (needed === "password") {
+      return isVisiblePasswordInput(input);
+    }
+    return isVisibleLoginIdentifierInput(input);
+  });
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  // Prefer orphans that share the form's parent and follow it in DOM order
+  // (typical nested-form parse: </form> closes early, password remains as sibling).
+  const parent = form.parentElement;
+  const scored = candidates.map((input) => {
+    let score = documentOrderDistance(form, input);
+    if (parent && input.parentElement === parent) {
+      score -= 1000;
+      if (isFollowingSiblingOf(form, input)) {
+        score -= 500;
+      }
+    }
+    return { input, score };
+  });
+  scored.sort((a, b) => a.score - b.score);
+  return scored[0]?.input ?? null;
+}
+
+function isVisiblePasswordInput(el: HTMLInputElement): boolean {
+  return el.type.toLowerCase() === "password" && isElementVisiblyFillable(el);
+}
+
+function isVisibleLoginIdentifierInput(el: HTMLInputElement): boolean {
+  if (!isElementVisiblyFillable(el) || isSearchLikeInput(el)) {
+    return false;
+  }
+  const type = el.type.toLowerCase();
+  if (type === "password" || type === "hidden" || type === "submit" || type === "button") {
+    return false;
+  }
+  if (type === "email" || type === "tel") {
+    return true;
+  }
+  if (type !== "text" && type !== "") {
+    return false;
+  }
+  const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
+  const name = `${el.name || ""} ${el.id || ""}`.toLowerCase();
+  if (
+    /(?:^|[\s_-])(?:username|user|email|login|e-?mail)(?:$|[\s_-])/i.test(name) ||
+    ac.includes("username") ||
+    ac.includes("email") ||
+    ac === "on" ||
+    ac === ""
+  ) {
+    // Bare text without deny markers — treat as identifier candidate for pairing.
+    return true;
+  }
+  return false;
+}
+
+function isSearchLikeInput(el: HTMLInputElement): boolean {
+  const type = el.type.toLowerCase();
+  if (type === "search") {
+    return true;
+  }
+  const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
+  if (ac === "search" || ac.endsWith("-search") || ac.split(/\s+/).includes("search")) {
+    return true;
+  }
+  const name = `${el.name || ""} ${el.id || ""}`.toLowerCase();
+  return /(?:^|[\s_-])(?:q|query|search|s)(?:$|[\s_-])/i.test(name);
+}
+
+function isFollowingSiblingOf(form: Element, input: Element): boolean {
+  let sibling: Element | null = form.nextElementSibling;
+  while (sibling) {
+    if (sibling === input || sibling.contains(input)) {
+      return true;
+    }
+    sibling = sibling.nextElementSibling;
+  }
+  return false;
+}
+
+function documentOrderDistance(a: Element, b: Element): number {
+  const position = a.compareDocumentPosition(b);
+  if (position & Node.DOCUMENT_POSITION_FOLLOWING) {
+    return nodeTraversalDistance(a, b);
+  }
+  if (position & Node.DOCUMENT_POSITION_PRECEDING) {
+    return 10_000 + nodeTraversalDistance(b, a);
+  }
+  return 50_000;
+}
+
+function nodeTraversalDistance(from: Element, to: Element): number {
+  let distance = 0;
+  const visit = (node: Node): boolean => {
+    if (node === to) {
+      return true;
+    }
+    for (const child of Array.from(node.childNodes)) {
+      distance += 1;
+      if (visit(child)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  let cursor: Node | null = from;
+  while (cursor) {
+    let sibling = cursor.nextSibling;
+    while (sibling) {
+      distance += 1;
+      if (visit(sibling)) {
+        return distance;
+      }
+      sibling = sibling.nextSibling;
+    }
+    cursor = cursor.parentNode;
+    distance += 10;
+  }
+  return distance + 50_000;
 }
 
 function collectForms(root: ParentNode): HTMLFormElement[] {

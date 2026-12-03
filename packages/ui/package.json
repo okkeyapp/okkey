@@ -16,6 +16,11 @@
       "import": "./dist/lib/key-field-address.js",
       "default": "./src/lib/key-field-address.ts"
     },
+    "./lib/key-field-countries": {
+      "types": "./dist/lib/key-field-countries.d.ts",
+      "import": "./dist/lib/key-field-countries.js",
+      "default": "./src/lib/key-field-countries.ts"
+    },
     "./lib/favicon-mode": {
       "types": "./dist/lib/favicon-mode.d.ts",
       "import": "./dist/lib/favicon-mode.js",

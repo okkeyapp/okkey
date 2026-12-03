@@ -50,6 +50,11 @@
       "types": "./dist/vault-idle-lock-ms.d.ts",
       "import": "./dist/vault-idle-lock-ms.js",
       "default": "./src/vault-idle-lock-ms.ts"
+    },
+    "./item-autofill-extract": {
+      "types": "./dist/item-autofill-extract.d.ts",
+      "import": "./dist/item-autofill-extract.js",
+      "default": "./src/item-autofill-extract.ts"
     }
   },
   "files": ["dist", "src"],

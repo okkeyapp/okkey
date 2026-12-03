@@ -12,37 +12,10 @@ import {
   REGISTER_HEADING,
   SIGN_IN_HEADING,
 } from "./autofillDictionaries.ts";
-function isVisibleInput(el: HTMLInputElement): boolean {
-  if (el.disabled) {
-    return false;
-  }
-  if (el.type.toLowerCase() === "hidden" || el.hidden) {
-    return false;
-  }
-  if (el.getAttribute("aria-hidden") === "true") {
-    return false;
-  }
-  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
-  if (style) {
-    if (style.visibility === "hidden" || style.display === "none") {
-      return false;
-    }
-    const opacity = Number.parseFloat(style.opacity || "1");
-    if (Number.isFinite(opacity) && opacity === 0) {
-      return false;
-    }
-  }
-  const rects = el.getClientRects();
-  if (rects.length > 0) {
-    const rect = rects[0];
-    if (!rect || rect.width < 1 || rect.height < 1) {
-      return false;
-    }
-    return true;
-  }
-  // jsdom often reports empty client rects for otherwise fillable inputs.
-  return true;
-}
+import {
+  isElementVisiblyFillable,
+  resolveLogicalAutofillInputs,
+} from "./autofillDomLayers.ts";
 
 /**
  * High-level page/form intent for autofill suggestions & generators.
@@ -103,7 +76,14 @@ const CONFIRM_PASSWORD = CONFIRM_PASSWORD_HINT;
 /** Account-creation keywords on field / siblings. */
 const ACCOUNT_CREATION_PASSWORD = ACCOUNT_CREATION_PASSWORD_HINT;
 
-const CC_KINDS = new Set<AutofillFieldKind>(["cc-number", "cc-exp", "cc-csc", "cc-name"]);
+const CC_KINDS = new Set<AutofillFieldKind>([
+  "cc-number",
+  "cc-exp",
+  "cc-exp-month",
+  "cc-exp-year",
+  "cc-csc",
+  "cc-name",
+]);
 const IDENTITY_KINDS = new Set<AutofillFieldKind>([
   "given-name",
   "family-name",
@@ -323,14 +303,16 @@ function hiddenCredentialKind(hints: AutofillInputHints): AutofillFieldKind | nu
 
 /**
  * Collect classified fields inside a form (or document fallback) for form-type heuristics.
+ * Uses the same visibility gate as fill ({@link isElementVisiblyFillable}) so off-screen
+ * honeypot passwords cannot inflate confirm-password / register detection.
  */
 export function collectAutofillFormSignals(
   root: ParentNode,
-  options?: { urlPath?: string; formTextBlob?: string },
+  options?: { urlPath?: string; formTextBlob?: string; inputs?: HTMLInputElement[] },
 ): AutofillFormSignals {
   const fieldKinds: AutofillFieldKind[] = [];
   const passwordFields: AutofillInputHints[] = [];
-  const nodes = queryAutofillInputs(root);
+  const nodes = options?.inputs ?? queryAutofillInputs(root);
 
   for (const node of nodes) {
     const hints = collectInputHints(node);
@@ -339,7 +321,7 @@ export function collectAutofillFormSignals(
       fieldKinds.push(hiddenKind);
       continue;
     }
-    if (!isVisibleInput(node)) {
+    if (!isElementVisiblyFillable(node)) {
       continue;
     }
     if (isDeniedAutofillField(hints) && node.type.toLowerCase() !== "password") {
@@ -494,7 +476,8 @@ export function detectAutofillFormType(signals: AutofillFormSignals): AutofillFo
 }
 
 /**
- * Resolve form type for a focused input: prefer containing `<form>`, else document.
+ * Resolve form type for a focused input: prefer the logical field group
+ * (form + nearby orphan login companions), else containing `<form>`, else document.
  */
 export function detectFormTypeForInput(
   input: HTMLInputElement,
@@ -502,6 +485,7 @@ export function detectFormTypeForInput(
 ): AutofillFormType {
   const form = input.form ?? input.closest("form");
   const root: ParentNode = form ?? input.ownerDocument;
+  const logicalInputs = resolveLogicalAutofillInputs(input);
   const urlPath =
     options?.urlPath ??
     (() => {
@@ -512,7 +496,11 @@ export function detectFormTypeForInput(
       }
     })();
   const formTextBlob = collectNearbyText(form, input.ownerDocument);
-  const signals = collectAutofillFormSignals(root, { urlPath, formTextBlob });
+  const signals = collectAutofillFormSignals(root, {
+    urlPath,
+    formTextBlob,
+    inputs: logicalInputs,
+  });
   return detectAutofillFormType(signals);
 }
 
@@ -655,8 +643,42 @@ export function shouldOpenPasswordGenerator(
 }
 
 /**
+ * Query form type for vault suggestions.
+ * Change-password / register forms stay `register` for generators, but the focused
+ * `current-password` field must query as `login` so saved logins are offered.
+ */
+export function resolveAutofillQueryFormType(
+  formType: AutofillFormType,
+  input?: HTMLInputElement | null,
+): AutofillFormType {
+  if (!input || (formType !== "register" && formType !== "unknown")) {
+    return formType;
+  }
+  if (!isPasswordLikeInput(input)) {
+    return formType;
+  }
+  const hints = collectInputHints(input);
+  const form = input.form ?? input.closest("form");
+  const siblings =
+    form != null
+      ? queryAutofillInputs(form)
+          .filter((el) => (el.type || "").toLowerCase() === "password")
+          .map((el) => collectInputHints(el))
+      : [];
+  if (isCurrentPasswordField(hints, siblings) || resolvePasswordFieldRole(hints, siblings) === "current") {
+    return "login";
+  }
+  return formType;
+}
+
+function isPasswordLikeInput(input: HTMLInputElement): boolean {
+  return (input.type || "").toLowerCase() === "password" || classifyAutofillInput(collectInputHints(input)) === "password";
+}
+
+/**
  * Vault categories allowed for a form type + focused field kind.
  * Login never surfaces personal_data; register prefers personal_data for identity fields.
+ * `current-password` on register/change-password is remapped via {@link resolveAutofillQueryFormType}.
  */
 
 const LOYALTY_FORM_FIELD_KINDS = new Set([
@@ -689,6 +711,7 @@ const TRAVEL_FORM_FIELD_KINDS = new Set([
 export function categoriesAllowedForFormType(
   formType: AutofillFormType,
   fieldKind: string | null | undefined,
+  options?: { passwordRole?: PasswordFieldRole | null },
 ): readonly string[] | null {
   // Specialty kinds never mix with login / personal_data buckets.
   if (fieldKind && LOYALTY_FORM_FIELD_KINDS.has(fieldKind)) {
@@ -708,8 +731,11 @@ export function categoriesAllowedForFormType(
     return ["login"];
   }
   if (formType === "register") {
-    // Password → generator only. Username → nickname suggestions (personal_data) or generator.
+    // Current-password on change-password → saved logins; new/confirm → generator only.
     if (fieldKind === "password") {
+      if (options?.passwordRole === "current") {
+        return ["login"];
+      }
       return [];
     }
     return ["personal_data"];
@@ -718,6 +744,8 @@ export function categoriesAllowedForFormType(
     if (
       fieldKind === "cc-number" ||
       fieldKind === "cc-exp" ||
+      fieldKind === "cc-exp-month" ||
+      fieldKind === "cc-exp-year" ||
       fieldKind === "cc-csc" ||
       fieldKind === "cc-name"
     ) {

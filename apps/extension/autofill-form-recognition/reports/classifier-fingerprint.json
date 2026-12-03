@@ -1,25 +1,25 @@
 {
-  "sha256": "5ddc82bf0efad26f325ddb55d955515525f4de32b89d240a03337a93d113388d",
+  "sha256": "0ba2086bf9bc62db874cdf1903f08edd5d7c7c65841c14d0f68663ca625df79c",
   "files": [
     {
       "path": "src/lib/autofillDictionaries.ts",
-      "sha256": "dedbca544c195010bd385d462870be1eaf676baa08c9637e1ea42d6eff463971"
+      "sha256": "a4c937536546e5db05c52918b30c6f928898c3e06db045086e8de0baef8c5c60"
     },
     {
       "path": "src/lib/autofillDomLayers.ts",
-      "sha256": "112aac1e59e55b7d6ee51740c93a276a4378a06d1500f00284b091f958036339"
+      "sha256": "ecfd8aa676b47f17610f711fe9760cd1a7267f5fb7c53e4bee0d08826c0b5681"
     },
     {
       "path": "src/lib/autofillFieldClassify.ts",
-      "sha256": "13cecdeaa5c8a2e0c66936014763c80eaaf82dd1b2a25b7d27dd74619233f5b9"
+      "sha256": "f75e05971b366a256abf0c5f6d3b5ce29a44293c05e4dbc62e23ab1ef2662ce3"
     },
     {
       "path": "src/lib/autofillFormDetect.ts",
-      "sha256": "360275a286a21ab069276fff32c0dded5ebef99e7b5372701c6cf83e544ff1e7"
+      "sha256": "c315df1130781d8431da0d3dbaa49d922b94b3c224818e800709b8deca06f988"
     },
     {
       "path": "src/lib/loginFormFields.ts",
-      "sha256": "62181db3e2a588b31b6995e42a256bd2303f16fd9c64ce9a1b245e9fd2355f25"
+      "sha256": "9eef471cc53b3c33cd4f2c5dcf8adabb70168f2527689c7712a074f61aabd673"
     }
   ]
 }

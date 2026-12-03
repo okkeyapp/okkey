@@ -49,6 +49,7 @@ import {
   isCurrentPasswordField,
   isSaveOfferFormType,
   isUsernameGeneratorField,
+  resolveAutofillQueryFormType,
   shouldOpenPasswordGenerator,
   type AutofillFormType,
 } from "../lib/autofillFormDetect";
@@ -82,8 +83,10 @@ import {
   fillInputValue,
   fillLoginFormAndMaybeSubmit,
   findLoginFields,
+  isDomHtmlInputElement,
   isVisibleFillableElement,
   resolveAutofillAnchorInput,
+  resolveAutofillFillRoot,
   resolveAutofillKindForElement,
   resolvePageAddressLocale,
   submitLoginFormIfReady,
@@ -403,10 +406,10 @@ export default defineContentScript({
     function eventComposedInputTarget(event: Event): HTMLInputElement | null {
       const path = typeof event.composedPath === "function" ? event.composedPath() : [];
       const first = path[0];
-      if (first instanceof HTMLInputElement) {
+      if (isDomHtmlInputElement(first)) {
         return first;
       }
-      return event.target instanceof HTMLInputElement ? event.target : null;
+      return isDomHtmlInputElement(event.target) ? event.target : null;
     }
 
     function isDeepFocusedInput(input: HTMLInputElement): boolean {
@@ -602,7 +605,7 @@ export default defineContentScript({
     /** Pierce open shadow roots — autofocus may land inside a custom element. */
     function deepActiveElement(root: Document | ShadowRoot = document): Element | null {
       let active: Element | null = root.activeElement;
-      while (active instanceof Element) {
+      while (active && active.nodeType === 1) {
         const shadow = "shadowRoot" in active ? (active as HTMLElement).shadowRoot : null;
         if (shadow?.activeElement) {
           active = shadow.activeElement;
@@ -714,6 +717,14 @@ export default defineContentScript({
           hints,
           findLoginFields(input.ownerDocument).password.map((el) => collectInputHints(el)),
         );
+      // Keep the page token for later classify/fill (overlay click runs after we set off).
+      const originalAc = suppressedFields.get(input)?.autocomplete?.trim();
+      if (originalAc && originalAc !== "on" && originalAc !== "off") {
+        input.setAttribute("data-okkey-autocomplete", originalAc);
+      } else if (kind && kind !== "password" && kind !== "otp") {
+        // Fallback when the page had no autocomplete: still remember the resolved kind token.
+        input.setAttribute("data-okkey-autocomplete", kind);
+      }
       if (isCurrentPassword) {
         // Keep current-password so generators / heuristics still see the login role.
         input.setAttribute("autocomplete", "current-password");
@@ -766,6 +777,7 @@ export default defineContentScript({
           input.setAttribute("autocomplete", orig.autocomplete);
         }
         input.readOnly = orig.readonly;
+        input.removeAttribute("data-okkey-autocomplete");
         input.removeAttribute("data-lpignore");
         input.removeAttribute("data-1p-ignore");
         input.removeAttribute("data-bwignore");
@@ -2877,6 +2889,21 @@ export default defineContentScript({
       }
     }
 
+    /**
+     * Vault query form type: current-password on change-password/register maps to
+     * `login` so saved logins are offered (generators stay on new/confirm).
+     */
+    function resolveQueryFormType(
+      formType: AutofillFormType,
+      focused?: HTMLInputElement | null,
+    ): AutofillFormType {
+      try {
+        return resolveAutofillQueryFormType(formType, focused);
+      } catch {
+        return formType;
+      }
+    }
+
     function isRegisterUsernameField(
       input: HTMLInputElement,
       formType: AutofillFormType,
@@ -2986,7 +3013,10 @@ export default defineContentScript({
       const queryGen = ++overlayQueryGeneration;
       let response: AutofillQueryResponse;
       try {
-        response = await queryMatches(fieldKindsForQuery(activeInput), formType);
+        response = await queryMatches(
+          fieldKindsForQuery(activeInput),
+          resolveQueryFormType(formType, activeInput),
+        );
       } catch {
         return;
       }
@@ -3065,7 +3095,10 @@ export default defineContentScript({
       const queryGen = ++overlayQueryGeneration;
       let response: AutofillQueryResponse;
       try {
-        response = await queryMatches(fieldKindsForQuery(input), formType);
+        response = await queryMatches(
+          fieldKindsForQuery(input),
+          resolveQueryFormType(formType, input),
+        );
       } catch {
         // Do not repaint if focus left for Select / datepicker while the query failed.
         if (
@@ -3455,6 +3488,14 @@ export default defineContentScript({
       if (!assertSameOriginFillAllowed(window)) {
         return;
       }
+      // Capture before await — blur / overlay paint must not drop the open-shadow ref.
+      const deepFocused = deepActiveElement();
+      const fillTarget =
+        activeInput && isPageConnected(activeInput)
+          ? activeInput
+          : isDomHtmlInputElement(deepFocused) && isPageConnected(deepFocused)
+            ? deepFocused
+            : null;
       const result = await fillItem(itemId, fillOverrides);
       if (result.status !== "ok") {
         if (result.status === "locked") {
@@ -3468,15 +3509,26 @@ export default defineContentScript({
       // Keep toggle on the filled field (do not hideOverlay).
       void paintOverlay({ showToggleOnly: true });
       // Focused field always overwrites; other form fields only when empty.
+      // Open shadow: fill inside the same shadow root the detector used (not light-DOM query).
+      const fillRoot = resolveAutofillFillRoot(fillTarget, document);
+      const passwordHints =
+        fillTarget && (fillTarget.type || "").toLowerCase() === "password"
+          ? findLoginFields(fillRoot).password.map((el) => collectInputHints(el))
+          : [];
+      const currentPasswordOnly = Boolean(
+        fillTarget &&
+          isCurrentPasswordField(collectInputHints(fillTarget), passwordHints),
+      );
       const fillOpts = {
         onlyEmpty: true as const,
-        forceFill: activeInput,
+        forceFill: fillTarget,
+        ...(currentPasswordOnly ? { currentPasswordOnly: true as const } : {}),
       };
       const isLogin = !result.fill.categoryId || result.fill.categoryId === "login";
       if (isLogin) {
-        const focusedKind = activeInput
+        const focusedKind = fillTarget
           ? resolveAutofillKindForElement(
-              activeInput,
+              fillTarget,
               `${location.pathname}${location.search}`,
             )
           : null;
@@ -3486,28 +3538,28 @@ export default defineContentScript({
             return;
           }
           fillLoginFormAndMaybeSubmit(
-            document,
+            fillRoot,
             { username: "", password: "", totp: result.fill.totp },
             fillOpts,
           );
           setTimeout(() => {
-            submitLoginFormIfReady(document);
+            submitLoginFormIfReady(fillRoot);
           }, 120);
           return;
         }
-        const outcome = fillLoginFormAndMaybeSubmit(document, result.fill, fillOpts);
+        const outcome = fillLoginFormAndMaybeSubmit(fillRoot, result.fill, fillOpts);
         if (outcome.submitted) {
           listOpen = false;
           overlayMode = "hidden";
           void paintOverlay({ showToggleOnly: true });
         }
         if (result.fill.totp) {
-          const fields = findLoginFields(document);
+          const fields = findLoginFields(fillRoot);
           if (fields.otp.length === 0) {
             watchForOtp(itemId, result.fill.totp);
           } else {
             setTimeout(() => {
-              submitLoginFormIfReady(document);
+              submitLoginFormIfReady(fillRoot);
             }, 120);
           }
         }
@@ -3537,7 +3589,7 @@ export default defineContentScript({
         stopCreditCardFillWatch?.();
         stopCreditCardFillWatch = watchAndFillAutofillValues(document, fillValues, {
           timeoutMs: 12_000,
-          kinds: ["cc-number", "cc-exp", "cc-csc", "cc-name"],
+          kinds: ["cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc", "cc-name"],
         });
       }
     }
