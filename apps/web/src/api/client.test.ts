@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { resolveApiBaseUrl } from "./client";
+import { resolveApiBaseUrl } from "./apiBaseUrl";
 
 const DEV_FALLBACK = "http://localhost:4000";
 const PROD_FALLBACK = "";
