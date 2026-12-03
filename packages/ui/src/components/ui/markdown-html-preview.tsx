@@ -4,8 +4,6 @@ import * as React from "react";
 
 import { mutedSurfaceHoverBgImportantClassName } from "../../lib/input-like-control-classes.js";
 import { cn } from "../../lib/utils.js";
-import { Button } from "./button.js";
-import { KeyFieldCopyIcon, KeyFieldCopySuccessIcon } from "./key-field.js";
 import { ScrollArea } from "./scroll-area.js";
 
 /** Focus fills match secondary-section hover (must stay static for Tailwind). */
@@ -24,6 +22,66 @@ const CODE_BLOCK_COPY_RESET_MS = 3000;
 
 /** Matches KeyForm section surfaces — additional (gray) needs inverted code chrome. */
 export type MarkdownHtmlPreviewSurface = "primary" | "additional";
+
+function CodeBlockCopyIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden
+      {...props}
+    >
+      <path
+        d="M4.66602 6.44499C4.66602 5.97344 4.85334 5.5212 5.18678 5.18776C5.52022 4.85432 5.97246 4.66699 6.44402 4.66699H12.2213C12.4548 4.66699 12.686 4.71298 12.9018 4.80233C13.1175 4.89169 13.3135 5.02265 13.4786 5.18776C13.6437 5.35286 13.7747 5.54886 13.864 5.76458C13.9534 5.9803 13.9993 6.2115 13.9993 6.44499V12.2223C13.9993 12.4558 13.9534 12.687 13.864 12.9027C13.7747 13.1185 13.6437 13.3145 13.4786 13.4796C13.3135 13.6447 13.1175 13.7756 12.9018 13.865C12.686 13.9543 12.4548 14.0003 12.2213 14.0003H6.44402C6.21053 14.0003 5.97932 13.9543 5.7636 13.865C5.54789 13.7756 5.35188 13.6447 5.18678 13.4796C5.02168 13.3145 4.89071 13.1185 4.80136 12.9027C4.71201 12.687 4.66602 12.4558 4.66602 12.2223V6.44499Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M2.67467 11.158C2.47023 11.0415 2.30018 10.873 2.18172 10.6697C2.06325 10.4663 2.00057 10.2353 2 10V3.33333C2 2.6 2.6 2 3.33333 2H10C10.5 2 10.772 2.25667 11 2.66667"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function CodeBlockCopySuccessIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden
+      {...props}
+    >
+      <path
+        d="M4.66602 6.44499C4.66602 5.97344 4.85334 5.5212 5.18678 5.18776C5.52022 4.85432 5.97246 4.66699 6.44402 4.66699H12.2213C12.4548 4.66699 12.686 4.71298 12.9018 4.80233C13.1175 4.89169 13.3135 5.02265 13.4786 5.18776C13.6437 5.35286 13.7747 5.54886 13.864 5.76458C13.9534 5.9803 13.9993 6.2115 13.9993 6.44499V12.2223C13.9993 12.4558 13.9534 12.687 13.864 12.9027C13.7747 13.1185 13.6437 13.3145 13.4786 13.4796C13.3135 13.6447 13.1175 13.7756 12.9018 13.865C12.686 13.9543 12.4548 14.0003 12.2213 14.0003H6.44402C6.21053 14.0003 5.97932 13.9543 5.7636 13.865C5.54789 13.7756 5.35188 13.6447 5.18678 13.4796C5.02168 13.3145 4.89071 13.1185 4.80136 12.9027C4.71201 12.687 4.66602 12.4558 4.66602 12.2223V6.44499Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M2.67467 11.158C2.47 11.0417 2.29977 10.8733 2.18127 10.6699C2.06277 10.4665 2.00023 10.2354 2 10V3.33333C2 2.6 2.6 2 3.33333 2H10C10.5 2 10.772 2.25667 11 2.66667"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7.33398 9.33333L8.66732 10.6667L11.334 8"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 /** Plain text from a sanitized `<pre>…</pre>` segment for clipboard copy. */
 export function extractPrePlainText(preHtml: string): string {
@@ -84,32 +142,40 @@ function MarkdownCodeBlock({
         surface === "additional" ? "bg-background" : "bg-muted",
       )}
     >
-      <Button
+      <button
         type="button"
-        variant="secondary"
-        size="iconSm"
+        tabIndex={-1}
+        data-key-field-no-focus-ring=""
         className={cn(
-          "absolute right-0 top-0 z-20 border border-transparent text-muted-foreground",
+          "absolute right-0 top-0 z-20 inline-flex size-8 items-center justify-center rounded-sm",
+          "border border-transparent text-muted-foreground transition-[color,background-color,box-shadow,border-color]",
+          "bg-secondary",
           // On secondary sections the code chrome is primary; match that by default.
           surface === "additional" && "!bg-background",
           // Same lift as secondary-section field hover (darker light / lighter dark).
           mutedSurfaceHoverBgImportantClassName,
           codeBlockCopyFocusBgClassName,
           "hover:text-foreground focus:text-foreground focus-visible:text-foreground",
+          "focus:outline-none focus-visible:outline-none",
           "focus:!border-[color:var(--accent-active)] focus-visible:!border-[color:var(--accent-active)]",
           "focus:hover:!border-[color:var(--accent-active)] focus-visible:hover:!border-[color:var(--accent-active)]",
           "focus:!shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))] focus-visible:!shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
           "focus:hover:!shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))] focus-visible:hover:!shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
         )}
         aria-label={isCopied ? "Copied" : "Copy"}
+        // Keep focus off the button so KeyField focus-within ring does not flash on the whole field.
+        onMouseDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onClick={handleCopyClick}
       >
         {isCopied ? (
-          <KeyFieldCopySuccessIcon className="size-4" />
+          <CodeBlockCopySuccessIcon className="size-4" />
         ) : (
-          <KeyFieldCopyIcon className="size-4" />
+          <CodeBlockCopyIcon className="size-4" />
         )}
-      </Button>
+      </button>
       <ScrollArea className="w-full max-w-full">
         <div
           className={cn(
@@ -183,11 +249,53 @@ function encodeMarkdownBlankLines(markdown: string): string {
   });
 }
 
+type DomPurifyLike = { sanitize: (dirty: string, config?: Record<string, unknown>) => string };
+
+function resolveDomPurify(): DomPurifyLike | null {
+  const root = DOMPurify as unknown as DomPurifyLike & {
+    default?: DomPurifyLike | ((window: Window) => DomPurifyLike);
+  };
+
+  if (typeof root.sanitize === "function") {
+    return root;
+  }
+
+  const nested = root.default;
+  if (nested && typeof nested === "object" && typeof nested.sanitize === "function") {
+    return nested;
+  }
+
+  // Some bundlers expose the window-bound factory as the default export.
+  if (typeof nested === "function" && typeof window !== "undefined") {
+    const bound = nested(window);
+    if (bound && typeof bound.sanitize === "function") {
+      return bound;
+    }
+  }
+
+  if (typeof (DOMPurify as unknown) === "function" && typeof window !== "undefined") {
+    const bound = (DOMPurify as unknown as (window: Window) => DomPurifyLike)(window);
+    if (bound && typeof bound.sanitize === "function") {
+      return bound;
+    }
+  }
+
+  return null;
+}
+
+function escapePlainMarkdown(markdown: string): string {
+  const escaped = markdown
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return `<p>${escaped.replace(/\n/g, "<br>")}</p>`;
+}
+
 function sanitizeHtml(html: string): string {
-  const purify =
-    typeof DOMPurify.sanitize === "function"
-      ? DOMPurify
-      : (DOMPurify as unknown as { default: typeof DOMPurify }).default;
+  const purify = resolveDomPurify();
+  if (!purify) {
+    return escapePlainMarkdown(html);
+  }
   return purify.sanitize(html, {
     ALLOWED_TAGS: [...ALLOWED_TAGS],
     ALLOWED_ATTR: [...ALLOWED_ATTR],
@@ -203,11 +311,7 @@ export function markdownToSafeHtml(markdown: string): string {
     return sanitizeHtml(html);
   } catch {
     // Fail closed to escaped plain text rather than crashing the item card.
-    const escaped = markdown
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
-    return sanitizeHtml(`<p>${escaped.replace(/\n/g, "<br>")}</p>`);
+    return escapePlainMarkdown(markdown);
   }
 }
 
@@ -279,7 +383,11 @@ export function MarkdownHtmlPreview({
   }
 
   return (
-    <div className={cn("markdown-html-preview", previewProseClassName(surface), className)}>
+    <div
+      // Nested focus (code-block copy / ScrollArea) must not light KeyField focus-within ring.
+      data-key-field-no-focus-ring=""
+      className={cn("markdown-html-preview", previewProseClassName(surface), className)}
+    >
       {segments.map((segment, index) =>
         segment.type === "pre" ? (
           <MarkdownCodeBlock key={`pre-${index}`} html={segment.html} surface={surface} />

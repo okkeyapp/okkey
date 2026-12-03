@@ -466,7 +466,9 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
       !(recoveryCodesValue && recoveryCodesRevealed);
     const canOpenFileValue =
       mode === "view" && fileValue && parsedFileValue !== null;
-    const copyText = copyValue ?? stringValue;
+    // Explicit copyValue (including "") wins — never fall back to stringValue when
+    // the caller disabled click-to-copy for rich/multiline fields.
+    const copyText = copyValue !== undefined ? copyValue : stringValue;
     const canCopyValue =
       mode === "view" &&
       typeof copyText === "string" &&
@@ -1053,10 +1055,21 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
           className,
           hasOpenOverlay && "relative z-20",
           Boolean(floatingActions) && "relative",
+          // Skip field focus ring when focus is inside nested chrome (markdown preview /
+          // code-block copy / ScrollArea viewport), including :focus-within descendants.
           !hasValidationError && [
             "focus-within:relative focus-within:z-10",
             "focus-within:border-x-[color:var(--accent-active)] focus-within:!border-y-[color:var(--accent-active)]",
             "focus-within:shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
+            "has-[[data-key-field-no-focus-ring]:focus]:!border-x-transparent",
+            "has-[[data-key-field-no-focus-ring]:focus]:!border-y-border",
+            "has-[[data-key-field-no-focus-ring]:focus]:!shadow-none",
+            "has-[[data-key-field-no-focus-ring]:focus-visible]:!border-x-transparent",
+            "has-[[data-key-field-no-focus-ring]:focus-visible]:!border-y-border",
+            "has-[[data-key-field-no-focus-ring]:focus-visible]:!shadow-none",
+            "has-[[data-key-field-no-focus-ring]:focus-within]:!border-x-transparent",
+            "has-[[data-key-field-no-focus-ring]:focus-within]:!border-y-border",
+            "has-[[data-key-field-no-focus-ring]:focus-within]:!shadow-none",
           ],
           hasValidationError && [
             "relative z-[1]",

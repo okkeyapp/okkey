@@ -1966,7 +1966,9 @@ function SortableField({
             : undefined
       }
       controlButtonClassName={section.variant === "additional" ? "hover:!bg-card" : undefined}
-      copyValue={copyValue ?? field.copyValue}
+      // Prefer explicit prop (including "") so multiline click-to-copy off is not
+      // overridden by a stale field.copyValue from edit sessions.
+      copyValue={copyValue !== undefined ? copyValue : field.copyValue}
       copyLabel={copyLabel ?? messages.copy}
       copySuccessLabel={copySuccessLabel === undefined ? messages.copied : copySuccessLabel}
       statusOverlayLabel={statusOverlayLabel}
@@ -2483,13 +2485,15 @@ export function KeyFormEditor({
         ...field,
         value: nextValue,
         copyValue:
-          isSecretLikeField(field)
-            ? value
-            : field.type === "phone"
-              ? nextValue
-              : field.secret
-                ? field.copyValue
-                : value,
+          field.type === "multiline-text" || field.type === "note"
+            ? undefined
+            : isSecretLikeField(field)
+              ? value
+              : field.type === "phone"
+                ? nextValue
+                : field.secret
+                  ? field.copyValue
+                  : value,
       };
 
       if (field.type === "totp") {
@@ -3457,6 +3461,13 @@ export function KeyFormEditor({
   }
 
   function copyValueForField(field: DemoField): string | undefined {
+    // Multiline click-to-copy is controlled exclusively via the explicit copyValue
+    // prop on SortableField / KeyField ("" when disabled). Never reuse a stale
+    // field.copyValue left over from edit sessions.
+    if (field.type === "multiline-text" || field.type === "note") {
+      return undefined;
+    }
+
     if (field.type === "totp" && typeof field.value === "string") {
       return getTotpTokenState(field.value, Date.now(), totpOptionsFromField(field))?.token;
     }
@@ -3715,9 +3726,13 @@ export function KeyFormEditor({
         valueChildren={multilineRichValueChildren}
         richTextPreview={Boolean(multilineRichValueChildren)}
         copyValue={
-          isMultilineCopyDisabled || isRecoveryCodesRevealed || isRecoveryCodesExhausted || isFileField
-            ? ""
-            : copyValueForField(field)
+          isMultilineTextField
+            ? isMultilineCopyDisabled
+              ? ""
+              : multilineStringValue
+            : isRecoveryCodesRevealed || isRecoveryCodesExhausted || isFileField
+              ? ""
+              : copyValueForField(field)
         }
         copyLabel={isWebsiteField ? messages.openWebsite : undefined}
         copySuccessLabel={isWebsiteField ? null : messages.copied}
@@ -3958,9 +3973,12 @@ export function KeyFormEditor({
         }
         controlButtonClassName={section.variant === "additional" ? "hover:!bg-card" : undefined}
         copyValue={
-          (field.type === "multiline-text" || field.type === "note") &&
-          isMultilineClickCopyDisabled(field)
-            ? ""
+          field.type === "multiline-text" || field.type === "note"
+            ? isMultilineClickCopyDisabled(field)
+              ? ""
+              : typeof fieldValue === "string"
+                ? fieldValue
+                : ""
             : field.copyValue
         }
         copyLabel={isWebsiteField ? messages.openWebsite : undefined}
