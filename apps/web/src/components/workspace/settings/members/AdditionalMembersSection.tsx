@@ -248,6 +248,11 @@ export default function AdditionalMembersSection({
     [members, ownerMember],
   );
 
+  const hasPendingDelivery = useMemo(
+    () => otherMembers.some((member) => member.status === "pending_delivery"),
+    [otherMembers],
+  );
+
   const assignableRoles = useMemo(
     () =>
       canManageCustomWorkspaceRoles(workspace)
@@ -343,6 +348,15 @@ export default function AdditionalMembersSection({
               </div>
               {inviteButton ? <div className="sm:ms-auto">{inviteButton}</div> : null}
             </div>
+
+            {hasPendingDelivery ? (
+              <Alert variant="info" data-testid="members-pending-delivery-note">
+                <AlertInfoIcon className="size-4" />
+                <AlertDescription>
+                  {t("web.workspaceSettings.members.invite.savedPendingDelivery")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
 
             <MembersListCard
               members={otherMembers}
