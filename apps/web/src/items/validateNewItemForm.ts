@@ -36,7 +36,7 @@ function isFieldValueEmpty(field: KeyFormEditorField): boolean {
 export function isConfiguredNewItemForm(
   categoryId: string | undefined,
   sections: readonly KeyFormEditorSection[] | null,
-  options?: { linkedAccountItemId?: string },
+  options?: { linkedAccountItemId?: string; linkedAccountItemIds?: readonly string[] },
 ): boolean {
   if (
     categoryId === "database" ||
@@ -56,11 +56,14 @@ export function isConfiguredNewItemForm(
     return true;
   }
 
-  if (
-    categoryId === "login" &&
-    typeof options?.linkedAccountItemId === "string" &&
-    options.linkedAccountItemId.trim().length > 0
-  ) {
+  const linkedAccountItemIds = [
+    ...(Array.isArray(options?.linkedAccountItemIds) ? options.linkedAccountItemIds : []),
+    ...(typeof options?.linkedAccountItemId === "string" ? [options.linkedAccountItemId] : []),
+  ]
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+
+  if (categoryId === "login" && linkedAccountItemIds.length > 0) {
     return true;
   }
 
@@ -117,12 +120,16 @@ export function validateNewItemForm(input: {
   categoryId?: string;
   /** When set on a login item, username/password are not required (relation-only allowed). */
   linkedAccountItemId?: string;
+  linkedAccountItemIds?: readonly string[];
 }): NewItemFormValidationResult {
   const issues: NewItemFormValidationIssue[] = [];
-  const linkedAccountItemId =
-    typeof input.linkedAccountItemId === "string" ? input.linkedAccountItemId.trim() : "";
-  const relaxLoginCredentials =
-    input.categoryId === "login" && linkedAccountItemId.length > 0;
+  const linkedAccountItemIds = [
+    ...(Array.isArray(input.linkedAccountItemIds) ? input.linkedAccountItemIds : []),
+    ...(typeof input.linkedAccountItemId === "string" ? [input.linkedAccountItemId] : []),
+  ]
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+  const relaxLoginCredentials = input.categoryId === "login" && linkedAccountItemIds.length > 0;
 
   if (!input.recordName.trim()) {
     issues.push({ kind: "recordName" });
@@ -181,7 +188,7 @@ export function validateNewItemForm(input: {
     appendFlexiblePresetSectionIssues(SECURE_NOTE_SECTION_ID, input.sections ?? [], issues, isKeyFormFieldFilled);
   } else if (
     !isConfiguredNewItemForm(input.categoryId, input.sections, {
-      linkedAccountItemId: linkedAccountItemId || undefined,
+      linkedAccountItemIds,
     })
   ) {
     appendUnconfiguredFormIssues(input.sections ?? [], issues);

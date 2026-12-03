@@ -106,6 +106,7 @@ import {
   itemsPathWithFolderMerged,
   itemsPathWithVaultMerged,
   SEARCH_QUERY_PARAM,
+  SETTINGS_MAIN_PATH,
   SETTINGS_PATH,
   settingsPath,
   isSettingsPathname,
@@ -960,7 +961,7 @@ export default function WorkspaceRoutesLayout() {
                 workspaceNavItems={workspaceNavItems}
                 workspaceSwitcherTrigger={workspaceSwitcherTrigger}
                 workspaceSwitcherDropdown={isMultiWorkspaceUi ? workspaceSwitcherDropdown : undefined}
-                workspaceSwitcherTo={isMultiWorkspaceUi ? undefined : ITEMS_PATH}
+                workspaceSwitcherTo={isMultiWorkspaceUi ? undefined : SETTINGS_MAIN_PATH}
                 vaultSidebarItems={vaultSidebarItems}
                 folderTreeForItems={folderTreeForItems}
                 accountMenu={accountMenu}

@@ -14,6 +14,8 @@ export function emptyValueForFieldType(type: FieldTypeId): FieldValueV2 {
       return { kind: "note", note: "" };
     case "file":
       return { kind: "file", name: "" };
+    case "item":
+      return { kind: "item" };
     default:
       return { kind: "unknown", declaredType: type, raw: null };
   }

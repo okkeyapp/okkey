@@ -11,6 +11,7 @@ import { useWorkspaceFolders } from "../../folders/WorkspaceFoldersContext";
 import { NO_FOLDER_VALUE } from "../../folders/workspaceFolderTree";
 import { deleteRemovedKeyFieldFiles } from "../../items/keyFieldFileAttachments";
 import { itemPlaintextToKeyFormSections } from "../../items/itemPlaintextToKeyFormSections";
+import { readLinkedAccountItemIds } from "@okkey/vault-ui";
 import {
   buildTemplateCreatePayload,
   buildTemplateUpdatePayload,
@@ -120,6 +121,7 @@ export default function EditItemPopup({
     if (!item || !isItemCategoryId(item.categoryId)) {
       return undefined;
     }
+    const linkedAccountItemIds = readLinkedAccountItemIds(item);
     return {
       itemId: item.itemId,
       recordName: item.title,
@@ -128,7 +130,7 @@ export default function EditItemPopup({
       folderId,
       sections: itemPlaintextToKeyFormSections(item, keyFormMessages, { includeEmptyFields: true }),
       tags: item.tags ?? [],
-      ...(item.linkedAccountItemId ? { linkedAccountItemId: item.linkedAccountItemId } : {}),
+      ...(linkedAccountItemIds.length > 0 ? { linkedAccountItemIds } : {}),
       createdAtMs: item.createdAtMs,
       attachmentItemId: item.itemId,
       ...(item.faviconId ? { faviconId: item.faviconId } : {}),

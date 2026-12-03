@@ -1,5 +1,6 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { formatWebMessage, type WebLocale } from "@okkey/i18n";
+import { deriveFaviconMonogram, faviconMonogramBackgroundColor } from "@okkey/ui";
 
 import {
   AUTOFILL_MSG,
@@ -1575,50 +1576,12 @@ export default defineContentScript({
         .replace(/"/g, "&quot;");
     }
 
-    const MONOGRAM_COLORS = [
-      "#ef4444",
-      "#f97316",
-      "#f59e0b",
-      "#eab308",
-      "#84cc16",
-      "#22c55e",
-      "#10b981",
-      "#14b8a6",
-      "#06b6d4",
-      "#0ea5e9",
-      "#3b82f6",
-      "#6366f1",
-      "#8b5cf6",
-      "#a855f7",
-      "#d946ef",
-      "#ec4899",
-      "#f43f5e",
-      "#64748b",
-    ] as const;
-
     function monogram(title: string): string {
-      const trimmed = title.trim();
-      if (!trimmed) {
-        return "?";
-      }
-      const words = trimmed.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      if (words.length >= 2) {
-        const a = words[0]?.[0];
-        const b = words[1]?.[0];
-        if (a && b) {
-          return (a + b).toLocaleUpperCase();
-        }
-      }
-      return trimmed.slice(0, 2).toLocaleUpperCase();
+      return deriveFaviconMonogram(title) || "?";
     }
 
     function monogramBackground(text: string): string {
-      const first = text.trim().charAt(0).toUpperCase();
-      const code = first.charCodeAt(0);
-      if (code >= 65 && code <= 90) {
-        return MONOGRAM_COLORS[(code - 65) % MONOGRAM_COLORS.length] ?? MONOGRAM_COLORS[0];
-      }
-      return MONOGRAM_COLORS[0];
+      return faviconMonogramBackgroundColor(text === "?" ? "" : text);
     }
 
     /**

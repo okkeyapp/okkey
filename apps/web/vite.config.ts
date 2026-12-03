@@ -123,6 +123,8 @@ export default defineConfig(({ mode }) => {
       exclude: [
         "@okkey/crypto",
         "@okkey/crypto-wasm",
+        "@okkey/ui",
+        "@okkey/vault-ui",
         "@okkey-enterprise/recovery-crypto",
         "@okkey-enterprise/recovery-crypto-wasm",
       ],

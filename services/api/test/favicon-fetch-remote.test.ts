@@ -225,10 +225,14 @@ describe("bytesEqual", () => {
 });
 
 describe("parseFaviconProvider", () => {
-  test("unset value is the private default", () => {
-    assert.equal(parseFaviconProvider(undefined), "off");
-    assert.equal(parseFaviconProvider(""), "off");
-    assert.equal(parseFaviconProvider("   "), "off");
+  test("unset or blank defaults to direct", () => {
+    assert.equal(parseFaviconProvider(undefined), "direct");
+    assert.equal(parseFaviconProvider(""), "direct");
+    assert.equal(parseFaviconProvider("   "), "direct");
+    assert.equal(faviconProviderFetchesOnServer("direct"), true);
+  });
+
+  test("explicit off disables server fetch", () => {
     assert.equal(parseFaviconProvider("off"), "off");
     assert.equal(parseFaviconProvider("OFF"), "off");
     assert.equal(faviconProviderFetchesOnServer("off"), false);
@@ -254,8 +258,8 @@ describe("parseFaviconProvider", () => {
   });
 });
 
-describe("fetchRemoteFaviconBytes private default", () => {
-  test("omitted provider and client do not contact the website", async () => {
+describe("fetchRemoteFaviconBytes default provider", () => {
+  test("client does not contact the website", async () => {
     let called = false;
     setFaviconHostResolverForTests(async () => {
       called = true;
@@ -265,13 +269,27 @@ describe("fetchRemoteFaviconBytes private default", () => {
       called = true;
       throw new Error("fetch should not run");
     });
-    const omitted = await fetchRemoteFaviconBytes("example.com");
     const client = await fetchRemoteFaviconBytesFromUrls(["https://example.com/login"], {
       provider: "client",
     });
-    assert.equal(omitted.status, "absent");
     assert.equal(client.status, "absent");
     assert.equal(called, false);
+  });
+
+  test("omitted provider defaults to direct and contacts the website", async () => {
+    let called = false;
+    setFaviconHostResolverForTests(async () => ["93.184.216.34"]);
+    setFaviconOutboundRequestForTests(async () => {
+      called = true;
+      return {
+        status: 404,
+        headers: {},
+        readBody: async () => new Uint8Array(),
+      };
+    });
+    const omitted = await fetchRemoteFaviconBytes("example.com");
+    assert.equal(omitted.status, "absent");
+    assert.equal(called, true);
   });
 });
 

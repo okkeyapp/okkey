@@ -55,7 +55,7 @@ export function Toaster(props: ToasterProps) {
       toastOptions={{
         classNames: {
           toast:
-            "group toast !w-auto !min-w-0 !max-w-[min(320px,calc(100vw-24px))] !whitespace-normal break-words [overflow-wrap:break-word] !px-3 !py-2 !gap-2 group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-md",
+            "group toast !w-auto !min-w-0 !max-w-[min(320px,calc(100vw-24px))] !whitespace-normal break-words [overflow-wrap:break-word] !px-3 !py-2 !gap-2 group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-transparent group-[.toaster]:shadow-[0_10px_15px_-3px_hsl(var(--shadow)/0.1),0_4px_6px_-4px_hsl(var(--shadow)/0.1)] dark:group-[.toaster]:shadow-[0_0_0_3px_hsl(var(--shadow)/0.12)]",
           title: "whitespace-normal break-words text-sm leading-5 text-foreground",
           description: "whitespace-normal break-words text-xs leading-4 text-foreground",
           actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",

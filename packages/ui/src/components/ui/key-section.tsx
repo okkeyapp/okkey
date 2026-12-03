@@ -159,7 +159,8 @@ export const KeySection = React.forwardRef<HTMLElement, KeySectionProps>(
       >
         <div
           className={cn(
-            "rounded-xl",
+            // Keep focus rings / hover overlays visible outside the rounded card surface.
+            "overflow-visible rounded-xl",
             variant === "primary" && "border border-border bg-card text-card-foreground",
             variant === "primary" && isFieldDragging && "overflow-hidden",
             variant === "additional" && "bg-secondary text-secondary-foreground",

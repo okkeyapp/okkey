@@ -70,16 +70,16 @@
 
     --primary: 217.2 91.2% 59.8%; /* default accent id2 (#3B82F6) */
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 10%;
+    --secondary: 0 0% 12%;
     --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 10%;
-    --muted-foreground: 0 0% 64.9%;
+    --muted: 0 0% 12%;
+    --muted-foreground: 0 0% 58%;
     --accent: 217.2 91.2% 59.8%;
     --accent-foreground: 0 0% 100%;
     --destructive: 0 72.2% 50.6%;
     --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 15.9%;
-    --input: 0 0% 15.9%;
+    --border: 0 0% 18.5%;
+    --input: 0 0% 18.5%;
     --ring: var(--accent);
     /* Soften active chrome (esp. mono white): border 50% toward black, ring 25% more transparent */
     --accent-active: color-mix(in srgb, hsl(var(--accent)) 50%, black);

@@ -46,7 +46,7 @@ const STEP_ICONS: Record<SetupWizardNavStep, ComponentType<SVGProps<SVGSVGElemen
 /** Content card chrome — independent from the transparent sidebar. */
 const setupContentChromeClassName = cn(
   "rounded-xl bg-background text-foreground",
-  "shadow-[0_1px_3px_hsl(var(--shadow)/0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]",
+  "shadow-[0_1px_3px_hsl(var(--shadow)/0.1)] dark:shadow-none",
   "max-md:rounded-none max-md:shadow-none",
   "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
 );
