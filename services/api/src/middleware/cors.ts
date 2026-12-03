@@ -1,7 +1,51 @@
 import { DEVICE_APPROVAL_STATUS_HEADER } from "../device/approval-status.ts";
 import { getHeader, type Middleware } from "../http.ts";
 
-function resolveAllowOrigin(
+/** Loopback aliases treated as equivalent for CORS (same scheme + port only). */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
+
+function isLoopbackHostname(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
+
+/**
+ * True when both origins are valid http(s) URLs that differ only by the
+ * localhost ↔ 127.0.0.1 hostname alias (scheme and port must match).
+ */
+export function areLoopbackEquivalentOrigins(a: string, b: string): boolean {
+  let left: URL;
+  let right: URL;
+  try {
+    left = new URL(a);
+    right = new URL(b);
+  } catch {
+    return false;
+  }
+
+  if (left.protocol !== "http:" && left.protocol !== "https:") {
+    return false;
+  }
+  if (right.protocol !== left.protocol) {
+    return false;
+  }
+  if (left.port !== right.port) {
+    return false;
+  }
+  if (!isLoopbackHostname(left.hostname) || !isLoopbackHostname(right.hostname)) {
+    return false;
+  }
+  // Hostnames are localhost and/or 127.0.0.1 with matching scheme and port.
+  return true;
+}
+
+function originAllowed(allowed: string[], requestOrigin: string): boolean {
+  if (allowed.includes(requestOrigin)) {
+    return true;
+  }
+  return allowed.some((entry) => areLoopbackEquivalentOrigins(entry, requestOrigin));
+}
+
+export function resolveAllowOrigin(
   corsOriginConfig: string,
   requestOrigin: string | undefined,
 ): string | undefined {
@@ -19,7 +63,8 @@ function resolveAllowOrigin(
     return "*";
   }
 
-  if (requestOrigin && allowed.includes(requestOrigin)) {
+  if (requestOrigin && originAllowed(allowed, requestOrigin)) {
+    // Echo the browser Origin so Access-Control-Allow-Origin matches exactly.
     return requestOrigin;
   }
 
