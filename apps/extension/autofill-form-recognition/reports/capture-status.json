@@ -122,8 +122,8 @@
     "domain": "aliexpress.ru",
     "url": "https://aliexpress.ru/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"https://aliexpress.ru/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://aliexpress.ru/\nCall log:\n  - navigating to \"https://aliexpress.ru/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "app.tuta.com__7386cdd8",
@@ -142,7 +142,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:18:27.914Z",
+    "cachedAt": "2026-12-03T21:07:02.984Z",
     "detail": "inputs=7 visible=0 headed=true"
   },
   {
@@ -182,7 +182,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:33:05.078Z",
+    "cachedAt": "2026-12-03T21:22:43.740Z",
     "detail": "inputs=4 visible=0 headed=true consent=button:has-text('Allow all')"
   },
   {
@@ -192,7 +192,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:33:47.189Z",
+    "cachedAt": "2026-12-03T21:23:24.784Z",
     "detail": "inputs=0 visible=0 headed=true consent=button:has-text('I agree') loginClick=button:has-text('Log in') (same-url)"
   },
   {
@@ -316,7 +316,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:35:51.444Z",
+    "cachedAt": "2026-12-03T21:24:51.310Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -335,7 +335,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:36:30.209Z",
+    "cachedAt": "2026-12-03T21:25:23.242Z",
     "detail": "inputs=54 visible=0 headed=true"
   },
   {
@@ -345,7 +345,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:34:26.276Z",
+    "cachedAt": "2026-12-03T21:23:34.090Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -373,7 +373,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:35:30.127Z",
+    "cachedAt": "2026-12-03T21:24:19.408Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -393,7 +393,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:19:13.794Z",
+    "cachedAt": "2026-12-03T21:07:45.314Z",
     "detail": "inputs=2 visible=0 headed=true"
   },
   {
@@ -422,7 +422,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:18:13.475Z",
+    "cachedAt": "2026-12-03T21:06:48.504Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -432,7 +432,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:21:14.840Z",
+    "cachedAt": "2026-12-03T21:10:22.664Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -628,7 +628,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:25:10.129Z",
+    "cachedAt": "2026-12-03T21:13:55.396Z",
     "detail": "inputs=4 visible=0 headed=true loginClick=a[href*='login' i]"
   },
   {
@@ -717,7 +717,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:35:28.054Z",
+    "cachedAt": "2026-12-03T21:24:12.716Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -756,8 +756,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:20:08.556Z",
-    "detail": "inputs=0 visible=0 headed=true loginClick=a[href*='auth' i]"
+    "cachedAt": "2026-12-03T21:09:37.389Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "medium.com__2cece6f8",
@@ -775,7 +775,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:30:53.471Z",
+    "cachedAt": "2026-12-03T21:20:05.455Z",
     "detail": "inputs=1 visible=0 headed=true"
   },
   {
@@ -802,7 +802,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:26:12.352Z",
+    "cachedAt": "2026-12-03T21:14:52.933Z",
     "detail": "inputs=8 visible=0 headed=true loginClick=button:has-text('Sign in')"
   },
   {
@@ -867,7 +867,7 @@
     "status": "captured",
     "httpStatus": 200,
     "cachedAt": "2026-12-03T20:30:15.271Z",
-    "detail": "inputs=3 visible=0 headed=true"
+    "detail": "inputs=3 visible=0 headed=true; retry failed (error), kept previous render"
   },
   {
     "pageId": "online.raiffeisen.ru__978da72d",
@@ -876,7 +876,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:22:52.213Z",
+    "cachedAt": "2026-12-03T21:11:45.345Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -886,7 +886,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:22:12.539Z",
+    "cachedAt": "2026-12-03T21:11:20.001Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -924,8 +924,8 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:19:30.431Z",
-    "detail": "inputs=1 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
+    "cachedAt": "2026-12-03T21:07:50.992Z",
+    "detail": "inputs=12 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
   },
   {
     "pageId": "planfix.ru__526d2c4b",
@@ -1002,7 +1002,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:32:38.170Z",
+    "cachedAt": "2026-12-03T21:22:02.152Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -1010,9 +1010,9 @@
     "domain": "sbis.ru",
     "url": "https://sbis.ru/",
     "lang": "RU",
-    "status": "error",
+    "status": "timeout",
     "httpStatus": 200,
-    "detail": "page.evaluate: Execution context was destroyed, most likely because of a navigation"
+    "detail": "page.screenshot: Timeout 30000ms exceeded.\nCall log:\n  - taking page screenshot\n  - waiting for fonts to load...\n  - fonts loaded\n"
   },
   {
     "pageId": "school.moodledemo.net__86aba515",
@@ -1031,7 +1031,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:24:13.793Z",
+    "cachedAt": "2026-12-03T21:13:04.610Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -1090,7 +1090,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:28:16.244Z",
+    "cachedAt": "2026-12-03T21:17:13.957Z",
     "detail": "inputs=0 visible=0 headed=true loginClick=a[href*='signin' i]"
   },
   {
@@ -1100,7 +1100,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:30:15.455Z",
+    "cachedAt": "2026-12-03T21:19:02.833Z",
     "detail": "inputs=0 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
   },
   {
@@ -1160,7 +1160,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:32:12.986Z",
+    "cachedAt": "2026-12-03T21:21:22.056Z",
     "detail": "inputs=2 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
   },
   {
@@ -1170,7 +1170,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:32:47.394Z",
+    "cachedAt": "2026-12-03T21:22:09.891Z",
     "detail": "inputs=10 visible=0 headed=true loginClick=button:has-text('Войти') (same-url)"
   },
   {
@@ -1208,7 +1208,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:29:01.642Z",
+    "cachedAt": "2026-12-03T21:17:42.407Z",
     "detail": "inputs=0 visible=0 headed=true consent=button:has-text('Согласен') loginClick=a[href*='auth' i]"
   },
   {
@@ -1227,7 +1227,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:35:47.950Z",
+    "cachedAt": "2026-12-03T21:24:44.564Z",
     "detail": "inputs=4 visible=0 headed=true"
   },
   {
@@ -1393,7 +1393,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:26:54.066Z",
+    "cachedAt": "2026-12-03T21:15:47.121Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -1403,7 +1403,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:31:28.844Z",
+    "cachedAt": "2026-12-03T21:20:14.882Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -1523,7 +1523,7 @@
     "status": "captured",
     "httpStatus": 200,
     "cachedAt": "2026-12-03T20:28:08.403Z",
-    "detail": "inputs=0 visible=0 headed=true"
+    "detail": "inputs=0 visible=0 headed=true; retry failed (blocked), kept previous render"
   },
   {
     "pageId": "www.cian.ru__6b77d0df",
@@ -1560,7 +1560,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:36:43.889Z",
+    "cachedAt": "2026-12-03T21:26:07.244Z",
     "detail": "inputs=0 visible=0 headed=true consent=button[aria-label*='Accept' i] loginClick=a:has-text('Sign in') (same-url)"
   },
   {
@@ -1580,7 +1580,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:36:14.980Z",
+    "cachedAt": "2026-12-03T21:25:29.985Z",
     "detail": "inputs=22 visible=0 headed=true"
   },
   {
@@ -1619,7 +1619,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:21:04.530Z",
+    "cachedAt": "2026-12-03T21:10:03.999Z",
     "detail": "inputs=7 visible=0 headed=true"
   },
   {
@@ -1727,7 +1727,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:23:43.946Z",
+    "cachedAt": "2026-12-03T21:12:29.762Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -1756,7 +1756,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:24:47.953Z",
+    "cachedAt": "2026-12-03T21:13:35.074Z",
     "detail": "inputs=0 visible=0 headed=true loginClick=a[href*='login' i]"
   },
   {
@@ -1823,7 +1823,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:36:42.088Z",
+    "cachedAt": "2026-12-03T21:25:53.559Z",
     "detail": "inputs=19 visible=0 headed=true"
   },
   {
@@ -1833,7 +1833,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:30:29.680Z",
+    "cachedAt": "2026-12-03T21:19:26.729Z",
     "detail": "inputs=0 visible=0 headed=true consent=button:has-text('Согласен') loginClick=a:has-text('Войти')"
   },
   {
@@ -1883,7 +1883,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:20:33.418Z",
+    "cachedAt": "2026-12-03T21:09:10.700Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -1919,8 +1919,8 @@
     "domain": "www.livejournal.com",
     "url": "https://www.livejournal.com/",
     "lang": "RU",
-    "status": "timeout",
-    "detail": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"https://www.livejournal.com/\", waiting until \"domcontentloaded\"\n"
+    "status": "error",
+    "detail": "page.goto: net::ERR_TIMED_OUT at https://www.livejournal.com/\nCall log:\n  - navigating to \"https://www.livejournal.com/\", waiting until \"domcontentloaded\"\n"
   },
   {
     "pageId": "www.marriott.com__0eacd631",
@@ -1948,7 +1948,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:27:35.985Z",
+    "cachedAt": "2026-12-03T21:15:52.531Z",
     "detail": "inputs=1 visible=0 headed=true"
   },
   {
@@ -1958,7 +1958,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:23:19.578Z",
+    "cachedAt": "2026-12-03T21:12:14.133Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -2016,7 +2016,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:32:10.659Z",
+    "cachedAt": "2026-12-03T21:21:14.790Z",
     "detail": "inputs=4 visible=0 headed=true loginClick=a[href*='auth' i] (same-url)"
   },
   {
@@ -2044,7 +2044,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:24:43.124Z",
+    "cachedAt": "2026-12-03T21:13:13.026Z",
     "detail": "inputs=4 visible=0 headed=true loginClick=a[href*='signin' i]"
   },
   {
@@ -2079,9 +2079,10 @@
     "domain": "www.rbc.ru",
     "url": "https://www.rbc.ru/",
     "lang": "RU",
-    "status": "blocked",
+    "status": "captured",
     "httpStatus": 200,
-    "detail": "anti-bot interstitial"
+    "cachedAt": "2026-12-03T21:19:30.386Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.reddit.com__b1d003bd",
@@ -2098,9 +2099,10 @@
     "domain": "www.reg.ru",
     "url": "https://www.reg.ru/user/login",
     "lang": "RU",
-    "status": "timeout",
+    "status": "captured",
     "httpStatus": 200,
-    "detail": "page.screenshot: Timeout 30000ms exceeded.\nCall log:\n  - taking page screenshot\n  - waiting for fonts to load...\n"
+    "cachedAt": "2026-12-03T21:17:56.498Z",
+    "detail": "inputs=0 visible=0 headed=true"
   },
   {
     "pageId": "www.revolut.com__ff4819fb",
@@ -2144,7 +2146,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:31:17.876Z",
+    "cachedAt": "2026-12-03T21:20:44.760Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -2154,7 +2156,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:25:45.011Z",
+    "cachedAt": "2026-12-03T21:14:36.844Z",
     "detail": "inputs=9 visible=0 headed=true"
   },
   {
@@ -2164,7 +2166,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:32:07.013Z",
+    "cachedAt": "2026-12-03T21:21:37.849Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -2202,7 +2204,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:21:54.925Z",
+    "cachedAt": "2026-12-03T21:10:59.115Z",
     "detail": "inputs=5 visible=0 headed=true"
   },
   {
@@ -2232,7 +2234,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:19:55.923Z",
+    "cachedAt": "2026-12-03T21:08:25.121Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -2262,7 +2264,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:32:58.749Z",
+    "cachedAt": "2026-12-03T21:22:17.059Z",
     "detail": "inputs=0 visible=0 headed=true consent=button:has-text('Got it')"
   },
   {
@@ -2272,7 +2274,7 @@
     "lang": "RU",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:35:06.593Z",
+    "cachedAt": "2026-12-03T21:24:05.880Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {
@@ -2300,7 +2302,7 @@
     "lang": "EN",
     "status": "captured",
     "httpStatus": 200,
-    "cachedAt": "2026-12-03T20:21:42.433Z",
+    "cachedAt": "2026-12-03T21:10:50.416Z",
     "detail": "inputs=0 visible=0 headed=true"
   },
   {

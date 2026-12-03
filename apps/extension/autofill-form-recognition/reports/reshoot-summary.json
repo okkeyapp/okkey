@@ -1,29 +1,30 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-03T20:36:56.364Z",
+  "generatedAt": "2026-12-03T21:26:36.524Z",
   "corpusSites": 247,
   "captureStatus": {
-    "captured": 176,
-    "blocked": 43,
-    "timeout": 3,
-    "error": 25
+    "captured": 178,
+    "blocked": 42,
+    "error": 26,
+    "timeout": 1
   },
-  "renderedWithHtmlAndScreenshot": 176,
+  "renderedWithHtmlAndScreenshot": 178,
   "usableWithVisibleInputs": 126,
-  "renderedButNoVisibleInputs": 50,
-  "blocked": 43,
-  "timeout": 3,
-  "error": 25,
-  "blockedOrTimeoutOrSkipped": 46,
-  "captureErrors": 25,
+  "renderedButNoVisibleInputs": 52,
+  "blocked": 42,
+  "timeout": 1,
+  "error": 26,
+  "blockedOrTimeoutOrSkipped": 43,
+  "captureErrors": 26,
   "reaches150Usable": false,
   "retryPass": {
     "headed": true,
     "display": ":99",
     "ignoreHTTPSErrors": true,
-    "waitForVisibleInputsMs": 20000,
-    "timeoutMs": 60000,
-    "newlyUsableFromRetry": 21
+    "waitForVisibleInputsMs": 35000,
+    "timeoutMs": 90000,
+    "newlyUsableFromRetry": 0,
+    "previouslyUsableLost": 0
   },
-  "note": "HTML and screenshots remain in gitignored cache/. Annotator B empty pending human labeling. Headed Chromium via xvfb."
+  "note": "HTML and screenshots remain in gitignored cache/. Annotator B empty pending human labeling. Headed Chromium via xvfb. Previous good captures preserved on demotion."
 }
