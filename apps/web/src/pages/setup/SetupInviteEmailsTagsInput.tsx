@@ -1,5 +1,15 @@
 import { cn, inputLikeControlClassName } from "@okkey/ui";
-import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type SVGProps } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type SVGProps,
+} from "react";
 
 type SetupInviteEmailsTagsInputProps = {
   value: readonly string[];
@@ -8,6 +18,12 @@ type SetupInviteEmailsTagsInputProps = {
   removeTagAriaLabel: (tag: string) => string;
   inputAriaLabel: string;
   onChange: (emails: string[]) => void;
+};
+
+/** Imperative flush so the wizard can commit an in-progress draft before leaving the step. */
+export type SetupInviteEmailsTagsInputHandle = {
+  /** Commit any draft tokens into the parent value and return the merged list. */
+  flush: () => string[];
 };
 
 function XIcon(props: SVGProps<SVGSVGElement>) {
@@ -67,20 +83,35 @@ function emailListsEqual(left: readonly string[], right: readonly string[]): boo
 /**
  * Tag-style invite email entry modeled on {@link FileExtensionTagsInput}
  * (space/comma commits a label chip).
+ *
+ * The draft must be flushed before the Workspace step unmounts — Finish runs later
+ * when this input is already gone, so an uncommitted draft would otherwise be lost.
  */
-export default function SetupInviteEmailsTagsInput({
-  value,
-  disabled = false,
-  placeholder,
-  removeTagAriaLabel,
-  inputAriaLabel,
-  onChange,
-}: SetupInviteEmailsTagsInputProps) {
+const SetupInviteEmailsTagsInput = forwardRef<
+  SetupInviteEmailsTagsInputHandle,
+  SetupInviteEmailsTagsInputProps
+>(function SetupInviteEmailsTagsInput(
+  {
+    value,
+    disabled = false,
+    placeholder,
+    removeTagAriaLabel,
+    inputAriaLabel,
+    onChange,
+  },
+  ref,
+) {
   const inputId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [localEmails, setLocalEmails] = useState<string[]>(() => [...value]);
   const [draft, setDraft] = useState("");
+  const localEmailsRef = useRef(localEmails);
+  const draftRef = useRef(draft);
+  const onChangeRef = useRef(onChange);
+  localEmailsRef.current = localEmails;
+  draftRef.current = draft;
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     setLocalEmails((prev) => (emailListsEqual(prev, value) ? prev : [...value]));
@@ -89,6 +120,33 @@ export default function SetupInviteEmailsTagsInput({
   const commitToParent = (emails: readonly string[]) => {
     onChange([...emails]);
   };
+
+  const flushDraft = (): string[] => {
+    const current = localEmailsRef.current;
+    const raw = draftRef.current;
+    const nextEmails = raw.trim() ? mergeEmailTokens(current, raw) : [...current];
+    setLocalEmails(nextEmails);
+    setDraft("");
+    draftRef.current = "";
+    localEmailsRef.current = nextEmails;
+    onChangeRef.current(nextEmails);
+    return nextEmails;
+  };
+
+  useImperativeHandle(ref, () => ({ flush: flushDraft }), []);
+
+  // If the Workspace step unmounts while a valid address is still in the draft
+  // (Continue / sidebar nav), commit it so Finish can still send invitations.
+  useEffect(() => {
+    return () => {
+      const raw = draftRef.current;
+      if (!raw.trim()) {
+        return;
+      }
+      const nextEmails = mergeEmailTokens(localEmailsRef.current, raw);
+      onChangeRef.current(nextEmails);
+    };
+  }, []);
 
   const handleContainerBlur = (event: FocusEvent<HTMLDivElement>) => {
     const nextTarget = event.relatedTarget as Node | null;
@@ -210,4 +268,6 @@ export default function SetupInviteEmailsTagsInput({
       </div>
     </div>
   );
-}
+});
+
+export default SetupInviteEmailsTagsInput;

@@ -64,7 +64,9 @@ import {
   type SetupSmtpProviderDto,
 } from "../../setup/setupApi";
 import { SETUP_CODE_LENGTH, SetupCodeInput } from "./SetupCodeInput";
-import SetupInviteEmailsTagsInput from "./SetupInviteEmailsTagsInput";
+import SetupInviteEmailsTagsInput, {
+  type SetupInviteEmailsTagsInputHandle,
+} from "./SetupInviteEmailsTagsInput";
 import {
   SETUP_WIZARD_NAV_STEPS,
   SetupWizardShell,
@@ -221,6 +223,17 @@ export default function SetupWizardPage() {
   const [workspaceName, setWorkspaceName] = useState("");
   const [tileColor, setTileColor] = useState(DEFAULT_WORKSPACE_TILE_COLOR);
   const [inviteEmails, setInviteEmails] = useState<string[]>([]);
+  const inviteEmailsInputRef = useRef<SetupInviteEmailsTagsInputHandle>(null);
+  const inviteEmailsRef = useRef<string[]>([]);
+  inviteEmailsRef.current = inviteEmails;
+
+  /** Commit any in-progress invite draft before the Workspace step unmounts. */
+  function flushInviteEmails(): string[] {
+    const flushed = inviteEmailsInputRef.current?.flush() ?? inviteEmailsRef.current;
+    inviteEmailsRef.current = flushed;
+    setInviteEmails(flushed);
+    return flushed;
+  }
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
   const [logoFileName, setLogoFileName] = useState<string | null>(null);
   const logoPlaintextRef = useRef<Uint8Array | null>(null);
@@ -551,6 +564,8 @@ export default function SetupWizardPage() {
     if (!setupToken) {
       return;
     }
+    // Finish runs after this step is unmounted — commit draft addresses now.
+    flushInviteEmails();
     const email = ownerEmail.trim();
     const name = firstName.trim();
     if (!isValidOwnerEmail(email) || !workspaceName.trim() || !name) {
@@ -911,7 +926,9 @@ export default function SetupWizardPage() {
       plaintext: null,
     });
     try {
-      const invitations = inviteEmails
+      // Prefer the ref: the tags input is unmounted on later steps, but Continue
+      // / sidebar nav flushes drafts into inviteEmailsRef before leaving Workspace.
+      const invitations = inviteEmailsRef.current
         .map((email) => email.trim().toLowerCase())
         .filter(Boolean)
         .map((email) => ({ email, role_builtin_id: "user" as const }));
@@ -922,6 +939,10 @@ export default function SetupWizardPage() {
         // Leave personal-data bootstrap for the first-sign-in product tour.
         dismiss_personal_data_bootstrap: false,
       });
+      // When mail was skipped, invites stay pending for Members (copy link / later SMTP).
+      if (invitations.length > 0 && !smtpActive) {
+        toast.success(t("web.workspaceSettings.members.invite.savedPendingDelivery"));
+      }
 
       // Snapshot + detach refs before session apply: GuestAuthOnly unmounts /setup on bearer.
       pendingLogo = capturePendingLogoForFinish({
@@ -1637,6 +1658,7 @@ export default function SetupWizardPage() {
               <p className="text-sm text-muted-foreground">{t("web.setupWizard.invitesHint")}</p>
             </div>
             <SetupInviteEmailsTagsInput
+              ref={inviteEmailsInputRef}
               value={inviteEmails}
               disabled={busy}
               removeTagAriaLabel={(tag) => t("web.setupWizard.invitesRemoveTagAria", { tag })}
@@ -1840,6 +1862,9 @@ export default function SetupWizardPage() {
           step === "registerFailed"
         ) {
           return;
+        }
+        if (step === "owner" && next !== "owner") {
+          flushInviteEmails();
         }
         setError(null);
         setStep(next);

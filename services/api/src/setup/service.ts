@@ -693,6 +693,9 @@ export class SetupService {
         );
       }
 
+      // Wizard invitees must be stored even when SMTP was skipped: delivery_status stays
+      // `pending` so Members can show the address + copy-link until mail is configured.
+      // Never log raw invite tokens — only the SHA-256 hash is persisted.
       const invitations = input.invitations ?? [];
       if (invitations.length > 0) {
         const roleRows = await tx.query<{ id: string; builtin_key: string | null }>(
@@ -707,12 +710,27 @@ export class SetupService {
           roleRows.map((r) => [String(r.builtin_key), String(r.id)] as const),
         );
         const batch: Array<{ email: string; roleId: string }> = [];
+        const seenEmails = new Set<string>();
         for (const invite of invitations.slice(0, 50)) {
           const email = normalizeEmail(invite.email);
           if (!isValidEmail(email)) {
             continue;
           }
           if (session.ownerEmail && email === session.ownerEmail) {
+            continue;
+          }
+          if (seenEmails.has(email)) {
+            continue;
+          }
+          const existingPending = await tx.query<{ id: string }>(
+            `
+              SELECT id FROM workspace_invitations
+              WHERE workspace_id = $1 AND lower(email) = $2 AND status = 'pending'
+              LIMIT 1
+            `,
+            [ownerIds.workspaceId, email],
+          );
+          if (existingPending[0]) {
             continue;
           }
           const builtin = invite.roleBuiltinId === "admin" ? "admin" : "user";
@@ -724,11 +742,13 @@ export class SetupService {
               "workspace roles are missing; cannot create invitations",
             );
           }
+          seenEmails.add(email);
           batch.push({ email, roleId });
         }
 
         for (const item of batch) {
           const invitationId = generateEntityId();
+          // Hash-only storage: raw token is discarded after hashing (rotated on send/copy-link).
           const rawToken = randomBytes(32).toString("base64url");
           const tokenHash = createHash("sha256").update(rawToken, "utf8").digest("hex");
           const expiresAt = new Date(this.now().getTime() + inviteTtlMs).toISOString();
@@ -782,7 +802,8 @@ export class SetupService {
       await this.instanceSettings.markSetupCompleted(completedAt);
     }
 
-    // Same path as SMTP-activate hook: deliver pending email invites when mail is active.
+    // Deliver only when outbound mail is active. Skipped SMTP leaves rows as
+    // delivery_status=pending for Members (pending delivery + copy invite link).
     try {
       const mail = await this.mailSettings.getPublicSettings();
       if (mail.smtpActive) {
@@ -791,6 +812,12 @@ export class SetupService {
           event: "setup_invites_delivered",
           delivered: delivery.delivered,
           workspace_id: ownerIds.workspaceId,
+        });
+      } else if ((input.invitations?.length ?? 0) > 0) {
+        this.logger?.info("setup invitations kept pending; mail inactive", {
+          event: "setup_invites_pending_delivery",
+          workspace_id: ownerIds.workspaceId,
+          invite_count: input.invitations?.length ?? 0,
         });
       }
     } catch (error) {
