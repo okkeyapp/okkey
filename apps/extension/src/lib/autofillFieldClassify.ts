@@ -1173,12 +1173,22 @@ function collectRawInputHints(el: HTMLInputElement): AutofillInputHints {
   }
   const autocompleteAttr = el.getAttribute("autocomplete")?.trim() || undefined;
   const autocompleteIdl = el.autocomplete?.trim() || undefined;
-  const autocomplete =
-    autocompleteAttr && autocompleteAttr !== "on" && autocompleteAttr !== "off"
-      ? autocompleteAttr
-      : autocompleteIdl && autocompleteIdl !== "on" && autocompleteIdl !== "off"
-        ? autocompleteIdl
-        : autocompleteAttr || autocompleteIdl || undefined;
+  // Content script may set autocomplete=off to suppress the browser UI while
+  // preserving the page token on data-okkey-autocomplete for classification/fill.
+  const autocompletePreserved = el.getAttribute("data-okkey-autocomplete")?.trim() || undefined;
+  const pickAutocomplete = (...candidates: Array<string | undefined>): string | undefined => {
+    for (const candidate of candidates) {
+      if (candidate && candidate !== "on" && candidate !== "off") {
+        return candidate;
+      }
+    }
+    return candidates.find((candidate) => Boolean(candidate));
+  };
+  const autocomplete = pickAutocomplete(
+    autocompleteAttr,
+    autocompleteIdl,
+    autocompletePreserved,
+  );
 
   const dataFormType =
     el.getAttribute("data-form-type")?.trim() ||

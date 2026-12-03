@@ -717,6 +717,14 @@ export default defineContentScript({
           hints,
           findLoginFields(input.ownerDocument).password.map((el) => collectInputHints(el)),
         );
+      // Keep the page token for later classify/fill (overlay click runs after we set off).
+      const originalAc = suppressedFields.get(input)?.autocomplete?.trim();
+      if (originalAc && originalAc !== "on" && originalAc !== "off") {
+        input.setAttribute("data-okkey-autocomplete", originalAc);
+      } else if (kind && kind !== "password" && kind !== "otp") {
+        // Fallback when the page had no autocomplete: still remember the resolved kind token.
+        input.setAttribute("data-okkey-autocomplete", kind);
+      }
       if (isCurrentPassword) {
         // Keep current-password so generators / heuristics still see the login role.
         input.setAttribute("autocomplete", "current-password");
@@ -769,6 +777,7 @@ export default defineContentScript({
           input.setAttribute("autocomplete", orig.autocomplete);
         }
         input.readOnly = orig.readonly;
+        input.removeAttribute("data-okkey-autocomplete");
         input.removeAttribute("data-lpignore");
         input.removeAttribute("data-1p-ignore");
         input.removeAttribute("data-bwignore");

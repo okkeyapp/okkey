@@ -294,4 +294,82 @@ describe("specialty autofill fill mapping (loyalty / vehicle / travel)", () => {
     assert.equal((window.document.querySelector("#fname") as HTMLInputElement).value, "Пётр");
     assert.equal((window.document.querySelector("#lname") as HTMLInputElement).value, "Сидоров");
   });
+
+  it("overlay path: suppressed autocomplete=off still fills Petr / Mary Ann from structured parts", async () => {
+    const stamp = `${Date.now()}-profile-suppress-ac`;
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <form id="profile">
+          <label for="fname">First name</label>
+          <input id="fname" name="fname" autocomplete="off" data-okkey-autocomplete="given-name" />
+          <label for="lname">Last name</label>
+          <input id="lname" name="lname" autocomplete="family-name" />
+        </form>
+      </body></html>`,
+    );
+    const { window } = dom;
+    installDomGlobals(window);
+    const { fillAutofillValues } = await loadFillModule(stamp);
+    const { classifyAutofillInput, collectInputHints } = await loadClassifyModule(`${stamp}-c`);
+
+    const fname = window.document.querySelector("#fname") as HTMLInputElement;
+    const lname = window.document.querySelector("#lname") as HTMLInputElement;
+    assert.equal(classifyAutofillInput(collectInputHints(fname)), "given-name");
+    assert.equal(classifyAutofillInput(collectInputHints(lname)), "family-name");
+
+    // QA Personal 311 — structured given / additional / family
+    fillAutofillValues(window.document, {
+      "given-name": "Petr",
+      "additional-name": "Sergeevich",
+      "family-name": "Sidorov",
+      name: "Petr Sergeevich Sidorov",
+    });
+    assert.equal(fname.value, "Petr");
+    assert.equal(lname.value, "Sidorov");
+
+    fname.value = "";
+    lname.value = "";
+    // QA Mary Ann 311 — compound given-name must stay intact
+    fillAutofillValues(window.document, {
+      "given-name": "Mary Ann",
+      "family-name": "Baker",
+      name: "Mary Ann Baker",
+    });
+    assert.equal(fname.value, "Mary Ann");
+    assert.equal(lname.value, "Baker");
+  });
+
+  it("label First name alone (no autocomplete) classifies and fills given-name only", async () => {
+    const stamp = `${Date.now()}-first-name-label`;
+    const dom = new JSDOM(
+      `<!doctype html><html><body>
+        <form id="profile">
+          <label for="fname">First name</label>
+          <input id="fname" name="fname" />
+          <label for="lname">Last name</label>
+          <input id="lname" name="lname" />
+        </form>
+      </body></html>`,
+    );
+    const { window } = dom;
+    installDomGlobals(window);
+    const { fillAutofillValues } = await loadFillModule(stamp);
+    const { classifyAutofillInput, collectInputHints } = await loadClassifyModule(`${stamp}-c`);
+    assert.equal(
+      classifyAutofillInput(collectInputHints(window.document.querySelector("#fname")!)),
+      "given-name",
+    );
+    assert.equal(
+      classifyAutofillInput(collectInputHints(window.document.querySelector("#lname")!)),
+      "family-name",
+    );
+    fillAutofillValues(window.document, {
+      "given-name": "Petr",
+      "additional-name": "Sergeevich",
+      "family-name": "Sidorov",
+      name: "Petr Sergeevich Sidorov",
+    });
+    assert.equal((window.document.querySelector("#fname") as HTMLInputElement).value, "Petr");
+    assert.equal((window.document.querySelector("#lname") as HTMLInputElement).value, "Sidorov");
+  });
 });

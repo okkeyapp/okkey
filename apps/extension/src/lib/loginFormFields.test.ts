@@ -698,4 +698,40 @@ describe("person name part resolution for given-name", () => {
       "Petr",
     );
   });
+
+  it("keeps compound given-name Mary Ann and does not append family", () => {
+    assert.equal(
+      looksLikeFullPersonName("Mary Ann", {
+        "given-name": "Mary Ann",
+        "family-name": "Baker",
+        name: "Mary Ann Baker",
+      }),
+      false,
+    );
+    assert.equal(
+      resolvePersonNamePartForKind("given-name", {
+        "given-name": "Mary Ann",
+        "family-name": "Baker",
+        name: "Mary Ann Baker",
+      }),
+      "Mary Ann",
+    );
+  });
+});
+
+describe("First / Last name labels vs full name", () => {
+  it("classifies First name / Last name labels as part kinds, not full name", () => {
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "fname", labelText: "First name" }),
+      "given-name",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "lname", labelText: "Last name" }),
+      "family-name",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "mname", labelText: "Middle name" }),
+      "additional-name",
+    );
+  });
 });

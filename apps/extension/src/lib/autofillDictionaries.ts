@@ -120,11 +120,13 @@ export const NICKNAME_HINT = new RegExp(
 );
 
 export const GIVEN_NAME = new RegExp(
-  `given[-_]?name|first[-_]?name|fname|forename|${U_WB}имя(?!\\s*пользовател)${U_WE}`,
+  // Allow spaces: label «First name» must not fall through to bare «name» → full FIO.
+  // Keep `-` at the end of the class so it is literal (not a range).
+  `given[\\s_-]?name|first[\\s_-]?name|fname|forename|${U_WB}имя(?!\\s*пользовател)${U_WE}`,
   "iu",
 );
-export const FAMILY_NAME = /family[-_]?name|last[-_]?name|surname|lname|фамил/i;
-export const ADDITIONAL_NAME = /additional[-_]?name|middle[-_]?name|отчеств/i;
+export const FAMILY_NAME = /family[\s_-]?name|last[\s_-]?name|surname|lname|фамил/i;
+export const ADDITIONAL_NAME = /additional[\s_-]?name|middle[\s_-]?name|отчеств/i;
 
 export const PERSON_FULL_NAME_STRONG = new RegExp(
   `${U_WB}(?:full[-_\\s]?name|display[-_\\s]?name|legal[-_\\s]?name|your[-_\\s]?name|имя\\s*и\\s*фамил\\p{L}*|полное\\s*имя|фио)${U_WE}`,

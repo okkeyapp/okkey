@@ -26,6 +26,12 @@ describe("Unicode-aware dictionary boundaries (Cyrillic)", () => {
     assert.equal(BANK_NAME.test("банк"), true);
   });
 
+  it("classifies English First name / Last name labels as part kinds", () => {
+    assert.equal(classifyAutofillInput({ type: "text", labelText: "First name" }), "given-name");
+    assert.equal(classifyAutofillInput({ type: "text", labelText: "Last name" }), "family-name");
+    assert.equal(GIVEN_NAME.test("First name"), true);
+  });
+
   it("classifies Cyrillic phone / sex / given-name fields", () => {
     assert.equal(
       classifyAutofillInput({ type: "text", labelText: "Телефон" }),
