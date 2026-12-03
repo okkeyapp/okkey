@@ -4,25 +4,8 @@
   "url": "https://login.live.com/",
   "lang": "EN",
   "annotator": "B",
-  "status": "annotated",
+  "status": "empty",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "#usernameEntry",
-          "role": "username",
-          "hints": {
-            "type": "email",
-            "id": "usernameEntry",
-            "autocomplete": "username webauthn",
-            "labelText": "Email or phone number"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "forms": [],
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

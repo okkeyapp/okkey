@@ -4,8 +4,8 @@
   "url": "https://www.udemy.com/join/login-popup/",
   "lang": "EN",
   "annotator": "B",
-  "status": "blocked",
-  "pageKind": "register",
+  "status": "empty",
+  "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

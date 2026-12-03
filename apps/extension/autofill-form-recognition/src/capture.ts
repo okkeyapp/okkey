@@ -1,21 +1,17 @@
 /**
- * Playwright capture → local gitignored cache (HTML + meta).
- * Never commit cache contents. No real account logins.
+ * Playwright capture → local gitignored cache (HTML + screenshot + snapshots).
+ * Never commit cache contents. No captcha bypass, no account logins, no bot-wall bypass.
+ *
+ * By default this writes cache only and does not rewrite annotator-A labels.
+ * Annotator B is left as an empty stub for independent human labeling.
  */
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import {
-  ensureAnnotatorBStub,
-  writeAnnotation,
-} from "./annotations.ts";
-import { CACHE_DIR, CAPTURE_STATUS_FILE, pageCacheDir } from "./paths.ts";
+import { ensureAnnotatorBStub, writeAnnotation } from "./annotations.ts";
+import { CACHE_DIR, CAPTURE_STATUS_FILE, pageCacheDir, annotatorPath } from "./paths.ts";
 import { loadCorpusSites, pageIdForSite } from "./sites.ts";
-import {
-  buildAnnotatorAFromSnapshots,
-  inferPageKind,
-  type SnapshotInput,
-} from "./semanticAnnotate.ts";
+import { inferPageKind } from "./semanticAnnotate.ts";
 import type { CaptureStatusEntry, CorpusSite, InterfaceLang } from "./types.ts";
 
 const USER_AGENT =
@@ -29,6 +25,16 @@ export type CaptureOptions = {
   timeoutMs?: number;
   /** When true, skip domains whose notes/http_status already mark bot-block. */
   skipKnownBlocked?: boolean;
+  /**
+   * When true (default), never overwrite existing annotator-a.json.
+   * Cache (HTML/screenshot/snapshots) is always written on a successful render.
+   */
+  preserveAnnotatorA?: boolean;
+  /**
+   * When true (default), force annotator-b.json to an empty stub for human labeling.
+   * Synthetic fixture pages are never rewritten.
+   */
+  resetAnnotatorB?: boolean;
 };
 
 function isKnownBlocked(site: CorpusSite): boolean {
@@ -75,12 +81,261 @@ type InPageSnapshot = {
   visible: boolean;
 };
 
+const CONSENT_SELECTORS = [
+  "#onetrust-accept-btn-handler",
+  "button#accept-cookie",
+  "button[aria-label*='Accept' i]",
+  "button[aria-label*='Agree' i]",
+  "button[aria-label*='Принять' i]",
+  "button:has-text('Accept all')",
+  "button:has-text('Accept All')",
+  "button:has-text('Accept cookies')",
+  "button:has-text('I agree')",
+  "button:has-text('Got it')",
+  "button:has-text('Allow all')",
+  "button:has-text('Allow All')",
+  "button:has-text('Принять')",
+  "button:has-text('Принять все')",
+  "button:has-text('Согласен')",
+  "button:has-text('Согласна')",
+  "[data-testid='cookie-policy-dialog-accept-button']",
+];
+
+const LOGIN_LINK_SELECTORS = [
+  "a[href*='login' i]",
+  "a[href*='signin' i]",
+  "a[href*='sign-in' i]",
+  "a[href*='auth' i]",
+  "a:has-text('Sign in')",
+  "a:has-text('Log in')",
+  "a:has-text('Log In')",
+  "a:has-text('Login')",
+  "a:has-text('Войти')",
+  "button:has-text('Sign in')",
+  "button:has-text('Log in')",
+  "button:has-text('Войти')",
+];
+
+function looksLikeAntiBot(title: string, bodyText: string): boolean {
+  return /captcha|access denied|attention required|cf-browser-verification|bot detection|проверить.*робот|just a moment|enable javascript and cookies/i.test(
+    `${title}\n${bodyText}`,
+  );
+}
+
+async function dismissConsentBanners(page: {
+  locator: (selector: string) => {
+    first: () => {
+      isVisible: (opts: { timeout: number }) => Promise<boolean>;
+      click: (opts: { timeout: number; force?: boolean }) => Promise<void>;
+    };
+  };
+}): Promise<string | undefined> {
+  for (const selector of CONSENT_SELECTORS) {
+    try {
+      const target = page.locator(selector).first();
+      if (await target.isVisible({ timeout: 400 })) {
+        await target.click({ timeout: 1500, force: true });
+        return selector;
+      }
+    } catch {
+      // Try the next consent control.
+    }
+  }
+  return undefined;
+}
+
+async function followLoginEntryPoint(page: {
+  url: () => string;
+  locator: (selector: string) => {
+    first: () => {
+      isVisible: (opts: { timeout: number }) => Promise<boolean>;
+      click: (opts: { timeout: number }) => Promise<void>;
+    };
+  };
+  waitForLoadState: (state: "domcontentloaded" | "networkidle", opts?: { timeout: number }) => Promise<void>;
+  waitForTimeout: (ms: number) => Promise<void>;
+}): Promise<string | undefined> {
+  const before = page.url();
+  // Already on a login-ish URL — do not navigate away.
+  if (/login|signin|sign-in|auth|session|account/i.test(before)) {
+    return undefined;
+  }
+  for (const selector of LOGIN_LINK_SELECTORS) {
+    try {
+      const target = page.locator(selector).first();
+      if (!(await target.isVisible({ timeout: 400 }))) {
+        continue;
+      }
+      await target.click({ timeout: 2000 });
+      await page.waitForLoadState("domcontentloaded", { timeout: 8000 }).catch(() => undefined);
+      await page.waitForTimeout(800);
+      const after = page.url();
+      if (after !== before) {
+        return selector;
+      }
+      // Same URL but maybe a modal opened — still count as attempted entry.
+      return `${selector} (same-url)`;
+    } catch {
+      // Try next candidate.
+    }
+  }
+  return undefined;
+}
+
+const SNAPSHOT_EVAL = () => {
+  const cssEscape = (value: string) => {
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+      return CSS.escape(value);
+    }
+    return value.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`);
+  };
+  const selectorFor = (el: HTMLInputElement): string => {
+    if (el.id) {
+      return `#${cssEscape(el.id)}`;
+    }
+    const name = el.getAttribute("name");
+    const type = (el.type || "text").toLowerCase();
+    if (name) {
+      return `input[type="${type}"][name="${name.replace(/"/g, '\\"')}"]`;
+    }
+    const all = Array.from(document.querySelectorAll("input"));
+    return `input:nth-of-type(${all.indexOf(el) + 1})`;
+  };
+  const isVisible = (el: HTMLInputElement): boolean => {
+    if (el.disabled || el.type === "hidden") {
+      return false;
+    }
+    const style = window.getComputedStyle(el);
+    if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0") {
+      return false;
+    }
+    const rects = el.getClientRects();
+    if (!rects.length) {
+      return false;
+    }
+    // Off-screen traps (e.g. left:-9999px) are not fillable.
+    const rect = rects[0]!;
+    if (rect.width < 2 || rect.height < 2) {
+      return false;
+    }
+    if (rect.right < 0 || rect.bottom < 0 || rect.left > window.innerWidth || rect.top > window.innerHeight) {
+      return false;
+    }
+    return true;
+  };
+  const labelText = (el: HTMLInputElement): string => {
+    const parts: string[] = [];
+    if (el.labels) {
+      for (const label of Array.from(el.labels)) {
+        parts.push(label.textContent ?? "");
+      }
+    }
+    const labelledBy = el.getAttribute("aria-labelledby");
+    if (labelledBy) {
+      for (const id of labelledBy.split(/\s+/)) {
+        parts.push(document.getElementById(id)?.textContent ?? "");
+      }
+    }
+    return parts.join(" ").trim();
+  };
+
+  const walk = (root: ParentNode, out: InPageSnapshot[]) => {
+    const inputs = Array.from((root as Document | ShadowRoot).querySelectorAll?.("input") ?? []);
+    for (const node of inputs) {
+      if (!(node instanceof HTMLInputElement)) {
+        continue;
+      }
+      const form = node.form;
+      out.push({
+        selector: selectorFor(node),
+        formSelector: form ? (form.id ? `form#${cssEscape(form.id)}` : "form") : null,
+        visible: isVisible(node),
+        hints: {
+          type: node.type,
+          name: node.name || undefined,
+          id: node.id || undefined,
+          autocomplete: node.getAttribute("autocomplete") || undefined,
+          placeholder: node.placeholder || undefined,
+          ariaLabel: node.getAttribute("aria-label") || undefined,
+          labelText: labelText(node) || undefined,
+          inputMode: node.inputMode || undefined,
+          maxLength: node.maxLength > 0 ? node.maxLength : undefined,
+          role: node.getAttribute("role") || undefined,
+        },
+      });
+    }
+    const hosts = Array.from((root as Document | ShadowRoot).querySelectorAll?.("*") ?? []);
+    for (const host of hosts) {
+      if (host instanceof Element && host.shadowRoot) {
+        walk(host.shadowRoot, out);
+      }
+    }
+  };
+  const out: InPageSnapshot[] = [];
+  walk(document, out);
+  return out;
+};
+
+function maybeResetAnnotatorB(
+  pageId: string,
+  site: CorpusSite,
+  resetAnnotatorB: boolean,
+): void {
+  if (!resetAnnotatorB || pageId.startsWith("fixture-")) {
+    return;
+  }
+  // Always overwrite machine B with an empty stub for human labeling.
+  writeAnnotation({
+    schemaVersion: 1,
+    pageId,
+    url: site.url,
+    lang: site.lang,
+    annotator: "B",
+    status: "empty",
+    pageKind: inferPageKind(site.formTypes, site.url),
+    forms: [],
+    notes: "Reserved for independent human annotator B (blind labeling).",
+  });
+}
+
+function recordBlockedStatusOnly(
+  pageId: string,
+  site: CorpusSite,
+  detail: string,
+  options: { preserveAnnotatorA: boolean; resetAnnotatorB: boolean },
+): void {
+  maybeResetAnnotatorB(pageId, site, options.resetAnnotatorB);
+  if (options.preserveAnnotatorA && existsSync(annotatorPath(pageId, "A"))) {
+    return;
+  }
+  // Only create a minimal A stub when none exists yet.
+  if (!existsSync(annotatorPath(pageId, "A"))) {
+    writeAnnotation({
+      schemaVersion: 1,
+      pageId,
+      url: site.url,
+      lang: site.lang,
+      annotator: "A",
+      status: "blocked",
+      pageKind: inferPageKind(site.formTypes, site.url),
+      forms: [],
+      notes: detail,
+    });
+  }
+}
+
 export async function captureSite(
   site: CorpusSite,
-  options?: { timeoutMs?: number },
+  options?: {
+    timeoutMs?: number;
+    preserveAnnotatorA?: boolean;
+    resetAnnotatorB?: boolean;
+  },
 ): Promise<CaptureStatusEntry> {
   const pageId = pageIdForSite(site);
-  const timeoutMs = options?.timeoutMs ?? 20_000;
+  const timeoutMs = options?.timeoutMs ?? 25_000;
+  const preserveAnnotatorA = options?.preserveAnnotatorA !== false;
+  const resetAnnotatorB = options?.resetAnnotatorB !== false;
   const { chromium } = await loadPlaywright();
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
@@ -107,114 +362,46 @@ export async function captureSite(
     if (httpStatus && BLOCK_STATUSES.has(httpStatus)) {
       entry.status = "blocked";
       entry.detail = `HTTP ${httpStatus}`;
-      writeBlockedAnnotation(pageId, site, entry.detail);
+      recordBlockedStatusOnly(pageId, site, entry.detail, { preserveAnnotatorA, resetAnnotatorB });
       return entry;
     }
 
-    // Allow light SPA settle; do not log in or submit.
-    await page.waitForTimeout(1500);
+    // Wait for a real rendered paint / network settle; never submit credentials.
+    await page.waitForLoadState("networkidle", { timeout: Math.min(timeoutMs, 12_000) }).catch(() => undefined);
+    await page.waitForTimeout(1200);
+
+    const consent = await dismissConsentBanners(page);
+    if (consent) {
+      await page.waitForTimeout(600);
+      await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => undefined);
+    }
+
+    const loginClick = await followLoginEntryPoint(page);
+    if (loginClick) {
+      await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => undefined);
+      await page.waitForTimeout(1000);
+      // Consent may reappear on the login route.
+      await dismissConsentBanners(page);
+    }
 
     const title = await page.title();
-    const bodyText = (await page.locator("body").innerText().catch(() => "")).slice(0, 500);
-    if (
-      /captcha|access denied|attention required|cf-browser-verification|bot detection|проверить.*робот/i.test(
-        `${title}\n${bodyText}`,
-      )
-    ) {
+    const bodyText = (await page.locator("body").innerText().catch(() => "")).slice(0, 800);
+    if (looksLikeAntiBot(title, bodyText)) {
       entry.status = "blocked";
       entry.detail = "anti-bot interstitial";
-      writeBlockedAnnotation(pageId, site, entry.detail);
+      recordBlockedStatusOnly(pageId, site, entry.detail, { preserveAnnotatorA, resetAnnotatorB });
       return entry;
     }
 
+    const snapshots = (await page.evaluate(SNAPSHOT_EVAL)) as InPageSnapshot[];
     const html = await page.content();
-    const snapshots = (await page.evaluate(() => {
-      const cssEscape = (value: string) => {
-        if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
-          return CSS.escape(value);
-        }
-        return value.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`);
-      };
-      const selectorFor = (el: HTMLInputElement): string => {
-        if (el.id) {
-          return `#${cssEscape(el.id)}`;
-        }
-        const name = el.getAttribute("name");
-        const type = (el.type || "text").toLowerCase();
-        if (name) {
-          return `input[type="${type}"][name="${name.replace(/"/g, '\\"')}"]`;
-        }
-        const all = Array.from(document.querySelectorAll("input"));
-        return `input:nth-of-type(${all.indexOf(el) + 1})`;
-      };
-      const isVisible = (el: HTMLInputElement): boolean => {
-        if (el.disabled || el.type === "hidden") {
-          return false;
-        }
-        const style = window.getComputedStyle(el);
-        if (style.visibility === "hidden" || style.display === "none") {
-          return false;
-        }
-        return el.getClientRects().length > 0;
-      };
-      const labelText = (el: HTMLInputElement): string => {
-        const parts: string[] = [];
-        if (el.labels) {
-          for (const label of Array.from(el.labels)) {
-            parts.push(label.textContent ?? "");
-          }
-        }
-        const labelledBy = el.getAttribute("aria-labelledby");
-        if (labelledBy) {
-          for (const id of labelledBy.split(/\s+/)) {
-            parts.push(document.getElementById(id)?.textContent ?? "");
-          }
-        }
-        return parts.join(" ").trim();
-      };
-
-      const walk = (root: ParentNode, out: InPageSnapshot[]) => {
-        const inputs = Array.from(
-          (root as Document | ShadowRoot).querySelectorAll?.("input") ?? [],
-        );
-        for (const node of inputs) {
-          if (!(node instanceof HTMLInputElement)) {
-            continue;
-          }
-          const form = node.form;
-          out.push({
-            selector: selectorFor(node),
-            formSelector: form ? (form.id ? `form#${cssEscape(form.id)}` : "form") : null,
-            visible: isVisible(node),
-            hints: {
-              type: node.type,
-              name: node.name || undefined,
-              id: node.id || undefined,
-              autocomplete: node.getAttribute("autocomplete") || undefined,
-              placeholder: node.placeholder || undefined,
-              ariaLabel: node.getAttribute("aria-label") || undefined,
-              labelText: labelText(node) || undefined,
-              inputMode: node.inputMode || undefined,
-              maxLength: node.maxLength > 0 ? node.maxLength : undefined,
-              role: node.getAttribute("role") || undefined,
-            },
-          });
-        }
-        const hosts = Array.from((root as Document | ShadowRoot).querySelectorAll?.("*") ?? []);
-        for (const host of hosts) {
-          if (host instanceof Element && host.shadowRoot) {
-            walk(host.shadowRoot, out);
-          }
-        }
-      };
-      const out: InPageSnapshot[] = [];
-      walk(document, out);
-      return out;
-    })) as InPageSnapshot[];
-
     const dir = pageCacheDir(pageId);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "page.html"), html, "utf8");
+    writeFileSync(path.join(dir, "snapshots.json"), `${JSON.stringify(snapshots, null, 2)}\n`, "utf8");
+    await page.screenshot({ path: path.join(dir, "screenshot.png"), fullPage: true });
+
+    const visibleCount = snapshots.filter((snap) => snap.visible).length;
     writeFileSync(
       path.join(dir, "meta.json"),
       `${JSON.stringify(
@@ -227,38 +414,29 @@ export async function captureSite(
           capturedAt: new Date().toISOString(),
           title,
           inputCount: snapshots.length,
+          visibleInputCount: visibleCount,
+          consentDismissed: consent ?? null,
+          loginEntryClick: loginClick ?? null,
+          screenshot: "screenshot.png",
         },
         null,
         2,
       )}\n`,
       "utf8",
     );
-    writeFileSync(path.join(dir, "snapshots.json"), `${JSON.stringify(snapshots, null, 2)}\n`, "utf8");
 
-    const visibleSnaps: SnapshotInput[] = snapshots
-      .filter((snap) => snap.visible)
-      .map((snap) => ({
-        selector: snap.selector,
-        formSelector: snap.formSelector,
-        hints: snap.hints,
-      }));
-
-    const annotation = buildAnnotatorAFromSnapshots({
-      pageId,
-      url: site.url,
-      lang: site.lang,
-      pageKind: inferPageKind(site.formTypes, site.url),
-      snapshots: visibleSnaps,
-      notes: visibleSnaps.length
-        ? "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
-        : "Captured but no semantic login fields found on first paint (modal/SPA likely).",
-    });
-    writeAnnotation(annotation);
-    ensureAnnotatorBStub(pageId, site.url, site.lang as InterfaceLang);
+    // Preserve existing annotator A; never draft A from hints during reshoot.
+    if (!preserveAnnotatorA && !existsSync(annotatorPath(pageId, "A"))) {
+      ensureAnnotatorBStub(pageId, site.url, site.lang as InterfaceLang);
+    }
+    maybeResetAnnotatorB(pageId, site, resetAnnotatorB);
+    if (!existsSync(annotatorPath(pageId, "B"))) {
+      ensureAnnotatorBStub(pageId, site.url, site.lang as InterfaceLang);
+    }
 
     entry.status = "captured";
     entry.cachedAt = new Date().toISOString();
-    entry.detail = `inputs=${snapshots.length} annotatedForms=${annotation.forms.length}`;
+    entry.detail = `inputs=${snapshots.length} visible=${visibleCount}${consent ? ` consent=${consent}` : ""}${loginClick ? ` loginClick=${loginClick}` : ""}`;
     return entry;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -268,32 +446,17 @@ export async function captureSite(
       entry.status = "error";
     }
     entry.detail = message.slice(0, 300);
-    writeBlockedAnnotation(pageId, site, entry.detail, entry.status === "timeout" ? "blocked" : "uncapturable");
+    recordBlockedStatusOnly(
+      pageId,
+      site,
+      entry.detail,
+      { preserveAnnotatorA, resetAnnotatorB },
+    );
     return entry;
   } finally {
     await context.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
   }
-}
-
-function writeBlockedAnnotation(
-  pageId: string,
-  site: CorpusSite,
-  detail: string,
-  status: "blocked" | "uncapturable" = "blocked",
-): void {
-  writeAnnotation({
-    schemaVersion: 1,
-    pageId,
-    url: site.url,
-    lang: site.lang,
-    annotator: "A",
-    status,
-    pageKind: inferPageKind(site.formTypes, site.url),
-    forms: [],
-    notes: detail,
-  });
-  ensureAnnotatorBStub(pageId, site.url, site.lang);
 }
 
 export type CaptureCorpusOptions = CaptureOptions & {
@@ -313,6 +476,8 @@ export async function captureCorpus(options: CaptureCorpusOptions = {}): Promise
   const limited = typeof options.limit === "number" ? selected.slice(0, options.limit) : selected;
   const results: CaptureStatusEntry[] = [];
   const concurrency = Math.max(1, options.concurrency ?? 4);
+  const preserveAnnotatorA = options.preserveAnnotatorA !== false;
+  const resetAnnotatorB = options.resetAnnotatorB !== false;
 
   const queue = [...limited];
   const workers = Array.from({ length: concurrency }, async () => {
@@ -332,13 +497,20 @@ export async function captureCorpus(options: CaptureCorpusOptions = {}): Promise
           httpStatus: site.httpStatus,
           detail: "known bot-block/timeout from corpus notes",
         };
-        writeBlockedAnnotation(pageId, site, entry.detail ?? "skipped");
+        recordBlockedStatusOnly(pageId, site, entry.detail ?? "skipped", {
+          preserveAnnotatorA,
+          resetAnnotatorB,
+        });
         results.push(entry);
         console.log(`skip ${site.domain}: ${entry.detail}`);
         continue;
       }
       console.log(`capture ${site.domain} …`);
-      const entry = await captureSite(site, { timeoutMs: options.timeoutMs });
+      const entry = await captureSite(site, {
+        timeoutMs: options.timeoutMs,
+        preserveAnnotatorA,
+        resetAnnotatorB,
+      });
       results.push(entry);
       console.log(`  → ${site.domain}: ${entry.status}${entry.detail ? ` (${entry.detail})` : ""}`);
     }
@@ -356,4 +528,24 @@ export function readCaptureStatus(): CaptureStatusEntry[] {
     return [];
   }
   return JSON.parse(readFileSync(CAPTURE_STATUS_FILE, "utf8")) as CaptureStatusEntry[];
+}
+
+/** Exported for tests / tooling — empty B template used by the blind pack. */
+export function emptyHumanAnnotatorB(
+  pageId: string,
+  url: string,
+  lang: InterfaceLang,
+  pageKind = inferPageKind([], url),
+) {
+  return {
+    schemaVersion: 1 as const,
+    pageId,
+    url,
+    lang,
+    annotator: "B" as const,
+    status: "empty" as const,
+    pageKind,
+    forms: [] as [],
+    notes: "Reserved for independent human annotator B (blind labeling).",
+  };
 }

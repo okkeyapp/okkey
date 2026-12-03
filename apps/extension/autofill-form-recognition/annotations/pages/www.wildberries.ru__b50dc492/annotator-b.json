@@ -4,8 +4,8 @@
   "url": "https://www.wildberries.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "blocked",
+  "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

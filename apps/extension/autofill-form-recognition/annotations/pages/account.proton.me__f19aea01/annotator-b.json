@@ -4,25 +4,8 @@
   "url": "https://account.proton.me/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "annotated",
+  "status": "empty",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "#username",
-          "role": "username",
-          "hints": {
-            "type": "text",
-            "id": "username",
-            "autocomplete": "username",
-            "labelText": "Email or username Email or username"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "forms": [],
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

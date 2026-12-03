@@ -4,28 +4,8 @@
   "url": "https://account.battle.net/login/en/",
   "lang": "EN",
   "annotator": "B",
-  "status": "annotated",
+  "status": "empty",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "#accountName",
-          "role": "username",
-          "hints": {
-            "type": "text",
-            "name": "accountName",
-            "id": "accountName",
-            "placeholder": "Email or Phone",
-            "ariaLabel": "Email or phone field, enter email address or phone number",
-            "labelText": "Email or Phone",
-            "maxLength": 320
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "forms": [],
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

@@ -4,8 +4,8 @@
   "url": "https://account.ghost.org/signin",
   "lang": "EN",
   "annotator": "B",
-  "status": "uncapturable",
+  "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

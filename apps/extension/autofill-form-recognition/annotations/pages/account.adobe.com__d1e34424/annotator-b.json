@@ -4,26 +4,8 @@
   "url": "https://auth.services.adobe.com/en_US/index.html#/",
   "lang": "EN",
   "annotator": "B",
-  "status": "annotated",
+  "status": "empty",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form#EmailForm",
-      "fields": [
-        {
-          "selector": "#EmailPage-EmailField",
-          "role": "username",
-          "hints": {
-            "type": "email",
-            "name": "username",
-            "id": "EmailPage-EmailField",
-            "autocomplete": "email webauthn",
-            "ariaLabel": "Email address"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "forms": [],
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

@@ -4,8 +4,8 @@
   "url": "https://console.yandex.cloud/",
   "lang": "RU",
   "annotator": "B",
-  "status": "blocked",
+  "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://console.yandex.cloud/\", waiting until \"domcontentloaded\"\n"
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

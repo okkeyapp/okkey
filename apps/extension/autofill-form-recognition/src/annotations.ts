@@ -20,7 +20,7 @@ export function emptyAnnotatorB(pageId: string, url: string, lang: InterfaceLang
     status: "empty",
     pageKind: "other",
     forms: [],
-    notes: "Reserved for independent annotator B.",
+    notes: "Reserved for independent human annotator B (blind labeling).",
   };
 }
 

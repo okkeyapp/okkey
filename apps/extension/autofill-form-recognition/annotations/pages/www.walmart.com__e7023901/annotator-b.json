@@ -4,8 +4,8 @@
   "url": "https://www.walmart.com/blocked?url=L2FjY291bnQvbG9naW4=&uuid=2557deb5-ee3f-11f1-8f3c-7d7308746df9&vid=&g=b",
   "lang": "EN",
   "annotator": "B",
-  "status": "uncapturable",
+  "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

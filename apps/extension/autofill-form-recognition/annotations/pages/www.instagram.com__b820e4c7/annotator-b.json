@@ -4,8 +4,8 @@
   "url": "https://www.instagram.com/accounts/login/",
   "lang": "EN",
   "annotator": "B",
-  "status": "blocked",
+  "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "HTTP 429"
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

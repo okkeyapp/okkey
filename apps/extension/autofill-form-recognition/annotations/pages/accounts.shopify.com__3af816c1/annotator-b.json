@@ -4,8 +4,8 @@
   "url": "https://accounts.shopify.com/session-service/login?state=4b575ecf-8911-4533-bb1e-d19a75b0058e&prompt=select_account&verify=1796209141-T%2B5o46CZKlwdG6LYROTrVuz%2Fv6Sj3dUcmwsDDP17CQE%3D",
   "lang": "EN",
   "annotator": "B",
-  "status": "uncapturable",
+  "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

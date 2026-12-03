@@ -4,28 +4,8 @@
   "url": "https://www.dropbox.com/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "annotated",
+  "status": "empty",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "#susi_email49596425464965643",
-          "role": "username",
-          "hints": {
-            "type": "email",
-            "name": "susi_email",
-            "id": "susi_email49596425464965643",
-            "autocomplete": "username webauthn",
-            "placeholder": "name@company.com",
-            "labelText": "Email",
-            "inputMode": "email"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "forms": [],
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

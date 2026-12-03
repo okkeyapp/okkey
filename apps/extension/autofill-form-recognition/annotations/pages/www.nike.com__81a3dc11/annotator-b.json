@@ -4,8 +4,8 @@
   "url": "https://www.nike.com/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "blocked",
+  "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "anti-bot interstitial"
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

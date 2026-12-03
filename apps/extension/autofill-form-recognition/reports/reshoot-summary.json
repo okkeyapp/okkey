@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T20:05:07.685Z",
+  "corpusSites": 247,
+  "captureStatus": {
+    "captured": 158,
+    "blocked": 48,
+    "timeout": 26,
+    "error": 15
+  },
+  "renderedWithHtmlAndScreenshot": 158,
+  "usableWithVisibleInputs": 105,
+  "renderedButNoVisibleInputs": 53,
+  "blockedOrTimeoutOrSkipped": 74,
+  "captureErrors": 15,
+  "reaches150Usable": false,
+  "note": "HTML and screenshots remain in gitignored cache/. Annotator B empty pending human labeling."
+}

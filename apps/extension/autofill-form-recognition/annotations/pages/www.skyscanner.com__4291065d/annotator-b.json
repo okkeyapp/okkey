@@ -4,8 +4,8 @@
   "url": "https://www.skyscanner.net/sttc/px/captcha-v2/index.html?url=L2xvZ2luPw==&uuid=564bd4c4-ee3f-11f1-9ddf-d60fc63c272f&vid=",
   "lang": "EN",
   "annotator": "B",
-  "status": "uncapturable",
+  "status": "empty",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

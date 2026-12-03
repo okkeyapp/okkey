@@ -4,24 +4,8 @@
   "url": "https://pikabu.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "annotated",
+  "status": "empty",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "input[type=\"text\"][name=\"email\"]",
-          "role": "username",
-          "hints": {
-            "type": "text",
-            "name": "email",
-            "placeholder": "Укажите E-mail"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "forms": [],
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

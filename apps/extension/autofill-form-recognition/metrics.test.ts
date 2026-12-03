@@ -145,7 +145,7 @@ describe("committed corpus annotations + baseline gate", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("requires annotator A and B for every corpus page (no empty stubs)", () => {
+  it("requires annotator A and B files for every corpus page", () => {
     const sites = loadCorpusSites();
     const expectedIds = new Set(sites.map((site) => pageIdForSite(site)));
     for (const pageId of listAnnotationPageIds()) {
@@ -165,9 +165,16 @@ describe("committed corpus annotations + baseline gate", () => {
       expect(pair.a!.annotator).toBe("A");
       expect(pair.b!.annotator).toBe("B");
       expect(pair.a!.status).not.toBe("empty");
-      expect(pair.b!.status).not.toBe("empty");
       expect(validateAnnotation(pair.a!)).toEqual([]);
       expect(validateAnnotation(pair.b!)).toEqual([]);
+      if (pair.pageId.startsWith("fixture-")) {
+        // Fixtures keep dual labels for the CI smoke path.
+        expect(pair.b!.status).toBe("annotated");
+      } else {
+        // Live sites: B must stay empty until independent human labeling.
+        expect(pair.b!.status).toBe("empty");
+        expect(pair.b!.forms).toEqual([]);
+      }
     }
   });
 
@@ -179,23 +186,22 @@ describe("committed corpus annotations + baseline gate", () => {
     const report = JSON.parse(readFileSync(agreementJson, "utf8")) as {
       schemaVersion: number;
       corpusPages: number;
-      summary: { fieldRoleDisagreements: number };
-      kappa: { pageStatus: { kappa: number | null }; fieldRoleOnPairedFields: { kappa: number | null } };
+      summary: { fieldRoleDisagreements: number; annotatorBPendingHuman?: boolean };
     };
     expect(report.schemaVersion).toBe(1);
     expect(report.corpusPages).toBe(loadAllAnnotationPairs().length);
-    expect(typeof report.kappa.pageStatus.kappa).toBe("number");
     expect(typeof report.summary.fieldRoleDisagreements).toBe("number");
+    expect(report.summary.annotatorBPendingHuman).toBe(true);
   });
 
   it("builds a report and equals itself under the threshold policy", () => {
     const report = buildMetricsReport();
     expect(report.schemaVersion).toBe(1);
     expect(report.runComposition.syntheticFixturePages).toBeGreaterThanOrEqual(4);
-    expect(report.runComposition.pagesWithAnnotatorA).toBe(
-      report.runComposition.pagesWithAnnotatorB,
+    // Live B is empty pending human labeling; fixtures still provide numeric (a).
+    expect(report.runComposition.pagesWithAnnotatorB).toBe(
+      report.runComposition.syntheticFixturePages,
     );
-    // Dual-annotated pages should produce numeric (a), not no data.
     expect(report.overall.formRecognition.share).not.toBe("no data");
     const gate = assertNotWorseThanBaseline(report, report);
     expect(gate.ok).toBe(true);

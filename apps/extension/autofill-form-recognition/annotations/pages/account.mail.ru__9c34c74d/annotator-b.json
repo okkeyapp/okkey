@@ -4,25 +4,8 @@
   "url": "https://id.vk.ru/auth?action=eyJuYW1lIjoibWFpbF9hdXRoIiwicGFyYW1zIjp7Im1haWxfYXV0aF90eXBlIjoiYXV0aF9sb2dpbl9wYWdlIn19&app_id=7539952&app_settings=eyJzZXJ2aWNlX2dyb3VwcyI6eyJvaWQiOiJjNk1ZR2k3SmFXV2RYNFd1cTk5ayJ9fQ%3D%3D&code_challenge=pRYXWKi3wIG1k1tLTPUzqnH9-MX31UsHzYSjfTz7XGg&code_challenge_method=S256&lang_id=0&redirect_state=AG_J5ndm63ZaPoriXA56bKJe02&redirect_uri=https%3A%2F%2Fauth.mail.ru%2Finbox&response_type=silent_token&scheme=light",
   "lang": "RU",
   "annotator": "B",
-  "status": "annotated",
+  "status": "empty",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "#email",
-          "role": "username",
-          "hints": {
-            "type": "text",
-            "id": "email",
-            "autocomplete": "off",
-            "placeholder": "Имя ящика"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "forms": [],
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }

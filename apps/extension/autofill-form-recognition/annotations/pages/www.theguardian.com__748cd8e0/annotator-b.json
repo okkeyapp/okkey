@@ -4,26 +4,8 @@
   "url": "https://profile.theguardian.com/signin?",
   "lang": "EN",
   "annotator": "B",
-  "status": "annotated",
+  "status": "empty",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "#P0-0",
-          "role": "username",
-          "hints": {
-            "type": "email",
-            "name": "email",
-            "id": "P0-0",
-            "autocomplete": "email",
-            "labelText": "Email"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator B independent labeling from page snapshots (blind; no annotator-A files consulted)."
+  "forms": [],
+  "notes": "Reserved for independent human annotator B (blind labeling)."
 }
