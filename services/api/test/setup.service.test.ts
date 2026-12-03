@@ -151,6 +151,22 @@ class MemoryPostgres {
       return this.roles as unknown as T[];
     }
 
+    if (
+      normalized.includes("from workspace_invitations") &&
+      normalized.includes("lower(email)") &&
+      normalized.includes("status = 'pending'")
+    ) {
+      const workspaceId = String(params[0]);
+      const email = String(params[1]);
+      const existing = this.invitations.find(
+        (row) =>
+          row.workspace_id === workspaceId &&
+          row.email === email &&
+          row.status === "pending",
+      );
+      return (existing ? [{ id: existing.id }] : []) as T[];
+    }
+
     if (normalized.includes("insert into workspace_invitations")) {
       if (this.failOnInviteInsert) {
         throw new Error("invite insert failed");
@@ -321,6 +337,7 @@ async function seedReadyToFinish(
     postgres?: MemoryPostgres;
     smtpActive?: boolean;
     deliverPendingInvitationEmails?: () => Promise<{ delivered: number }>;
+    logger?: { info: (...args: unknown[]) => void; warn: (...args: unknown[]) => void };
   } = {},
 ) {
   const seeded = createService({
@@ -328,6 +345,7 @@ async function seedReadyToFinish(
     postgres: overrides.postgres,
     smtpActive: overrides.smtpActive,
     deliverPendingInvitationEmails: overrides.deliverPendingInvitationEmails,
+    logger: overrides.logger,
   });
   await seeded.service.ensureBootstrapCode();
   const verified = await seeded.service.verifyCode("aaaa-bbbb-cccc-dddd");
@@ -501,19 +519,66 @@ test("finish with invites creates pending invitations for the requested builtin 
   assert.equal(fixture.postgres.invitations.length, 2);
   assert.equal(fixture.postgres.invitations[0]?.email, "admin@example.com");
   assert.equal(fixture.postgres.invitations[0]?.role_id, "role-admin");
+  assert.equal(fixture.postgres.invitations[0]?.delivery_status, "pending");
+  assert.equal(fixture.postgres.invitations[0]?.delivery_method, "email");
+  assert.equal(fixture.postgres.invitations[0]?.status, "pending");
   assert.equal(fixture.postgres.invitations[1]?.email, "member@example.com");
   assert.equal(fixture.postgres.invitations[1]?.role_id, "role-user");
+  assert.equal(fixture.postgres.invitations[1]?.delivery_status, "pending");
   assert.ok(fixture.instanceSettings.row.setupCompletedAt);
   assert.equal(fixture.instanceSettings.row.workspaceId, "ws-1");
   assert.equal(fixture.postgres.instanceWorkspaceId, "ws-1");
   assert.equal(fixture.instanceSettings.row.registrationMode, "invite_only");
-  // Mail inactive: invitations stay pending and delivery is not attempted.
+  // Mail inactive (default): invitations stay pending and delivery is not attempted.
   assert.equal(fixture.deliverCalls.length, 0);
   // Unit fixture keeps hasAnyUsers=false; after consume the setup code hash is gone.
   assert.deepEqual(await fixture.service.getStatus(), {
     required: false,
     deploymentMode: "self_hosted",
   });
+});
+
+test("finish with inactive SMTP keeps wizard invitees pending without sending mail", async () => {
+  const infoEvents: Array<{ message: string; fields?: Record<string, unknown> }> = [];
+  const fixture = await seedReadyToFinish({
+    // Wizard "Skip for now" / SMTP not active — same gate as getPublicSettings().smtpActive.
+    smtpActive: false,
+    logger: {
+      info: (message: unknown, fields?: unknown) => {
+        infoEvents.push({
+          message: String(message),
+          fields: fields && typeof fields === "object" ? (fields as Record<string, unknown>) : undefined,
+        });
+      },
+      warn: () => {},
+    },
+  });
+
+  await fixture.service.finish(fixture.setupToken, {
+    workspaceName: "Skipped Mail Co",
+    invitations: [
+      { email: "teammate@example.com", roleBuiltinId: "user" },
+      { email: "teammate@example.com", roleBuiltinId: "user" }, // deduped
+    ],
+  });
+
+  assert.equal(fixture.postgres.invitations.length, 1);
+  assert.equal(fixture.postgres.invitations[0]?.email, "teammate@example.com");
+  assert.equal(fixture.postgres.invitations[0]?.delivery_status, "pending");
+  assert.equal(fixture.postgres.invitations[0]?.delivery_method, "email");
+  assert.equal(fixture.postgres.invitations[0]?.status, "pending");
+  assert.ok(fixture.postgres.invitations[0]?.token_hash);
+  assert.match(fixture.postgres.invitations[0]?.token_hash ?? "", /^[a-f0-9]{64}$/);
+  assert.equal(fixture.deliverCalls.length, 0);
+  assert.ok(
+    infoEvents.some((entry) => entry.fields?.event === "setup_invites_pending_delivery"),
+    "expected pending-delivery log when mail is inactive",
+  );
+  // Must not leak invite secrets into structured logs.
+  for (const entry of infoEvents) {
+    const serialized = JSON.stringify(entry);
+    assert.equal(serialized.includes(fixture.postgres.invitations[0]?.token_hash ?? "nope"), false);
+  }
 });
 
 test("resume finish completes setup without minting a session or registration:result cache", async () => {
@@ -585,6 +650,9 @@ test("finish delivers pending invitation emails when SMTP is active", async () =
   });
 
   assert.equal(fixture.postgres.invitations.length, 2);
+  assert.equal(fixture.postgres.invitations[0]?.delivery_status, "pending");
+  assert.equal(fixture.postgres.invitations[1]?.delivery_status, "pending");
+  // Rows are inserted pending; active SMTP flushes them via deliverPendingInvitationEmails.
   assert.equal(deliveredCalls, 1);
   assert.ok(fixture.instanceSettings.row.setupCompletedAt);
 });
