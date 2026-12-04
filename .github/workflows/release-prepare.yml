@@ -1,0 +1,145 @@
+# Release preparation report (stops before tagging).
+# Manual only — never on push/PR to dev. Does not create tags, GitHub Releases,
+# or move image tags (including the floating latest tag).
+name: Release prepare
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: "Candidate git ref (release/* branch, tag, or SHA)"
+        required: true
+        type: string
+      version:
+        description: "Target SemVer (e.g. 1.0.0-beta.4)"
+        required: true
+        type: string
+      previous_tag:
+        description: "Previous published tag (optional; default git describe)"
+        required: false
+        type: string
+        default: ""
+      skip_smoke:
+        description: "Skip clean-install docker smoke"
+        required: false
+        type: boolean
+        default: false
+
+# Minimal read-only permissions (contents is read-only; no write scope).
+permissions:
+  contents: read
+  checks: read
+  statuses: read
+  packages: read
+  actions: read
+
+concurrency:
+  group: release-prepare-${{ github.event.inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release-prepare:
+    name: release-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.inputs.candidate_ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "25"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Install crane
+        uses: imjasonh/setup-crane@v0.4
+
+      - name: Resolve candidate SHA
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA="$(git rev-parse HEAD)"
+          echo "sha=${SHA}" >> "${GITHUB_OUTPUT}"
+          echo "Candidate SHA ${SHA}"
+
+      - name: Run unit tests for release-prep helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/test/release-prepare.test.mjs
+
+      - name: Clean-install smoke
+        id: smoke
+        if: ${{ github.event.inputs.skip_smoke != 'true' }}
+        shell: bash
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          PREVIOUS_TAG: ${{ github.event.inputs.previous_tag }}
+          CANDIDATE_SHA: ${{ steps.meta.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p .artifacts/release-prep
+          EXTRA=()
+          if [[ -n "${PREVIOUS_TAG}" ]]; then
+            EXTRA+=(--previous-tag "${PREVIOUS_TAG}")
+          fi
+          node scripts/release/clean-install-smoke.mjs \
+            --version "${VERSION}" \
+            --sha "${CANDIDATE_SHA}" \
+            --out ".artifacts/release-prep/smoke.json" \
+            "${EXTRA[@]}"
+
+      - name: Generate release preparation report
+        id: prepare
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.inputs.version }}
+          CANDIDATE_REF: ${{ github.event.inputs.candidate_ref }}
+          PREVIOUS_TAG: ${{ github.event.inputs.previous_tag }}
+          CANDIDATE_SHA: ${{ steps.meta.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p .artifacts/release-prep
+          EXTRA=(--out-dir .artifacts/release-prep)
+          if [[ -n "${PREVIOUS_TAG}" ]]; then
+            EXTRA+=(--previous-tag "${PREVIOUS_TAG}")
+          fi
+          if [[ -f .artifacts/release-prep/smoke.json ]]; then
+            EXTRA+=(--smoke-report .artifacts/release-prep/smoke.json)
+          fi
+          set +e
+          node scripts/release/prepare.mjs \
+            --ref "${CANDIDATE_SHA}" \
+            --version "${VERSION}" \
+            "${EXTRA[@]}"
+          code=$?
+          set -e
+          echo "exit_code=${code}" >> "${GITHUB_OUTPUT}"
+          ls -la .artifacts/release-prep
+          # Always upload; fail the job after upload if blocking checks failed.
+          exit 0
+
+      - name: Upload release-prep artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-prep-${{ github.event.inputs.version }}
+          path: .artifacts/release-prep/
+          if-no-files-found: error
+
+      - name: Fail when blocking checklist items failed
+        shell: bash
+        run: |
+          set -euo pipefail
+          code="${{ steps.prepare.outputs.exit_code }}"
+          if [[ "${code}" != "0" ]]; then
+            echo "::error::Release preparation report has blocking FAIL items (exit ${code})"
+            exit 1
+          fi
