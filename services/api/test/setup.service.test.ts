@@ -657,6 +657,26 @@ test("finish delivers pending invitation emails when SMTP is active", async () =
   assert.ok(fixture.instanceSettings.row.setupCompletedAt);
 });
 
+test("finish rejects when the recovery key has not been exported", async () => {
+  const postgres = new MemoryPostgres();
+  postgres.recoveryExported = false;
+  const fixture = await seedReadyToFinish({ postgres });
+
+  await assert.rejects(
+    () =>
+      fixture.service.finish(fixture.setupToken, {
+        workspaceName: "Acme",
+        invitations: [],
+      }),
+    (error: unknown) =>
+      error instanceof SetupError && error.code === "SETUP_RECOVERY_REQUIRED",
+  );
+
+  assert.equal(fixture.postgres.setupCompletedAt, null);
+  assert.equal(fixture.instanceSettings.row.setupCompletedAt, null);
+  assert.equal(fixture.postgres.workspaceUpdates.length, 0);
+});
+
 test("finish rolls back when invitation insert fails and leaves setup still required", async () => {
   const postgres = new MemoryPostgres();
   postgres.failOnInviteInsert = true;

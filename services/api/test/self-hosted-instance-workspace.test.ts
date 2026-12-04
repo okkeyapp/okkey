@@ -513,6 +513,15 @@ test("saas removeMember never blocks the account", async () => {
   assert.equal(ops.some((op) => op.startsWith("block:")), false);
 });
 
+// Documented expected behaviour (invite registration / member removal):
+// after removing a member from the instance workspace, a later re-invite must
+// restore access. Today removeMember sets users.blocked_at and no invite /
+// accept path clears it, so login stays ACCOUNT_BLOCKED. Keep this as todo
+// until product code clears blocked_at on a successful re-invite.
+test.todo(
+  "self-hosted re-invite after removeMember clears blocked_at and restores login",
+);
+
 test("instance access guard denies blocked users and non-members", async () => {
   const blockedDb: QueryExecutor = {
     query: async (sql) => {
