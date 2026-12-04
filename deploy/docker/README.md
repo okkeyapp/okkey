@@ -76,9 +76,13 @@ Then open **http://localhost:8080** (web) and check **http://127.0.0.1:4000/heal
 
 ## First-run (empty database)
 
-On a fresh install the `users` table is empty. Open the web UI, enter an email, and continue - **OTP is skipped** and you go straight to the registration form (no SMTP needed for the first account).
+On a fresh install the `users` table is empty. Open `<web URL>/setup`. The screen title is **First-run setup**.
 
-`POST /auth/email/start` returns `bootstrapRequired: true` plus `authStateId` when there are zero users. After the first account exists, the same endpoint uses the normal email OTP flow for every subsequent login/registration.
+The installer prints a one-time setup code at the end. If you do not have it, check the API logs. Enter it in **Setup code** and choose **Continue**. After 10 wrong attempts the code is locked. Restart the API service to unlock it (`docker compose -p okkey -f docker-compose.prod.yml --env-file .env restart api`). On a normal install the same installer code works again after the restart, because its hash is kept in `.env`. A new code appears in the API logs only if `.env` has no setup-code hash.
+
+The wizard has five steps: **Mail**, **Server**, **Workspace**, **Master password**, **Recovery key**. Mail can be skipped with **Skip for now**. Save the recovery key before **Finish setup**: the screen shows it once. After **Finish setup**, the vault stays locked until you enter the master password.
+
+See [First login](../../docs/install.md#first-login) for the full list of steps.
 
 ## Crypto profiles (registration)
 
