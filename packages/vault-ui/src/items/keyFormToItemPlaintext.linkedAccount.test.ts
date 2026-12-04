@@ -107,4 +107,19 @@ describe("keyFormSectionsToItemPlaintext linkedAccountItemId", () => {
     });
     expect(item.linkedAccountItemId).toBeUndefined();
   });
+
+  it("encodes multiple linkedAccountItemIds with singular first id", () => {
+    const item = keyFormSectionsToItemPlaintext({
+      sections: loginSections,
+      itemId: "item-1",
+      vaultId: "vault-1",
+      title: "Example",
+      categoryId: "login",
+      nowMs: 100,
+      linkedAccountItemIds: ["login-a", "login-b"],
+    });
+
+    expect(item.linkedAccountItemId).toBe("login-a");
+    expect(item.linkedAccountItemIds).toEqual(["login-a", "login-b"]);
+  });
 });

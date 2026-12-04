@@ -13,6 +13,7 @@ import {
   ItemRecordFavicon,
   KeyFormEditor,
   NO_LINKED_ACCOUNT_VALUE,
+  SIGN_IN_WITH_SECTION_ID,
   createKeyFormEditorMessages,
   createLocalizedKeyFieldTypes,
   filterKeyFieldTypesForFilesEnabled,
@@ -168,7 +169,11 @@ export const SavePromptKeyForm = forwardRef<SavePromptKeyFormHandle, SavePromptK
   ) {
     const keyFormMessages = useMemo(() => createKeyFormEditorMessages(locale), [locale]);
     const fieldTypes = useMemo(
-      () => filterKeyFieldTypesForFilesEnabled(createLocalizedKeyFieldTypes(locale), false),
+      () =>
+        filterKeyFieldTypesForFilesEnabled(createLocalizedKeyFieldTypes(locale), false).filter(
+          // Item/"Запись" picker lives in web; SavePrompt uses SavePromptSignInWithField.
+          (type) => type.id !== "item",
+        ),
       [locale],
     );
 
@@ -245,7 +250,12 @@ export const SavePromptKeyForm = forwardRef<SavePromptKeyFormHandle, SavePromptK
           setKind(response.kind);
           setBaseItem(item);
           setRecordName(item.title);
-          setSections(itemPlaintextToKeyFormSections(item, keyFormMessages, { includeEmptyFields: true }));
+          // Linked account UI is SavePromptSignInWithField; drop injected item fields.
+          setSections(
+            itemPlaintextToKeyFormSections(item, keyFormMessages, { includeEmptyFields: true }).filter(
+              (section) => section.id !== SIGN_IN_WITH_SECTION_ID,
+            ),
+          );
           setLinkedAccountItemId(preselected ?? NO_LINKED_ACCOUNT_VALUE);
           setLoginLinkTargets(targets);
           setLoading(false);

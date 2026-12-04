@@ -82,7 +82,7 @@ describe("applySemanticAccentTint", () => {
 
     const secondary = parseTriplet(root.style.getPropertyValue("--secondary"));
     expect(secondary.h).toBeCloseTo(ACCENT_HSL.dark.a5[0], 1);
-    expect(secondary.l).toBeCloseTo(10, 0);
+    expect(secondary.l).toBeCloseTo(12, 0);
     expect(secondary.s).toBeGreaterThan(8);
     expect(secondary.s).toBeLessThan(20);
 

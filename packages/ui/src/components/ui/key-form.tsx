@@ -28,6 +28,8 @@ export type KeyFormProps = React.ComponentPropsWithoutRef<"div"> & {
   addSectionLabel?: string;
   fieldTypes?: readonly KeyFieldTypeOption[];
   onAddSection?: (type: KeyFieldTypeOption) => void;
+  /** Optional actions rendered above the "+ Add section" control (e.g. Sign in with). */
+  leadingActions?: React.ReactNode;
 };
 
 export const KeyForm = React.forwardRef<HTMLDivElement, KeyFormProps>(
@@ -38,6 +40,7 @@ export const KeyForm = React.forwardRef<HTMLDivElement, KeyFormProps>(
       addSectionLabel = "Добавить секцию с полем",
       fieldTypes = keyFieldTypeOptions,
       onAddSection,
+      leadingActions,
       children,
       ...props
     },
@@ -61,6 +64,8 @@ export const KeyForm = React.forwardRef<HTMLDivElement, KeyFormProps>(
     return (
       <div ref={ref} className={cn("flex min-w-0 flex-col gap-4", className)} {...props}>
         {children}
+
+        {mode === "edit" && leadingActions ? leadingActions : null}
 
         {canAddSection ? (
           <DropdownMenu>
@@ -106,6 +111,7 @@ export { KeySection, type KeySectionProps, type KeySectionVariant } from "./key-
 export {
   KeyField,
   KeyFieldCopyIcon,
+  KeyFieldCopySuccessIcon,
   keyFieldTypeOptions,
   type KeyFieldProps,
   type KeyFieldTypeOption,

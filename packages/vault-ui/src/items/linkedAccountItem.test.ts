@@ -4,8 +4,12 @@ import { ITEM_PLAINTEXT_SCHEMA_VERSION_V2 } from "@okkey/types";
 
 import {
   NO_LINKED_ACCOUNT_VALUE,
+  applyLinkedAccountItemIds,
   clearLinkedAccountItemId,
+  linkedAccountFieldsFromIds,
   normalizeLinkedAccountItemId,
+  normalizeLinkedAccountItemIds,
+  readLinkedAccountItemIds,
   resolveLinkedAccountItem,
 } from "./linkedAccountItem.js";
 
@@ -78,5 +82,38 @@ describe("normalizeLinkedAccountItemId", () => {
 
   it("trims a real item id", () => {
     expect(normalizeLinkedAccountItemId("  login-2  ")).toBe("login-2");
+  });
+});
+
+describe("linked account id lists", () => {
+  it("reads singular and multi fields with dedupe", () => {
+    expect(readLinkedAccountItemIds({})).toEqual([]);
+    expect(readLinkedAccountItemIds({ linkedAccountItemId: "login-2" })).toEqual(["login-2"]);
+    expect(
+      readLinkedAccountItemIds({
+        linkedAccountItemId: "login-2",
+        linkedAccountItemIds: ["login-3", "login-2", "  login-4  "],
+      }),
+    ).toEqual(["login-3", "login-2", "login-4"]);
+  });
+
+  it("encodes one id as singular only and many as both", () => {
+    expect(linkedAccountFieldsFromIds(["login-2"])).toEqual({ linkedAccountItemId: "login-2" });
+    expect(linkedAccountFieldsFromIds(["login-2", "login-3"])).toEqual({
+      linkedAccountItemId: "login-2",
+      linkedAccountItemIds: ["login-2", "login-3"],
+    });
+    expect(normalizeLinkedAccountItemIds(["", "a", "a", " b "])).toEqual(["a", "b"]);
+  });
+
+  it("applies and clears multi links on an item", () => {
+    const item = loginItem({ linkedAccountItemId: "login-2", updatedAtMs: 10 });
+    const withMany = applyLinkedAccountItemIds(item, ["login-3", "login-4"], 50);
+    expect(withMany.linkedAccountItemId).toBe("login-3");
+    expect(withMany.linkedAccountItemIds).toEqual(["login-3", "login-4"]);
+    expect(withMany.updatedAtMs).toBe(50);
+    const cleared = clearLinkedAccountItemId(withMany, 99);
+    expect(cleared.linkedAccountItemId).toBeUndefined();
+    expect(cleared.linkedAccountItemIds).toBeUndefined();
   });
 });

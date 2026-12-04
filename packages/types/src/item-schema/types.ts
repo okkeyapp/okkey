@@ -30,6 +30,7 @@ export type FieldTypeId =
   | "url"
   | "note"
   | "file"
+  | "item"
   | (string & {});
 
 export type FieldValueV2 =
@@ -39,6 +40,7 @@ export type FieldValueV2 =
   | FieldValueUrl
   | FieldValueNote
   | FieldValueFile
+  | FieldValueItem
   | FieldValueUnknown;
 
 export interface FieldValueText {
@@ -76,8 +78,15 @@ export interface FieldValueUrl {
 export interface FieldValueNote {
   kind: "note";
   note: string;
-  /** When true, view mode hides click-to-copy for the full multiline value. */
+  /**
+   * Multiline click-to-copy. Omitted / true = disabled (default); false = enabled.
+   */
   disableClickCopy?: boolean;
+  /**
+   * When false, multiline field uses a plain textarea (markdown source).
+   * Omitted / true = rich-text editor enabled (default).
+   */
+  richTextEditor?: boolean;
 }
 
 export interface FieldValueFile {
@@ -88,6 +97,18 @@ export interface FieldValueFile {
   mimeType?: string;
   sizeBytes?: number;
   url?: string;
+}
+
+/** Reference to another vault item ("Запись" / linked account picker). */
+export interface FieldValueItem {
+  kind: "item";
+  /** Selected item id; empty/omitted while the picker is unused. */
+  itemId?: EntityId;
+  /**
+   * Category filter for the picker. Omit or empty = all categories.
+   * Sign-in-with presets lock this to `["login"]`.
+   */
+  categoryIds?: string[];
 }
 
 /** Forward-compat bucket for unrecognized `type` / shape (older clients keep raw JSON). */
@@ -143,6 +164,14 @@ export interface ItemPlaintextV2 {
    * Optional link to another login item this account is signed in through ("Sign in with").
    * Client-only plaintext; omitted when unset. Older clients ignore unknown keys on decode
    * and drop the field on re-save until they learn it.
+   * Prefer `linkedAccountItemIds` when multiple links are present; this stays as the first id
+   * for older clients / extension autofill.
    */
   linkedAccountItemId?: EntityId;
+  /**
+   * Optional list of login items this account can sign in with. When set, takes precedence over
+   * `linkedAccountItemId` on read. Clients that only understand the singular field still see the
+   * first id via `linkedAccountItemId`.
+   */
+  linkedAccountItemIds?: EntityId[];
 }
