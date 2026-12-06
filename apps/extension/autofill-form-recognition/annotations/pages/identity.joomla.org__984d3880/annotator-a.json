@@ -1,11 +1,40 @@
 {
   "schemaVersion": 1,
   "pageId": "identity.joomla.org__984d3880",
-  "url": "https://identity.joomla.org/",
+  "url": "https://identity.joomla.org/sso/module.php/core/loginuserpass?AuthState=_cff88979be1f2ec4ce9838daed7c459f276e62dbb5%3Ahttps%3A%2F%2Fidentity.joomla.org%2Fsso%2Fmodule.php%2Fsaml%2Fidp%2FsingleSignOnService%3Fspentityid%3Dhttps%253A%252F%252Fidentity.joomla.org%26RelayState%3Dhttps%253A%252F%252Fidentity.joomla.org%252Flogin%253Ftask%253Dlogin.login%2526profile%253Didp%26cookieTime%3D1796584474",
   "lang": "EN",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#f",
+      "fields": [
+        {
+          "selector": "#username",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "username",
+            "id": "username",
+            "autocomplete": "username",
+            "labelText": "Email"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "password",
+            "id": "password",
+            "autocomplete": "current-password",
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

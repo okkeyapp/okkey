@@ -1,11 +1,43 @@
 {
   "schemaVersion": 1,
   "pageId": "accounts.nintendo.com__b4cb6344",
-  "url": "https://accounts.nintendo.com/",
+  "url": "https://accounts.nintendo.com/login?post_login_redirect_uri=https%3A%2F%2Faccounts.nintendo.com%2F",
   "lang": "EN",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#login-form",
+      "fields": [
+        {
+          "selector": "#login-form-id",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "subject_id",
+            "id": "login-form-id",
+            "autocomplete": "webauthn",
+            "placeholder": "E-mail address/Sign-in ID",
+            "labelText": "E-mail address/Sign-in ID",
+            "inputMode": "email"
+          }
+        },
+        {
+          "selector": "#login-form-password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "subject_password",
+            "id": "login-form-password",
+            "autocomplete": "webauthn",
+            "placeholder": "Password",
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

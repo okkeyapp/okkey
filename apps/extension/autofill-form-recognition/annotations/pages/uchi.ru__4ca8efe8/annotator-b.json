@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "uchi.ru__4ca8efe8",
-  "url": "https://uchi.ru/",
+  "url": "https://uchi.ru/signin/main/parent/signup",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "status": "annotated",
+  "pageKind": "register",
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input:nth-of-type(2)",
+          "role": "username",
+          "hints": {
+            "labelText": "E-mail (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

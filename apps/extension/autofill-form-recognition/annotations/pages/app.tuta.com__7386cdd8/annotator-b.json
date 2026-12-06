@@ -4,8 +4,29 @@
   "url": "https://app.tuta.com/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input:nth-of-type(1)",
+          "role": "username",
+          "hints": {
+            "labelText": "Email address"
+          }
+        },
+        {
+          "selector": "input:nth-of-type(2)",
+          "role": "password",
+          "hints": {
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

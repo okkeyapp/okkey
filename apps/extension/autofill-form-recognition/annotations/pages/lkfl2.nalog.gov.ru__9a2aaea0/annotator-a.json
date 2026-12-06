@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "lkfl2.nalog.gov.ru__9a2aaea0",
-  "url": "https://www.nalog.gov.ru/",
+  "url": "chrome-error://chromewebdata/",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://www.nalog.gov.ru/\", waiting until \"domcontentloaded\"\n"
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

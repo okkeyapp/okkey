@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "vk.com__ea2f61b9",
-  "url": "https://vk.ru/login",
+  "url": "https://vk.ru/",
   "lang": "RU",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

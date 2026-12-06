@@ -4,8 +4,29 @@
   "url": "https://tilda.cc/login/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#form",
+      "fields": [
+        {
+          "selector": "#email",
+          "role": "username",
+          "hints": {
+            "labelText": "Эл. почта (placeholder)"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

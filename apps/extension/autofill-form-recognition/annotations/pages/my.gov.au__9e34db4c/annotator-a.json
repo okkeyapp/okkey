@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "my.gov.au__9e34db4c",
-  "url": "https://my.gov.au/",
+  "url": "https://login.my.gov.au/las/mygov-login?execution=e1s1",
   "lang": "EN",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

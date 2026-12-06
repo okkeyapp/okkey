@@ -4,8 +4,8 @@
   "url": "https://netology.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "notes": "anti-bot interstitial"
 }

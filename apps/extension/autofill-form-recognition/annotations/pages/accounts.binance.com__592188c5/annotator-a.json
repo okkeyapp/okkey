@@ -12,12 +12,12 @@
       "selector": "form",
       "fields": [
         {
-          "selector": "#bn-formItem-1s38rTwU",
+          "selector": "#bn-formItem-o2ygCADP",
           "role": "username",
           "hints": {
             "type": "text",
             "name": "username",
-            "id": "bn-formItem-1s38rTwU",
+            "id": "bn-formItem-o2ygCADP",
             "autocomplete": "username",
             "placeholder": "Email/Phone (without country code)",
             "ariaLabel": "Username field for email or phone number",
@@ -28,5 +28,5 @@
       ]
     }
   ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

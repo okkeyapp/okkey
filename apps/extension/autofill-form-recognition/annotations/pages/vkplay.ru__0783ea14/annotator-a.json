@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "vkplay.ru__0783ea14",
-  "url": "https://vkplay.ru/",
+  "url": "https://account.vkplay.ru/login/?from=https%3A%2F%2Fvkplay.ru%2F",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#ph-login_xmx0nstaa",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "login",
+            "id": "ph-login_xmx0nstaa",
+            "labelText": "Email address or phone number",
+            "maxLength": 100
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

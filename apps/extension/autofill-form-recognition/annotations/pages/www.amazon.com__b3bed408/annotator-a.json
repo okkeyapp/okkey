@@ -1,30 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.amazon.com__b3bed408",
-  "url": "https://www.amazon.com/ax/claim?arb=038e8409-63fc-4d7c-9d22-bc94d482fec0",
+  "url": "https://www.amazon.com/gp/help/customer/display.html/ref=ap_signin_notification_condition_of_use?nodeId=GLSBYFE9MGKKQXXM&ie=UTF8&ref_=ap_signin_notification_condition_of_use",
   "lang": "EN",
   "annotator": "A",
-  "status": "annotated",
+  "status": "uncapturable",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form#ap_login_form",
-      "fields": [
-        {
-          "selector": "#ap_email_login",
-          "role": "username",
-          "hints": {
-            "type": "text",
-            "name": "email",
-            "id": "ap_email_login",
-            "autocomplete": "webauthn",
-            "ariaLabel": "Enter mobile number or email",
-            "inputMode": "email"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "forms": [],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

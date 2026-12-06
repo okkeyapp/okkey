@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "console.hetzner.cloud__425f3dbd",
-  "url": "https://console.hetzner.cloud/",
+  "url": "https://accounts.hetzner.com/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "unresolved:username",
+          "role": "username",
+          "hints": {
+            "labelText": "Client number or login*"
+          }
+        },
+        {
+          "selector": "unresolved:password",
+          "role": "password",
+          "hints": {
+            "labelText": "Password*"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

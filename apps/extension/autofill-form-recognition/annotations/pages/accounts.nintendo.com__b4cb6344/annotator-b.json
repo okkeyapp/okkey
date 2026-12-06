@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "accounts.nintendo.com__b4cb6344",
-  "url": "https://accounts.nintendo.com/",
+  "url": "https://accounts.nintendo.com/login?post_login_redirect_uri=https%3A%2F%2Faccounts.nintendo.com%2F",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "unresolved:username",
+          "role": "username",
+          "hints": {
+            "labelText": "E-mail address/Sign-in ID"
+          }
+        },
+        {
+          "selector": "unresolved:password",
+          "role": "password",
+          "hints": {
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

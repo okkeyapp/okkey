@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "www.tbank.ru__a36a366b",
-  "url": "https://www.tbank.ru/auth/login/",
+  "url": "https://id.tbank.ru/auth/step?cid=rsVdIsu5Aht0AcjUhg2",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#submit-form",
+      "fields": [
+        {
+          "selector": "input[type=\"tel\"][name=\"phone\"]",
+          "role": "username",
+          "hints": {
+            "labelText": "Телефон"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

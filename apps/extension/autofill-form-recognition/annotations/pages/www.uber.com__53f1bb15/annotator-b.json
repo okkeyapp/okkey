@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.uber.com__53f1bb15",
-  "url": "https://www.uber.com/login",
+  "url": "https://www.uber.com/us/en/login/",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

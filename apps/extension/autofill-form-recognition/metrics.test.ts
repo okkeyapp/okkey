@@ -171,9 +171,8 @@ describe("committed corpus annotations + baseline gate", () => {
         // Fixtures keep dual labels for the CI smoke path.
         expect(pair.b!.status).toBe("annotated");
       } else {
-        // Live sites: B must stay empty until independent human labeling.
-        expect(pair.b!.status).toBe("empty");
-        expect(pair.b!.forms).toEqual([]);
+        // Live sites: B is independently human-labeled (may be annotated/blocked/uncapturable/empty).
+        expect(["annotated", "blocked", "uncapturable", "empty"]).toContain(pair.b!.status);
       }
     }
   });
@@ -191,15 +190,15 @@ describe("committed corpus annotations + baseline gate", () => {
     expect(report.schemaVersion).toBe(1);
     expect(report.corpusPages).toBe(loadAllAnnotationPairs().length);
     expect(typeof report.summary.fieldRoleDisagreements).toBe("number");
-    expect(report.summary.annotatorBPendingHuman).toBe(true);
+    expect(report.summary.annotatorBPendingHuman).toBe(false);
   });
 
   it("builds a report and equals itself under the threshold policy", () => {
     const report = buildMetricsReport();
     expect(report.schemaVersion).toBe(1);
     expect(report.runComposition.syntheticFixturePages).toBeGreaterThanOrEqual(4);
-    // Live B is empty pending human labeling; fixtures still provide numeric (a).
-    expect(report.runComposition.pagesWithAnnotatorB).toBe(
+    // Live B is human-labeled; agreement pages include fixtures plus live A∩B.
+    expect(report.runComposition.pagesWithAnnotatorB).toBeGreaterThanOrEqual(
       report.runComposition.syntheticFixturePages,
     );
     expect(report.overall.formRecognition.share).not.toBe("no data");

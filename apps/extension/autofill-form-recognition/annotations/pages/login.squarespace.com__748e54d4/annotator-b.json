@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "login.squarespace.com__748e54d4",
-  "url": "https://login.squarespace.com/api/1/login/oauth/provider/authorize?client_id=wAHMs0yNCd2CyyoI0Eclva4GmZ1qqRPx&redirect_uri=https%3A%2F%2Faccount.squarespace.com%2Foauth-connect&state=v2.local.aB-XU4CnzmuiRE3p89-A1fgsUQYXC87xIc56PDCW1-RD1KZUgSyWqX_Qi9q4ndWmYpUCnSWIQRK4ukG0LnJNuD3xUlUKT7UJ9d1SVFeqZU64O6TzwNdv9J4VE31zasVOIxTUbNebvwj6QAT3oiz_pblpRXYoHihz68KaJV2F0wpzVawGX56R356NRo1TSG8LrotYE5OdU5Fhd1gHNzIUD-lT7pP-zJehpUGPso-u3j_R1LTx&options=%7B%22isCloseVisible%22%3Afalse%2C%22isCreateAccountViewActive%22%3Afalse%7D&force_login=false",
+  "url": "https://login.squarespace.com/api/1/login/oauth/provider/authorize?client_id=wAHMs0yNCd2CyyoI0Eclva4GmZ1qqRPx&redirect_uri=https%3A%2F%2Faccount.squarespace.com%2Foauth-connect&state=v2.local.HmgG2uWlSFyx5pgBQ98h4DTMXKsoUSdEt5snDBGCrMH3fWGzri2J8aAF-Wq2Vw7IMrpSCZJIxig5iRoc-t0HzsrCfPKR-AE536SOJd_mKmSDLTGSv6HsUnZ9DpgzJNJQN3I1iyGmcjU8TIymK3P0eqUfMEPrxdvASQ02hmhUVFsiO9J7fXbN-qHSd6GBILZeFL0LrDzpDCSCNY8Nyjx0hZ402XR-DlCKtOd4aY3GXQEunisQ&options=%7B%22isCloseVisible%22%3Afalse%2C%22isCreateAccountViewActive%22%3Afalse%7D&force_login=false",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "unresolved:username",
+          "role": "username",
+          "hints": {
+            "labelText": "EMAIL ADDRESS (placeholder name@example.com)"
+          }
+        },
+        {
+          "selector": "unresolved:password",
+          "role": "password",
+          "hints": {
+            "labelText": "PASSWORD"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.superjob.ru__0d8ec16e",
-  "url": "https://www.superjob.ru/user/login/",
+  "url": "https://www.superjob.ru/",
   "lang": "RU",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: net::ERR_HTTP2_PROTOCOL_ERROR at https://www.superjob.ru/user/login/\nCall log:\n  - navigating to \"https://www.superjob.ru/user/login/\", waiting until \"domcontentloaded\"\n"
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

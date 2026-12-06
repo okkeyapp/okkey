@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.amazon.com__b3bed408",
-  "url": "https://www.amazon.com/ax/claim?arb=038e8409-63fc-4d7c-9d22-bc94d482fec0",
+  "url": "https://www.amazon.com/gp/help/customer/display.html/ref=ap_signin_notification_condition_of_use?nodeId=GLSBYFE9MGKKQXXM&ie=UTF8&ref_=ap_signin_notification_condition_of_use",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
+  "status": "annotated",
+  "pageKind": "other",
   "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

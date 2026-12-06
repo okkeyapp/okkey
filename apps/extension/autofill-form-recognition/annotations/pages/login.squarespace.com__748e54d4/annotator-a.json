@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "login.squarespace.com__748e54d4",
-  "url": "https://login.squarespace.com/api/1/login/oauth/provider/authorize?client_id=wAHMs0yNCd2CyyoI0Eclva4GmZ1qqRPx&redirect_uri=https%3A%2F%2Faccount.squarespace.com%2Foauth-connect&state=v2.local.aB-XU4CnzmuiRE3p89-A1fgsUQYXC87xIc56PDCW1-RD1KZUgSyWqX_Qi9q4ndWmYpUCnSWIQRK4ukG0LnJNuD3xUlUKT7UJ9d1SVFeqZU64O6TzwNdv9J4VE31zasVOIxTUbNebvwj6QAT3oiz_pblpRXYoHihz68KaJV2F0wpzVawGX56R356NRo1TSG8LrotYE5OdU5Fhd1gHNzIUD-lT7pP-zJehpUGPso-u3j_R1LTx&options=%7B%22isCloseVisible%22%3Afalse%2C%22isCreateAccountViewActive%22%3Afalse%7D&force_login=false",
+  "url": "https://login.squarespace.com/api/1/login/oauth/provider/authorize?client_id=wAHMs0yNCd2CyyoI0Eclva4GmZ1qqRPx&redirect_uri=https%3A%2F%2Faccount.squarespace.com%2Foauth-connect&state=v2.local.qD6XkxvAYsExUsrTWvlUVBxnX1KJI5wnjiJKol6SeJ0S4l-6Jih7eHI8B_tRoBdhATHlraM1ooa8CCM0hRJJnKU76wMApba5AiE2iffukb5LTuVN6jjEW-d2R1foQ_SotRgkZr0FWp1dWlg8gat8Wu0cS8o4caJvVozyPr8bHmY36d9tP0APztlFH3V0eHt7I5mwL4VI-u5lS1p1XH72EurYtJo7V8vXV9TOpkEUKmL-_Yui&options=%7B%22isCloseVisible%22%3Afalse%2C%22isCreateAccountViewActive%22%3Afalse%7D&force_login=false",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -12,23 +12,23 @@
       "selector": "form",
       "fields": [
         {
-          "selector": "#ef2fd81d-b324-4810-8ce6-e4898e12976d",
+          "selector": "#e40f69ea-140f-462c-85bf-3d1f8ade8063",
           "role": "username",
           "hints": {
             "type": "email",
             "name": "email",
-            "id": "ef2fd81d-b324-4810-8ce6-e4898e12976d",
+            "id": "e40f69ea-140f-462c-85bf-3d1f8ade8063",
             "placeholder": "name@example.com",
             "labelText": "Email address"
           }
         },
         {
-          "selector": "#\\:r1\\:",
+          "selector": "#_r_1_",
           "role": "password",
           "hints": {
             "type": "password",
             "name": "password",
-            "id": ":r1:",
+            "id": "_r_1_",
             "placeholder": "Password",
             "labelText": "Password"
           }
@@ -36,5 +36,5 @@
       ]
     }
   ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

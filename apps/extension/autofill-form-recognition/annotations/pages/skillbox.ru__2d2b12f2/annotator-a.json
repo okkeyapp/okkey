@@ -4,33 +4,8 @@
   "url": "https://skillbox.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "annotated",
+  "status": "uncapturable",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "input[type=\"tel\"][name=\"phone\"]",
-          "role": "username",
-          "hints": {
-            "type": "tel",
-            "name": "phone",
-            "autocomplete": "tel"
-          }
-        },
-        {
-          "selector": "input[type=\"email\"][name=\"email\"]",
-          "role": "username",
-          "hints": {
-            "type": "email",
-            "name": "email",
-            "labelText": "Электронная почта"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "forms": [],
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

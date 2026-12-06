@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "online.sberbank.ru__b078eddb",
-  "url": "https://online.sberbank.ru/",
+  "url": "https://online.sberbank.ru/CSAFront/index.do",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

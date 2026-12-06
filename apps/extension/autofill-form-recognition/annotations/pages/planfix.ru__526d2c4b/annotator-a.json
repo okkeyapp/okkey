@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "planfix.ru__526d2c4b",
-  "url": "https://planfix.ru/",
+  "url": "https://planfix.com/ru/?lang=ru",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://planfix.ru/\", waiting until \"domcontentloaded\"\n"
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

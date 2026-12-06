@@ -7,5 +7,5 @@
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "notes": "page.goto: net::ERR_CONNECTION_CLOSED at https://www.gazprombank.ru/\nCall log:\n  - navigating to \"https://www.gazprombank.ru/\", waiting until \"domcontentloaded\"\n"
 }

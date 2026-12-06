@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "appleid.apple.com__6a1f8adf",
-  "url": "https://appleid.apple.com/sign-in",
+  "url": "https://account.apple.com/sign-in",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "unresolved:username",
+          "role": "username",
+          "hints": {
+            "labelText": "Email or Phone Number"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

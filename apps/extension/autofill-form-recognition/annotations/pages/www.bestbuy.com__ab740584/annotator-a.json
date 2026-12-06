@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "www.bestbuy.com__ab740584",
-  "url": "https://www.bestbuy.com/identity/global/signin",
+  "url": "https://www.bestbuy.com/identity/signin?token=tid%3A2992b939-f1a7-11f1-9001-0effd54178a9",
   "lang": "EN",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://www.bestbuy.com/identity/global/signin\", waiting until \"domcontentloaded\"\n"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#fld-e",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "fld-e",
+            "id": "fld-e",
+            "autocomplete": "username webauthn",
+            "labelText": "Phone number or email address"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

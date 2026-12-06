@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "www.insales.ru__3363f43f",
-  "url": "https://www.insales.ru/",
+  "url": "https://id.sber.ru/CSAFront/oidc/authorize.do?client_id=2f09c083-7ed6-4ef8-91e2-5f9d9902ac73&client_type=PRIVATE&nonce=e332efc51a3e0ed73749e57ef4a48b3f&redirect_uri=https%3A%2F%2Faccounts.insales.ru%2Fsber_auth%2Fsberbank%2Fcallback&response_type=code&scope=birthdate+email+gender+mobile+name+openid&state=b43d13b987438c3a88056e678fc5b8eb",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#phoneInput",
+          "role": "username",
+          "hints": {
+            "labelText": "phone \"Телефон +7 (___)\" (Вход по Сбер ID)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.gosuslugi.ru__524b76fe",
-  "url": "https://www.gosuslugi.ru/",
+  "url": "https://esia.gosuslugi.ru/login/registration?",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://www.gosuslugi.ru/\", waiting until \"domcontentloaded\"\n"
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

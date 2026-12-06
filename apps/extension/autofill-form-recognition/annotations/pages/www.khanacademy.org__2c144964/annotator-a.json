@@ -4,8 +4,38 @@
   "url": "https://accounts.khanacademy.org/login",
   "lang": "EN",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#username-field",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "username",
+            "id": "username-field",
+            "autocomplete": "username",
+            "placeholder": "email@example.com",
+            "labelText": "Email or username"
+          }
+        },
+        {
+          "selector": "#current-password-field",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "current-password",
+            "id": "current-password-field",
+            "autocomplete": "current-password",
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

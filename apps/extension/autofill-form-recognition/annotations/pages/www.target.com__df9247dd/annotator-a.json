@@ -4,27 +4,8 @@
   "url": "https://www.target.com/",
   "lang": "EN",
   "annotator": "A",
-  "status": "annotated",
+  "status": "uncapturable",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "#email-address",
-          "role": "username",
-          "hints": {
-            "type": "text",
-            "name": "email-address",
-            "id": "email-address",
-            "autocomplete": "on",
-            "placeholder": " ",
-            "labelText": "Email address"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "forms": [],
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

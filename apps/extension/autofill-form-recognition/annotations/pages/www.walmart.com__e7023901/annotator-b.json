@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.walmart.com__e7023901",
-  "url": "https://www.walmart.com/account/login",
+  "url": "https://www.walmart.com/blocked?url=L2FjY291bnQvbG9naW4=&uuid=e5310876-ef5d-11f1-af6a-28114e81dd5c&vid=&g=b",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

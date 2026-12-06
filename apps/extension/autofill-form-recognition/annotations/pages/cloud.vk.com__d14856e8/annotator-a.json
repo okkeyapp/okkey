@@ -4,8 +4,8 @@
   "url": "https://msk.cloud.vk.com/",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://msk.cloud.vk.com/\", waiting until \"domcontentloaded\"\n"
+  "notes": "page.evaluate: Execution context was destroyed, most likely because of a navigation"
 }

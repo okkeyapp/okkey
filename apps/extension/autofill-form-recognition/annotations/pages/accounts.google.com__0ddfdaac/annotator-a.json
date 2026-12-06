@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "accounts.google.com__0ddfdaac",
-  "url": "https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn&flowEntry=ServiceLogin&dsh=S-820798828:1796209000694074",
+  "url": "https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn&flowEntry=ServiceLogin&dsh=S-737599585:1796583161781372",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -25,5 +25,5 @@
       ]
     }
   ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

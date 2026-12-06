@@ -9,19 +9,20 @@
   "forms": [
     {
       "formId": "form-1",
-      "selector": "form",
+      "selector": "form#js-user-form-login-api",
       "fields": [
         {
-          "selector": "input[type=\"email\"][name=\"EMAIL\"]",
+          "selector": "input[type=\"tel\"][name=\"USER_PHONE\"]",
           "role": "username",
           "hints": {
-            "type": "email",
-            "name": "EMAIL",
-            "ariaLabel": "Email"
+            "type": "tel",
+            "name": "USER_PHONE",
+            "autocomplete": "off",
+            "inputMode": "tel"
           }
         }
       ]
     }
   ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

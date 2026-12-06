@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "auth0.com__dac89392",
-  "url": "https://auth0.auth0.com/u/login/identifier?state=hKFo2SAtVlcydXNWcExMUE9QRkEtR3o5a3ZmWWNpcV83WnN3cKFur3VuaXZlcnNhbC1sb2dpbqN0aWTZIDN3aWpnUGk1TmFuWHJkaXFZVWFGUGt4NVE5bXdjX0oxo2NpZNkgekVZZnBvRnpVTUV6aWxoa0hpbGNXb05rckZmSjNoQUk",
+  "url": "https://auth0.auth0.com/u/login/identifier?state=hKFo2SA0bXctY0NlaThRZ1VlbGVmSlp4NF8xdU9xNmRaOTNMaKFur3VuaXZlcnNhbC1sb2dpbqN0aWTZIG0xa1ZINnlBVzBfcnROeG5OZWZVTy1fend2RmxmVDBSo2NpZNkgekVZZnBvRnpVTUV6aWxoa0hpbGNXb05rckZmSjNoQUk",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -26,5 +26,5 @@
       ]
     }
   ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

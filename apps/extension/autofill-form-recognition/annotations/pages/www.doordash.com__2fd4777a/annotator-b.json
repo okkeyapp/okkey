@@ -1,11 +1,26 @@
 {
   "schemaVersion": 1,
   "pageId": "www.doordash.com__2fd4777a",
-  "url": "https://www.doordash.com/consumer/login/",
+  "url": "https://identity.doordash.com/auth?client_id=1666519390426295040&layout=consumer_web&prompt=none&redirect_uri=https%3A%2F%2Fwww.doordash.com%2F&response_type=code&scope=%2A&state=none",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#login-form-guided-email",
+      "fields": [
+        {
+          "selector": "#fieldWrapper-\\:r3\\:",
+          "role": "username",
+          "hints": {
+            "placeholder": "Required",
+            "labelText": "Email"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

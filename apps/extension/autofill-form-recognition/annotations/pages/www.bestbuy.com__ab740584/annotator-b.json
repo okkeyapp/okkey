@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "www.bestbuy.com__ab740584",
-  "url": "https://www.bestbuy.com/identity/global/signin",
+  "url": "https://www.bestbuy.com/identity/signin?token=tid%3A2424c6d3-ef53-11f1-b023-0afff4921545",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "unresolved:username",
+          "role": "username",
+          "hints": {
+            "labelText": "Phone number or email address"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

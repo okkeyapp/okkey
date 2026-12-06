@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "my.modulbank.ru__38c6122e",
-  "url": "https://my.modulbank.ru/",
+  "url": "https://my.modulbank.ru/#/signin",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#\\:r1\\:",
+          "role": "username",
+          "hints": {
+            "labelText": "phone \"+7 Телефон\" (\"Введите свой номер телефона, чтобы войти или зарегистрироваться\")"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

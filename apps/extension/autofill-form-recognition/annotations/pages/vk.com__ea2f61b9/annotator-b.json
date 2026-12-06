@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "vk.com__ea2f61b9",
-  "url": "https://vk.com/login",
+  "url": "https://vk.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "uchi.ru__4ca8efe8",
-  "url": "https://uchi.ru/",
+  "url": "https://uchi.ru/signin/main/parent/signup",
   "lang": "RU",
   "annotator": "A",
   "status": "annotated",
@@ -12,29 +12,23 @@
       "selector": "form",
       "fields": [
         {
-          "selector": "#login",
+          "selector": "input:nth-of-type(2)",
           "role": "username",
           "hints": {
-            "type": "text",
-            "name": "login",
-            "id": "login",
-            "autocomplete": "off",
-            "placeholder": "Логин"
+            "type": "email",
+            "placeholder": "E-mail"
           }
         },
         {
-          "selector": "#password",
-          "role": "password",
+          "selector": "input:nth-of-type(3)",
+          "role": "username",
           "hints": {
-            "type": "password",
-            "name": "password",
-            "id": "password",
-            "autocomplete": "off",
-            "placeholder": "Пароль"
+            "type": "tel",
+            "placeholder": "Телефон"
           }
         }
       ]
     }
   ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "lesta.ru__968ce375",
-  "url": "https://lesta.ru/",
+  "url": "https://lesta.ru/id/signin/?next=https%3A%2F%2Flesta.ru%2F",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#id_login",
+          "role": "username",
+          "hints": {
+            "labelText": "Email или номер телефона (placeholder)"
+          }
+        },
+        {
+          "selector": "#id_password",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

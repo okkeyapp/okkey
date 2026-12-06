@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "console.yandex.cloud__cce4cf8e",
-  "url": "https://console.yandex.cloud/",
+  "url": "https://auth.yandex.cloud/login?client_id=yc.oauth.console&redirectUrl=https%3A%2F%2Fauth.yandex.cloud%2Foauth%2Fauthorize%3Fresponse_type%3Dcode%26client_id%3Dyc.oauth.console%26scope%3Dopenid%26redirect_uri%3Dhttps%253A%252F%252Fconsole.yandex.cloud%252Fauth%252Fcallback%26state%3DfTImFt6rEm2Q4LF03Swb7834wiET6XeVvtkOMaU%26code_challenge%3DqDSqKmMwiYLwpTU9-f_GrfOZWCKTOaC70gyXLTkvd0c%26code_challenge_method%3DS256%26utm_referrer%3Dabout%253Ablank",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://console.yandex.cloud/\", waiting until \"domcontentloaded\"\n"
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

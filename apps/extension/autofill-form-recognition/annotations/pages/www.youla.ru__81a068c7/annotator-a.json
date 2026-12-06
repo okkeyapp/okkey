@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "www.youla.ru__81a068c7",
-  "url": "https://www.youla.ru/",
+  "url": "https://id.vk.ru/auth?app_id=7733222&response_type=silent_token&v=1.60.0&redirect_uri=https%3A%2F%2Fyoula.ru%2Flogin&uuid=Qa3agMxwAAf9i9gwScYHG&redirect_state=eyJiYWNrVXJsIjoiaHR0cHM6Ly95b3VsYS5ydS8iLCJhdXRoU3RhdGUiOiJ2ay1jb25uZWN0LWF1dGgtcmVkaXJlY3QifQ%3D%3D&app_settings=eyJ2a2NfYmVoYXZpb3IiOiJ3aXRob3V0X3Bob25lIiwic2VydmljZV9ncm91cHMiOnsiZnVsbF9hdXRoX3ZpYV92a2Nvbm5lY3QiOiJleHAifSwiZXh0ZXJuYWxfZGV2aWNlX2lkIjoiNmIxNWIwMTgyMWJkNCJ9",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://www.youla.ru/\", waiting until \"domcontentloaded\"\n"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input[type=\"tel\"][name=\"login\"]",
+          "role": "username",
+          "hints": {
+            "type": "tel",
+            "name": "login",
+            "autocomplete": "off",
+            "placeholder": "+7 000 000 00 00",
+            "inputMode": "tel"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "slack.com__3adc6dce",
-  "url": "https://slack.com/",
+  "url": "https://slack.com/signin",
   "lang": "EN",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

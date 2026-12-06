@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "habr.com__ae7a931c",
-  "url": "https://account.habr.com/ru/ident/6ZkYtLmlD6OwNzirRByzfF52SAh6UmaMc51xPGZNJ13AGeoXpZ2ChPm8OAB64NQOeyX1Axya6OGVXOETyFaiSrafj-BMBC1SRjmQAWqmJC0ZXbUTCR4C3VByZRwndA05StL70mqT0RghFVVjs1E2QDqggUCzEx_3UYd6m7RKJeVtZjF54U-8-MAri_jVMNn3PmPcKope5NrPZKSc",
+  "url": "https://account.habr.com/ru/ident/bWB2Kifkyrc5rsf1LvD7L3GWhl5hjkvJa-pl5cc8OGAmXBVVOAttCPRI1qGwE8WXKn2Zs8a466if0I0_-IZkTEXico0o7M5UcnJIkSwSabmRsD2PAO2V7-iit8Kne74Ouic7EHdbmkClt1KFh03elmzKendDT_aTKPtwb8smKvtqIzCuRzf2X2fgX-SJZtfmNwwgdhHpCLTkt7OV",
   "lang": "RU",
   "annotator": "A",
   "status": "annotated",
@@ -30,5 +30,5 @@
       ]
     }
   ],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

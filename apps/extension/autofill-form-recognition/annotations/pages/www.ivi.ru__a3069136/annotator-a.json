@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.ivi.ru__a3069136",
-  "url": "https://www.ivi.tv/",
+  "url": "https://www.ivi.tv/profile",
   "lang": "RU",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

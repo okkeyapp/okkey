@@ -4,8 +4,22 @@
   "url": "https://passport.yandex.ru/pwl-yandex/auth/add",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#react-aria-«R16ab»",
+          "role": "username",
+          "hints": {
+            "labelText": "Логин или email (placeholder, tab \"Почта\")"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

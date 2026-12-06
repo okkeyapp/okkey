@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "cloud.ru__f652a8bd",
-  "url": "https://console.cloud.ru/",
+  "url": "https://id.cloud.ru/login?tab=MDg5NWE2YjQtOTZmNi00NTIzLWJlZWQtZmRlYzFlMDQzYjJmJmU5NWExZGI1LWE2MWMtNDI1Yi1hZTYyLTI2ZDNhN2UyMjRmNw%3D%3D.82da1f8bd14a2f3965ec4e111aa4670b34a82951caa7fcbb53c966451627c89e",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input:nth-of-type(1)",
+          "role": "username",
+          "hints": {
+            "labelText": "Email (placeholder mail@example.ru)"
+          }
+        },
+        {
+          "selector": "input:nth-of-type(2)",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

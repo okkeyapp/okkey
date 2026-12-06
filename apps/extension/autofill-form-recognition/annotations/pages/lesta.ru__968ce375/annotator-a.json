@@ -1,11 +1,42 @@
 {
   "schemaVersion": 1,
   "pageId": "lesta.ru__968ce375",
-  "url": "https://lesta.ru/",
+  "url": "https://lesta.ru/id/signin/?next=https%3A%2F%2Flesta.ru%2F",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Annotator A labeled from page snapshots using HTML5/semantic conventions (independent of annotator B and of the classifier)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#id_login",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "login",
+            "id": "id_login",
+            "autocomplete": "login",
+            "placeholder": "Email или номер телефона\n",
+            "maxLength": 50
+          }
+        },
+        {
+          "selector": "#id_password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "password",
+            "id": "id_password",
+            "autocomplete": "password",
+            "placeholder": "Пароль",
+            "maxLength": 100
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

@@ -7,5 +7,5 @@
   "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://lenta.ru/\", waiting until \"domcontentloaded\"\n"
+  "notes": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"https://lenta.ru/\", waiting until \"domcontentloaded\"\n"
 }

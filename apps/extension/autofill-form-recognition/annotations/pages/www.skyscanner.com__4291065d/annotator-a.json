@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.skyscanner.com__4291065d",
-  "url": "https://www.skyscanner.net/sttc/px/captcha-v2/index.html?url=L2xvZ2luPw==&uuid=564bd4c4-ee3f-11f1-9ddf-d60fc63c272f&vid=",
+  "url": "https://www.skyscanner.net/sttc/px/captcha-v2/index.html?url=L2xvZ2luPw==&uuid=d7953c96-f1a8-11f1-93e1-0d9fa5c8406d&vid=",
   "lang": "EN",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

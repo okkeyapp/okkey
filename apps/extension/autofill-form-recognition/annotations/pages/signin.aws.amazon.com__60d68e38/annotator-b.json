@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "signin.aws.amazon.com__60d68e38",
-  "url": "https://us-east-2.signin.aws.amazon.com/oauth?client_id=arn%3Aaws%3Asignin%3A%3A%3Aconsole%2Fcanvas&code_challenge=jJnacAUzkcQS724eRkYQtTNiQmX3MaOK0TKMWb25cGc&code_challenge_method=SHA-256&response_type=code&redirect_uri=https%3A%2F%2Fconsole.aws.amazon.com%2Fconsole%2Fhome%3Fca-oauth-flow-id%3D3c81%26hashArgs%3D%2523%26isauthcode%3Dtrue%26oauthStart%3D1796209097672%26state%3DhashArgsFromTB_us-east-2_cf44ac7f232d3561",
+  "url": "https://us-east-2.signin.aws.amazon.com/oauth?client_id=arn%3Aaws%3Asignin%3A%3A%3Aconsole%2Fcanvas&code_challenge=PFHu_HQdsP0b5XXWuLSXPbtfLsUrwOTWh-XgeAS-VNY&code_challenge_method=SHA-256&response_type=code&redirect_uri=https%3A%2F%2Fconsole.aws.amazon.com%2Fconsole%2Fhome%3Fca-oauth-flow-id%3Dc8f8%26hashArgs%3D%2523%26isauthcode%3Dtrue%26oauthStart%3D1796327785763%26state%3DhashArgsFromTB_us-east-2_a11c609c2485cafd",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#username",
+          "role": "username",
+          "hints": {
+            "labelText": "IAM username"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

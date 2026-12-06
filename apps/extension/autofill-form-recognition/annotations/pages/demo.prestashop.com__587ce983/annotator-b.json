@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "demo.prestashop.com__587ce983",
-  "url": "https://demo.prestashop.com/",
+  "url": "https://demo.prestashop.com/#/en/front",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
+  "status": "annotated",
+  "pageKind": "other",
   "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

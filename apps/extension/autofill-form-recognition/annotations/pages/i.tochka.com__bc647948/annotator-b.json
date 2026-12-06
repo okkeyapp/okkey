@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "i.tochka.com__bc647948",
-  "url": "https://i.tochka.com/",
+  "url": "https://id.tochka.com/?to=https%253A%252F%252Fid.tochka.com%252Fapi%252Fv1%252Ftochka-id%252Fauth%252Fv1%252Fsso%252Fauthorize%253Fstate%253D7dcb1d0c-1419-4dd1-9dc2-a5c6aedd179b%2526response_type%253Dcode%2526scope%253Ddefault%2526client_id%253D36e0b7b40333480896da89e16eea7e49%2526redirect_uri%253Dhttps%25253A%25252F%25252Fi.tochka.com%25252Fapi%25252Fv1%25252Fauth%25252Foauth%25252Fopenid%2526utm_referrer%253Dhttps%25253A%25252F%25252Fi.tochka.com%25252F&application_steps=all_step&steps=all_step&client_id=36e0b7b40333480896da89e16eea7e49&scope=default&utm_referrer=https://i.tochka.com/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input[type=\"text\"][name=\"login\"]",
+          "role": "username",
+          "hints": {
+            "labelText": "Телефон или почта (placeholder)"
+          }
+        },
+        {
+          "selector": "input[type=\"password\"][name=\"password\"]",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

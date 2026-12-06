@@ -1,11 +1,40 @@
 {
   "schemaVersion": 1,
   "pageId": "my.selectel.ru__1370b97e",
-  "url": "https://my.selectel.ru/",
+  "url": "https://my.selectel.ru/login",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "page.goto: Timeout 20000ms exceeded.\nCall log:\n  - navigating to \"https://my.selectel.ru/\", waiting until \"domcontentloaded\"\n"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#login-form",
+      "fields": [
+        {
+          "selector": "#username",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "username",
+            "id": "username",
+            "autocomplete": "username",
+            "labelText": "Номер аккаунта"
+          }
+        },
+        {
+          "selector": "#current-password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "current-password",
+            "id": "current-password",
+            "autocomplete": "current-password",
+            "labelText": "Пароль"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

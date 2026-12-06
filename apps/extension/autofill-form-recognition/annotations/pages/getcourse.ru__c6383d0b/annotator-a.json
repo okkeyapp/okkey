@@ -1,11 +1,28 @@
 {
   "schemaVersion": 1,
   "pageId": "getcourse.ru__c6383d0b",
-  "url": "https://getcourse.ru/",
+  "url": "https://getcourse.ru/cms/system/login",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Captured but no visible inputs on first paint (modal/SPA likely)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#loginForm",
+      "fields": [
+        {
+          "selector": "input[type=\"text\"][name=\"email\"]",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "email",
+            "placeholder": "example@email.com",
+            "labelText": "Введите ваш email"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

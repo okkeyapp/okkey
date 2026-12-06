@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "getcourse.ru__c6383d0b",
-  "url": "https://getcourse.ru/",
+  "url": "https://getcourse.ru/cms/system/login",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent human annotator B (blind labeling)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#loginForm",
+      "fields": [
+        {
+          "selector": "input[type=\"text\"][name=\"email\"]",
+          "role": "username",
+          "hints": {
+            "labelText": "Введите ваш email (placeholder example@email.com)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }
