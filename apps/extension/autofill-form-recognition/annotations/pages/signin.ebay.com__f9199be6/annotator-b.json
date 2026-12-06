@@ -12,10 +12,15 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#userid",
           "role": "username",
           "hints": {
-            "labelText": "Email or username (placeholder)"
+            "type": "text",
+            "name": "userid",
+            "id": "userid",
+            "autocomplete": "username webauthn",
+            "labelText": "Email or username",
+            "maxLength": 64
           }
         }
       ]

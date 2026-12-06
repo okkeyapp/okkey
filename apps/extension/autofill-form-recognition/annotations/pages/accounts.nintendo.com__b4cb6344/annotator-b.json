@@ -12,16 +12,27 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#login-form-id",
           "role": "username",
           "hints": {
-            "labelText": "E-mail address/Sign-in ID"
+            "type": "text",
+            "name": "subject_id",
+            "id": "login-form-id",
+            "autocomplete": "webauthn",
+            "placeholder": "E-mail address/Sign-in ID",
+            "labelText": "E-mail address/Sign-in ID",
+            "inputMode": "email"
           }
         },
         {
-          "selector": "unresolved:password",
+          "selector": "#login-form-password",
           "role": "password",
           "hints": {
+            "type": "password",
+            "name": "subject_password",
+            "id": "login-form-password",
+            "autocomplete": "webauthn",
+            "placeholder": "Password",
             "labelText": "Password"
           }
         }

@@ -12,10 +12,16 @@
       "selector": "form",
       "fields": [
         {
-          "selector": "#susi_email0636640027212585",
+          "selector": "#susi_email6691014576048544",
           "role": "username",
           "hints": {
-            "labelText": "Email (placeholder)"
+            "type": "email",
+            "name": "susi_email",
+            "id": "susi_email6691014576048544",
+            "autocomplete": "username webauthn",
+            "placeholder": "name@company.com",
+            "labelText": "Email",
+            "inputMode": "email"
           }
         }
       ]

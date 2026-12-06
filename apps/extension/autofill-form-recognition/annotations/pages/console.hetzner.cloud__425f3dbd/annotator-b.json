@@ -12,16 +12,23 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#_username",
           "role": "username",
           "hints": {
+            "type": "text",
+            "name": "_username",
+            "id": "_username",
             "labelText": "Client number or login*"
           }
         },
         {
-          "selector": "unresolved:password",
+          "selector": "#_password",
           "role": "password",
           "hints": {
+            "type": "password",
+            "name": "_password",
+            "id": "_password",
+            "autocomplete": "off",
             "labelText": "Password*"
           }
         }

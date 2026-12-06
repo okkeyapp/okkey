@@ -12,10 +12,15 @@
       "selector": "form",
       "fields": [
         {
-          "selector": "#_l024bet07",
+          "selector": "#_qthiudfey",
           "role": "username",
           "hints": {
-            "labelText": "phone \"+7 (___) ___ __ __\" (\"Введите номер телефона\", для входа или регистрации)"
+            "type": "tel",
+            "name": "PHONE",
+            "id": "_qthiudfey",
+            "autocomplete": "webauthn",
+            "ariaLabel": " ",
+            "inputMode": "numeric"
           }
         }
       ]

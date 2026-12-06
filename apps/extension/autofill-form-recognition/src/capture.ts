@@ -220,6 +220,11 @@ const SNAPSHOT_EVAL = () => {
     const all = Array.from(document.querySelectorAll("input"));
     return `input:nth-of-type(${all.indexOf(el) + 1})`;
   };
+  /**
+   * Effectively visible for corpus labeling (keep in sync with visibility.ts).
+   * Checks ancestor display/visibility/opacity and overflow clipping. Does NOT
+   * treat sibling overlays (cookie banners) as hiding the field.
+   */
   const isVisible = (el: HTMLInputElement): boolean => {
     if (el.disabled || el.type === "hidden") {
       return false;
@@ -227,6 +232,37 @@ const SNAPSHOT_EVAL = () => {
     const style = window.getComputedStyle(el);
     if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0") {
       return false;
+    }
+    let parent: Element | null = el.parentElement;
+    while (parent) {
+      const parentStyle = window.getComputedStyle(parent);
+      if (
+        parentStyle.display === "none" ||
+        parentStyle.visibility === "hidden" ||
+        parentStyle.opacity === "0" ||
+        parentStyle.contentVisibility === "hidden"
+      ) {
+        return false;
+      }
+      parent = parent.parentElement;
+    }
+    const withCheck = el as HTMLInputElement & {
+      checkVisibility?: (options?: {
+        checkOpacity?: boolean;
+        checkVisibilityCSS?: boolean;
+        contentVisibilityAuto?: boolean;
+      }) => boolean;
+    };
+    if (typeof withCheck.checkVisibility === "function") {
+      if (
+        !withCheck.checkVisibility({
+          checkOpacity: true,
+          checkVisibilityCSS: true,
+          contentVisibilityAuto: true,
+        })
+      ) {
+        return false;
+      }
     }
     const rects = el.getClientRects();
     if (!rects.length) {
@@ -239,6 +275,34 @@ const SNAPSHOT_EVAL = () => {
     }
     if (rect.right < 0 || rect.bottom < 0 || rect.left > window.innerWidth || rect.top > window.innerHeight) {
       return false;
+    }
+    // Identifier-first password fields are often clipped by an overflow:hidden step
+    // container while still reporting a non-zero client rect.
+    parent = el.parentElement;
+    while (parent && parent !== document.documentElement) {
+      const parentStyle = window.getComputedStyle(parent);
+      const ox = parentStyle.overflowX || parentStyle.overflow;
+      const oy = parentStyle.overflowY || parentStyle.overflow;
+      const clips =
+        ox === "hidden" ||
+        ox === "clip" ||
+        oy === "hidden" ||
+        oy === "clip" ||
+        parentStyle.overflow === "hidden" ||
+        parentStyle.overflow === "clip" ||
+        parentStyle.contentVisibility === "hidden";
+      if (clips) {
+        const parentRect = parent.getBoundingClientRect();
+        if (
+          rect.bottom <= parentRect.top ||
+          rect.top >= parentRect.bottom ||
+          rect.right <= parentRect.left ||
+          rect.left >= parentRect.right
+        ) {
+          return false;
+        }
+      }
+      parent = parent.parentElement;
     }
     return true;
   };

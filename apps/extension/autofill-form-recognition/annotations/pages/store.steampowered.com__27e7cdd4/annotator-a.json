@@ -15,9 +15,14 @@
           "selector": "#«R6mp3dbaaH1»",
           "role": "password",
           "hints": {
-            "type": "password",
-            "id": "«R6mp3dbaaH1»",
             "labelText": "Password"
+          }
+        },
+        {
+          "selector": "#«R6mp3dbaa»",
+          "role": "username",
+          "hints": {
+            "labelText": "SIGN IN WITH ACCOUNT NAME"
           }
         }
       ]

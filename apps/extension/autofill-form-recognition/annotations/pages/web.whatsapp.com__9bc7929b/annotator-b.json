@@ -12,10 +12,13 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#_r_3_",
           "role": "username",
           "hints": {
-            "labelText": "Phone number (+1), second card at the very bottom edge, partially visible"
+            "type": "text",
+            "id": "_r_3_",
+            "labelText": "Phone number",
+            "role": "textbox"
           }
         }
       ]

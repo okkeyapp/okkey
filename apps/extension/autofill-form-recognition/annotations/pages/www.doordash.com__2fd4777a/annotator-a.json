@@ -21,16 +21,6 @@
             "placeholder": "Required",
             "labelText": "Email"
           }
-        },
-        {
-          "selector": "#fieldWrapper-\\:r4\\:",
-          "role": "password",
-          "hints": {
-            "type": "password",
-            "id": "fieldWrapper-:r4:",
-            "autocomplete": "current-password",
-            "labelText": "Password"
-          }
         }
       ]
     }

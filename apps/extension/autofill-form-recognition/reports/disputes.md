@@ -6,9 +6,9 @@ For human review. Grouped by reason. Does not include third-party HTML or screen
 
 - Status mismatches: 143
 - pageKind mismatches: 58
-- Role-set mismatches (both annotated): 9
-- Per-field mismatches: 67
-- Metric pipeline disagreements: 96
+- Role-set mismatches (both annotated): 0
+- Per-field mismatches: 0
+- Metric pipeline disagreements: 0
 
 ## Status mismatches (143)
 
@@ -221,110 +221,12 @@ For human review. Grouped by reason. Does not include third-party HTML or screen
 | www.tutu.ru__f4ff0315 | login | search |
 | www.ucoz.ru__c3d3fb9b | login | other |
 
-## Role-set mismatches (9)
+## Role-set mismatches (0)
 
 | pageId | A roles | B roles |
 |--------|---------|---------|
-| account.booking.com__e57fe141 | password,username | username |
-| accounts.zoho.com__354b00bb | password,username | username |
-| demo.cs-cart.com__8bb5becd | username |  |
-| store.steampowered.com__27e7cdd4 | password | password,username |
-| wolt.com__09a89a22 | username |  |
-| www.bankofamerica.com__cd6249a2 | password | password,username |
-| www.doordash.com__2fd4777a | password,username | username |
-| www.fastmail.com__7ebf34a1 | password,username | username |
-| www.notion.so__7ea9281c | password,username | username |
+_none_
 
 ## Per-field mismatches by reason
 
-
-### b-missing-field (32)
-
-| pageId | key | A | B |
-|--------|-----|---|---|
-| account.booking.com__e57fe141 | `form-1::#hidden-password` | password | null |
-| account.mail.ru__9c34c74d | `form-1::#email` | username | null |
-| accounts.nintendo.com__b4cb6344 | `form-1::#login-form-id` | username | null |
-| accounts.nintendo.com__b4cb6344 | `form-1::#login-form-password` | password | null |
-| accounts.zoho.com__354b00bb | `form-1::#password` | password | null |
-| console.hetzner.cloud__425f3dbd | `form-1::#_username` | username | null |
-| console.hetzner.cloud__425f3dbd | `form-1::#_password` | password | null |
-| demo.cs-cart.com__8bb5becd | `form-1::input[type="email"][name="email"]` | username | null |
-| demo.cs-cart.com__8bb5becd | `form-1::#input_4424745331432` | username | null |
-| habr.com__ae7a931c | `form-1::input[type="email"][name="email"]` | username | null |
-| habr.com__ae7a931c | `form-1::input[type="password"][name="password"]` | password | null |
-| id.vk.ru__eac015da | `form-1::input[type="tel"][name="login"]` | username | null |
-| login.squarespace.com__748e54d4 | `form-1::#e40f69ea-140f-462c-85bf-3d1f8ade8063` | username | null |
-| online.vtb.ru__e5d9bd01 | `form-1::#_qthiudfey` | username | null |
-| signin.ebay.com__f9199be6 | `form-1::#userid` | username | null |
-| uchi.ru__4ca8efe8 | `form-1::input:nth-of-type(3)` | username | null |
-| vkplay.ru__0783ea14 | `form-1::#ph-login_xmx0nstaa` | username | null |
-| web.alfabank.ru__0d30bbf3 | `form-1::input:nth-of-type(1)` | username | null |
-| webhost-lin.demo.plesk.com__467072d7 | `form-1::#login_name` | username | null |
-| webhost-lin.demo.plesk.com__467072d7 | `form-1::#passwd` | password | null |
-| wolt.com__09a89a22 | `form-1::#method-select-email` | username | null |
-| www.bankofamerica.com__cd6249a2 | `form-1::#pass` | password | null |
-| www.bestbuy.com__ab740584 | `form-1::#fld-e` | username | null |
-| www.drupal.org__28048acd | `form-1::#username` | username | null |
-| www.drupal.org__28048acd | `form-1::#password` | password | null |
-| www.fastmail.com__7ebf34a1 | `form-1::#v21-input` | username | null |
-| www.fastmail.com__7ebf34a1 | `form-1::#v16-input` | password | null |
-| www.hilton.com__48ffc3dd | `form-1::input[type="text"][name="username"]` | username | null |
-| www.hilton.com__48ffc3dd | `form-1::#password` | password | null |
-| www.nike.com__81a3dc11 | `form-1::#username` | username | null |
-| www.notion.so__7ea9281c | `form-1::input:nth-of-type(2)` | password | null |
-| x.com__dcabe2a5 | `form-1::#jf-input-username_or_email` | username | null |
-
-
-### b-unresolved-selector (26)
-
-| pageId | key | A | B |
-|--------|-----|---|---|
-| account.mail.ru__9c34c74d | `form-1::unresolved:username` | null | username |
-| accounts.nintendo.com__b4cb6344 | `form-1::unresolved:username` | null | username |
-| accounts.nintendo.com__b4cb6344 | `form-1::unresolved:password` | null | password |
-| console.hetzner.cloud__425f3dbd | `form-1::unresolved:username` | null | username |
-| console.hetzner.cloud__425f3dbd | `form-1::unresolved:password` | null | password |
-| habr.com__ae7a931c | `form-1::unresolved:username` | null | username |
-| habr.com__ae7a931c | `form-1::unresolved:password` | null | password |
-| id.vk.ru__eac015da | `form-1::unresolved:username` | null | username |
-| login.squarespace.com__748e54d4 | `form-1::unresolved:username` | null | username |
-| login.squarespace.com__748e54d4 | `form-1::unresolved:password` | null | password |
-| signin.ebay.com__f9199be6 | `form-1::unresolved:username` | null | username |
-| vkplay.ru__0783ea14 | `form-1::unresolved:username` | null | username |
-| web.alfabank.ru__0d30bbf3 | `form-1::unresolved:username` | null | username |
-| web.whatsapp.com__9bc7929b | `form-1::unresolved:username` | null | username |
-| webhost-lin.demo.plesk.com__467072d7 | `form-1::unresolved:username` | null | username |
-| webhost-lin.demo.plesk.com__467072d7 | `form-1::unresolved:password` | null | password |
-| www.bankofamerica.com__cd6249a2 | `form-1::unresolved:username` | null | username |
-| www.bankofamerica.com__cd6249a2 | `form-1::unresolved:password` | null | password |
-| www.bestbuy.com__ab740584 | `form-1::unresolved:username` | null | username |
-| www.drupal.org__28048acd | `form-1::unresolved:username` | null | username |
-| www.drupal.org__28048acd | `form-1::unresolved:password` | null | password |
-| www.fastmail.com__7ebf34a1 | `form-1::unresolved:username` | null | username |
-| www.hilton.com__48ffc3dd | `form-1::unresolved:username` | null | username |
-| www.hilton.com__48ffc3dd | `form-1::unresolved:password` | null | password |
-| www.nike.com__81a3dc11 | `form-1::unresolved:username` | null | username |
-| x.com__dcabe2a5 | `form-1::unresolved:username` | null | username |
-
-
-### b-missing-generated-id (5)
-
-| pageId | key | A | B |
-|--------|-----|---|---|
-| accounts.binance.com__592188c5 | `form-1::#bn-formItem-o2ygCADP` | username | null |
-| login.squarespace.com__748e54d4 | `form-1::#_r_1_` | password | null |
-| web.whatsapp.com__9bc7929b | `form-1::#_r_3_` | username | null |
-| www.doordash.com__2fd4777a | `form-1::#fieldWrapper-\:r4\:` | password | null |
-| www.dropbox.com__6695a28a | `form-1::#susi_email6691014576048544` | username | null |
-
-
-### a-missing-generated-id (4)
-
-| pageId | key | A | B |
-|--------|-----|---|---|
-| accounts.binance.com__592188c5 | `form-1::#bn-formItem-W3JkLVFe` | null | username |
-| online.vtb.ru__e5d9bd01 | `form-1::#_l024bet07` | null | username |
-| store.steampowered.com__27e7cdd4 | `form-1::#«R6mp3dbaa»` | null | username |
-| www.dropbox.com__6695a28a | `form-1::#susi_email0636640027212585` | null | username |
-
+_none_

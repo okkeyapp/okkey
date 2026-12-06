@@ -6,6 +6,24 @@
   "annotator": "B",
   "status": "annotated",
   "pageKind": "login",
-  "forms": [],
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#method-select-email",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "email",
+            "id": "method-select-email",
+            "autocomplete": "email",
+            "labelText": "Enter your email"
+          }
+        }
+      ]
+    }
+  ],
   "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

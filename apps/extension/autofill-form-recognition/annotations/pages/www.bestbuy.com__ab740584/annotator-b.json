@@ -12,9 +12,13 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#fld-e",
           "role": "username",
           "hints": {
+            "type": "email",
+            "name": "fld-e",
+            "id": "fld-e",
+            "autocomplete": "username webauthn",
             "labelText": "Phone number or email address"
           }
         }

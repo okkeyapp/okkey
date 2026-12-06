@@ -136,6 +136,65 @@ describe("agreement + full recognition", () => {
     ]);
     expect(isFormFullyRecognized(agreement.forms[0]!, predicted)).toBe(true);
   });
+
+  it("matches fields by form+role+name/type/autocomplete, not raw selector", () => {
+    const b: PageAnnotation = {
+      ...baseA,
+      annotator: "B",
+      forms: [
+        {
+          formId: "form-1",
+          selector: "form",
+          fields: [
+            {
+              selector: "#generated-user-99",
+              role: "username",
+              hints: { type: "text", id: "generated-user-99", autocomplete: "username" },
+            },
+            {
+              selector: "#generated-pass-99",
+              role: "password",
+              hints: { type: "password", id: "generated-pass-99", autocomplete: "current-password" },
+            },
+          ],
+        },
+      ],
+    };
+    const agreement = buildAgreement(baseA, b);
+    expect(agreement.disagreements).toEqual([]);
+    expect(agreement.fields).toHaveLength(2);
+    expect(agreement.forms).toHaveLength(1);
+  });
+
+  it("does not count unresolved:* B selectors as disagreements when roles align", () => {
+    const b: PageAnnotation = {
+      ...baseA,
+      annotator: "B",
+      forms: [
+        {
+          formId: "form-1",
+          selector: "form",
+          fields: [
+            {
+              selector: "unresolved:username",
+              role: "username",
+              hints: { type: "", labelText: "Email" },
+            },
+            {
+              selector: "unresolved:password",
+              role: "password",
+              hints: { type: "", labelText: "Password" },
+            },
+          ],
+        },
+      ],
+    };
+    const agreement = buildAgreement(baseA, b);
+    expect(agreement.disagreements.filter((d) => d.reason === "missing-in-A")).toEqual([]);
+    expect(agreement.fields).toHaveLength(2);
+    expect(agreement.forms).toHaveLength(1);
+    expect(agreement.fields.map((f) => f.selector).sort()).toEqual(["#p", "#u"]);
+  });
 });
 
 describe("committed corpus annotations + baseline gate", () => {

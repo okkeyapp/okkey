@@ -12,10 +12,15 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#jf-input-username_or_email",
           "role": "username",
           "hints": {
-            "labelText": "Email or username"
+            "type": "text",
+            "name": "username_or_email",
+            "id": "jf-input-username_or_email",
+            "autocomplete": "username webauthn",
+            "labelText": "Email or usernameEmail or username",
+            "inputMode": "text"
           }
         }
       ]

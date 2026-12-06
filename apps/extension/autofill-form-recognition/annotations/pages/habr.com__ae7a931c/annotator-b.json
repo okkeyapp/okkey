@@ -12,17 +12,19 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "input[type=\"email\"][name=\"email\"]",
           "role": "username",
           "hints": {
-            "labelText": "Email"
+            "type": "email",
+            "name": "email"
           }
         },
         {
-          "selector": "unresolved:password",
+          "selector": "input[type=\"password\"][name=\"password\"]",
           "role": "password",
           "hints": {
-            "labelText": "Пароль"
+            "type": "password",
+            "name": "password"
           }
         }
       ]

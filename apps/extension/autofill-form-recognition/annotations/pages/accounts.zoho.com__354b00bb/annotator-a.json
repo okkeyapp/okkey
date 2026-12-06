@@ -21,18 +21,6 @@
             "autocomplete": "webauthn username email",
             "placeholder": "Email address or mobile number"
           }
-        },
-        {
-          "selector": "#password",
-          "role": "password",
-          "hints": {
-            "type": "password",
-            "name": "PASSWORD",
-            "id": "password",
-            "autocomplete": "current-password",
-            "placeholder": "Enter password",
-            "maxLength": 250
-          }
         }
       ]
     }

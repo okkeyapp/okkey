@@ -1,6 +1,7 @@
 import type {
   AnnotatedField,
   AnnotatedForm,
+  AnnotationFieldHints,
   DisagreementEntry,
   FalsePositiveMetrics,
   FormRecognitionMetrics,
@@ -80,19 +81,150 @@ function fieldKey(formId: string, selector: string): string {
   return `${formId}::${selector}`;
 }
 
-function indexFields(forms: AnnotatedForm[]): Map<string, AnnotatedField & { formId: string }> {
-  const map = new Map<string, AnnotatedField & { formId: string }>();
+type IndexedField = AnnotatedField & { formId: string };
+
+/** Placeholder selectors written when a human annotator could not resolve a CSS id. */
+export function isUnresolvedSelector(selector: string): boolean {
+  return selector.startsWith("unresolved:");
+}
+
+function normHint(value: string | undefined): string {
+  return (value ?? "").toLowerCase().trim();
+}
+
+/**
+ * Field identity for A↔B agreement (labeling rule 4): form + role + name/type/autocomplete.
+ * Raw CSS selectors (including per-load generated ids) are ignored.
+ */
+export function fieldAttributeIdentity(
+  formId: string,
+  role: MetricRole,
+  hints?: AnnotationFieldHints,
+): string {
+  return [
+    formId,
+    role,
+    normHint(hints?.type),
+    normHint(hints?.name),
+    normHint(hints?.autocomplete),
+  ].join("::");
+}
+
+function hasAttributeHints(hints?: AnnotationFieldHints): boolean {
+  if (!hints) {
+    return false;
+  }
+  return Boolean(normHint(hints.type) || normHint(hints.name) || normHint(hints.autocomplete));
+}
+
+function listIndexedFields(forms: AnnotatedForm[]): IndexedField[] {
+  const out: IndexedField[] = [];
   for (const form of forms) {
     for (const field of form.fields) {
-      map.set(fieldKey(form.formId, field.selector), { ...field, formId: form.formId });
+      out.push({ ...field, formId: form.formId });
     }
   }
-  return map;
+  return out;
+}
+
+function attributesMatch(a: IndexedField, b: IndexedField): boolean {
+  if (a.formId !== b.formId || a.role !== b.role) {
+    return false;
+  }
+  // When either side lacks name/type/autocomplete (common for unresolved:* B rows),
+  // fall back to form + role only — still not using the raw selector.
+  if (!hasAttributeHints(a.hints) || !hasAttributeHints(b.hints)) {
+    return true;
+  }
+  return (
+    fieldAttributeIdentity(a.formId, a.role, a.hints) ===
+    fieldAttributeIdentity(b.formId, b.role, b.hints)
+  );
+}
+
+/**
+ * Pair A/B fields by form + role + name/type/autocomplete (not raw selector).
+ * `unresolved:*` B selectors never create disagreements on their own.
+ */
+export function pairAnnotationFields(
+  aFields: IndexedField[],
+  bFields: IndexedField[],
+): {
+  pairs: Array<{ a: IndexedField; b: IndexedField }>;
+  unpairedA: IndexedField[];
+  unpairedB: IndexedField[];
+} {
+  const usedA = new Set<number>();
+  const usedB = new Set<number>();
+  const pairs: Array<{ a: IndexedField; b: IndexedField }> = [];
+
+  const tryMatch = (bIndex: number, predicate: (a: IndexedField) => boolean): boolean => {
+    const b = bFields[bIndex]!;
+    for (let aIndex = 0; aIndex < aFields.length; aIndex += 1) {
+      if (usedA.has(aIndex)) {
+        continue;
+      }
+      const a = aFields[aIndex]!;
+      if (!predicate(a)) {
+        continue;
+      }
+      usedA.add(aIndex);
+      usedB.add(bIndex);
+      pairs.push({ a, b });
+      return true;
+    }
+    return false;
+  };
+
+  // Pass 1: same form+role with matching name/type/autocomplete (both sides have attrs).
+  for (let bIndex = 0; bIndex < bFields.length; bIndex += 1) {
+    const b = bFields[bIndex]!;
+    if (!hasAttributeHints(b.hints)) {
+      continue;
+    }
+    tryMatch(
+      bIndex,
+      (a) =>
+        a.formId === b.formId &&
+        a.role === b.role &&
+        hasAttributeHints(a.hints) &&
+        fieldAttributeIdentity(a.formId, a.role, a.hints) ===
+          fieldAttributeIdentity(b.formId, b.role, b.hints),
+    );
+  }
+
+  // Pass 2: unresolved / attribute-sparse B rows → form + role only.
+  for (let bIndex = 0; bIndex < bFields.length; bIndex += 1) {
+    if (usedB.has(bIndex)) {
+      continue;
+    }
+    const b = bFields[bIndex]!;
+    tryMatch(bIndex, (a) => attributesMatch(a, b));
+  }
+
+  // Pass 3: remaining B with identical raw selector (fixtures / exact dual labels).
+  for (let bIndex = 0; bIndex < bFields.length; bIndex += 1) {
+    if (usedB.has(bIndex)) {
+      continue;
+    }
+    const b = bFields[bIndex]!;
+    tryMatch(
+      bIndex,
+      (a) => a.formId === b.formId && a.role === b.role && a.selector === b.selector,
+    );
+  }
+
+  const unpairedA = aFields.filter((_, index) => !usedA.has(index));
+  const unpairedB = bFields.filter((_, index) => !usedB.has(index));
+  return { pairs, unpairedA, unpairedB };
 }
 
 /**
  * Build the agreement set: fields/forms enter the denominator only when A and B agree.
  * Disagreements are listed separately and excluded from metrics.
+ *
+ * Matching uses form + role + name/type/autocomplete (not raw CSS selectors). Empty B
+ * selectors (`unresolved:*`) are not counted as disagreements.
  */
 export function buildAgreement(
   a: PageAnnotation,
@@ -110,27 +242,13 @@ export function buildAgreement(
     return { forms, fields, disagreements };
   }
 
-  const aFields = indexFields(a.forms);
-  const bFields = indexFields(b.forms);
-  const keys = new Set([...aFields.keys(), ...bFields.keys()]);
+  const aFields = listIndexedFields(a.forms);
+  const bFields = listIndexedFields(b.forms);
+  const { pairs, unpairedA, unpairedB } = pairAnnotationFields(aFields, bFields);
 
   const agreedByForm = new Map<string, AgreedField[]>();
 
-  for (const key of keys) {
-    const af = aFields.get(key);
-    const bf = bFields.get(key);
-    if (!af || !bf) {
-      disagreements.push({
-        pageId: a.pageId,
-        url: a.url,
-        formId: af?.formId ?? bf?.formId,
-        selector: af?.selector ?? bf?.selector,
-        annotatorA: af?.role ?? null,
-        annotatorB: bf?.role ?? null,
-        reason: !af ? "missing-in-A" : "missing-in-B",
-      });
-      continue;
-    }
+  for (const { a: af, b: bf } of pairs) {
     if (af.role !== bf.role) {
       disagreements.push({
         pageId: a.pageId,
@@ -143,13 +261,14 @@ export function buildAgreement(
       });
       continue;
     }
+    const preferredSelector = isUnresolvedSelector(af.selector) ? bf.selector : af.selector;
     const agreed: AgreedField = {
       pageId: a.pageId,
       url: a.url,
       lang: a.lang,
       pageKind: a.pageKind,
       formId: af.formId,
-      selector: af.selector,
+      selector: isUnresolvedSelector(preferredSelector) ? af.selector : preferredSelector,
       role: af.role,
       hints: af.hints ?? bf.hints,
     };
@@ -159,11 +278,49 @@ export function buildAgreement(
     agreedByForm.set(af.formId, list);
   }
 
-  // A form enters the denominator only when every field on that form (from either annotator)
-  // agreed — i.e. no disagreement touched the form, and both listed the same formId with
-  // the same field set.
+  for (const af of unpairedA) {
+    disagreements.push({
+      pageId: a.pageId,
+      url: a.url,
+      formId: af.formId,
+      selector: af.selector,
+      annotatorA: af.role,
+      annotatorB: null,
+      reason: "missing-in-B",
+    });
+  }
+
+  for (const bf of unpairedB) {
+    // Labeling rule 4: empty / unresolved B selectors are not disagreements.
+    if (isUnresolvedSelector(bf.selector)) {
+      continue;
+    }
+    disagreements.push({
+      pageId: a.pageId,
+      url: a.url,
+      formId: bf.formId,
+      selector: bf.selector,
+      annotatorA: null,
+      annotatorB: bf.role,
+      reason: "missing-in-A",
+    });
+  }
+
+  // A form enters the denominator only when every A field and every countable B field
+  // on that form paired (unresolved:* B rows never block form agreement).
   const aFormIds = new Set(a.forms.map((form) => form.formId));
   const bFormIds = new Set(b.forms.map((form) => form.formId));
+  const formsWithFieldDisagreement = new Set(
+    disagreements
+      .filter(
+        (entry) =>
+          entry.formId &&
+          entry.reason !== "form-missing-in-A" &&
+          entry.reason !== "form-missing-in-B",
+      )
+      .map((entry) => entry.formId!),
+  );
+
   for (const formId of aFormIds) {
     if (!bFormIds.has(formId)) {
       disagreements.push({
@@ -175,23 +332,11 @@ export function buildAgreement(
       agreedByForm.delete(formId);
       continue;
     }
-    const aForm = a.forms.find((form) => form.formId === formId)!;
-    const bForm = b.forms.find((form) => form.formId === formId)!;
-    const aSelectors = new Set(aForm.fields.map((field) => field.selector));
-    const bSelectors = new Set(bForm.fields.map((field) => field.selector));
-    const sameSet =
-      aSelectors.size === bSelectors.size && [...aSelectors].every((sel) => bSelectors.has(sel));
-    if (!sameSet) {
-      disagreements.push({
-        pageId: a.pageId,
-        url: a.url,
-        formId,
-        reason: "form-field-set-mismatch",
-      });
+    if (formsWithFieldDisagreement.has(formId)) {
       agreedByForm.delete(formId);
       continue;
     }
-    // Any field-level disagreement already removed keys; if counts differ, skip form.
+    const aForm = a.forms.find((form) => form.formId === formId)!;
     const agreedFields = agreedByForm.get(formId) ?? [];
     if (agreedFields.length !== aForm.fields.length) {
       agreedByForm.delete(formId);
@@ -208,6 +353,11 @@ export function buildAgreement(
   }
   for (const formId of bFormIds) {
     if (!aFormIds.has(formId)) {
+      const bForm = b.forms.find((form) => form.formId === formId)!;
+      // B-only forms that contain solely unresolved placeholders are not disagreements.
+      if (bForm.fields.every((field) => isUnresolvedSelector(field.selector))) {
+        continue;
+      }
       disagreements.push({
         pageId: a.pageId,
         url: a.url,

@@ -12,10 +12,14 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "input[type=\"tel\"][name=\"login\"]",
           "role": "username",
           "hints": {
-            "labelText": "phone \"+7\" (tab \"Телефон\" selected)"
+            "type": "tel",
+            "name": "login",
+            "autocomplete": "off",
+            "placeholder": "+7 000 000 00 00",
+            "inputMode": "tel"
           }
         }
       ]

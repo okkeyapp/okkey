@@ -12,17 +12,25 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#oid",
           "role": "username",
           "hints": {
-            "labelText": "User ID"
+            "type": "text",
+            "name": "oid",
+            "id": "oid",
+            "autocomplete": "off"
           }
         },
         {
-          "selector": "unresolved:password",
+          "selector": "#pass",
           "role": "password",
           "hints": {
-            "labelText": "Password"
+            "type": "password",
+            "name": "pass",
+            "id": "pass",
+            "autocomplete": "off",
+            "labelText": "Password *",
+            "maxLength": 20
           }
         }
       ]

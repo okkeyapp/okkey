@@ -12,10 +12,13 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#email",
           "role": "username",
           "hints": {
-            "labelText": "Имя ящика (+ domain select @mail.ru)"
+            "type": "text",
+            "id": "email",
+            "autocomplete": "off",
+            "placeholder": "Имя ящика"
           }
         }
       ]

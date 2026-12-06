@@ -12,10 +12,16 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#v21-input",
           "role": "username",
           "hints": {
-            "labelText": "Username (placeholder email@fastmail.com)"
+            "type": "text",
+            "name": "username",
+            "id": "v21-input",
+            "autocomplete": "username webauthn",
+            "placeholder": "email@fastmail.com",
+            "labelText": "Username",
+            "inputMode": "email"
           }
         }
       ]

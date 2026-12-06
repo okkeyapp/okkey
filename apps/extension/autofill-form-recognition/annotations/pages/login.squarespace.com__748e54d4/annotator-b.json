@@ -12,17 +12,25 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#e40f69ea-140f-462c-85bf-3d1f8ade8063",
           "role": "username",
           "hints": {
-            "labelText": "EMAIL ADDRESS (placeholder name@example.com)"
+            "type": "email",
+            "name": "email",
+            "id": "e40f69ea-140f-462c-85bf-3d1f8ade8063",
+            "placeholder": "name@example.com",
+            "labelText": "Email address"
           }
         },
         {
-          "selector": "unresolved:password",
+          "selector": "#_r_1_",
           "role": "password",
           "hints": {
-            "labelText": "PASSWORD"
+            "type": "password",
+            "name": "password",
+            "id": "_r_1_",
+            "placeholder": "Password",
+            "labelText": "Password"
           }
         }
       ]

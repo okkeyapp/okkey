@@ -22,6 +22,16 @@
             "labelText": "Password *",
             "maxLength": 20
           }
+        },
+        {
+          "selector": "#oid",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "oid",
+            "id": "oid",
+            "autocomplete": "off"
+          }
         }
       ]
     }

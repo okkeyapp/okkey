@@ -12,10 +12,14 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#ph-login_xmx0nstaa",
           "role": "username",
           "hints": {
-            "labelText": "Email address or phone number"
+            "type": "text",
+            "name": "login",
+            "id": "ph-login_xmx0nstaa",
+            "labelText": "Email address or phone number",
+            "maxLength": 100
           }
         }
       ]

@@ -12,10 +12,17 @@
       "selector": "form",
       "fields": [
         {
-          "selector": "#bn-formItem-W3JkLVFe",
+          "selector": "#bn-formItem-o2ygCADP",
           "role": "username",
           "hints": {
-            "labelText": "Email/Phone number"
+            "type": "text",
+            "name": "username",
+            "id": "bn-formItem-o2ygCADP",
+            "autocomplete": "username",
+            "placeholder": "Email/Phone (without country code)",
+            "ariaLabel": "Username field for email or phone number",
+            "labelText": "Email/Phone number",
+            "role": "textbox"
           }
         }
       ]

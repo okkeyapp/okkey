@@ -12,10 +12,12 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "input:nth-of-type(1)",
           "role": "username",
           "hints": {
-            "labelText": "Номер телефона (+7)"
+            "type": "tel",
+            "autocomplete": "tel",
+            "ariaLabel": "Номер телефона"
           }
         }
       ]

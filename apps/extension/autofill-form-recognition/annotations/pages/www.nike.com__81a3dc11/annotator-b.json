@@ -12,10 +12,15 @@
       "selector": null,
       "fields": [
         {
-          "selector": "unresolved:username",
+          "selector": "#username",
           "role": "username",
           "hints": {
-            "labelText": "Email* (\"Enter your email to join us or sign in\")"
+            "type": "email",
+            "name": "credential",
+            "id": "username",
+            "autocomplete": "email",
+            "labelText": "Email*",
+            "inputMode": "email"
           }
         }
       ]

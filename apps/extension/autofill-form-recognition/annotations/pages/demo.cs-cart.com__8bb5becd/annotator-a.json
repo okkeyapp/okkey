@@ -6,33 +6,6 @@
   "annotator": "A",
   "status": "annotated",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form#form2474557813",
-      "fields": [
-        {
-          "selector": "input[type=\"email\"][name=\"email\"]",
-          "role": "username",
-          "hints": {
-            "type": "email",
-            "name": "email",
-            "ariaLabel": "email"
-          }
-        },
-        {
-          "selector": "#input_4424745331432",
-          "role": "username",
-          "hints": {
-            "type": "tel",
-            "name": "tildaspec-phone-part[]",
-            "id": "input_4424745331432",
-            "placeholder": "(000) 000-0000",
-            "maxLength": 14
-          }
-        }
-      ]
-    }
-  ],
+  "forms": [],
   "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }
