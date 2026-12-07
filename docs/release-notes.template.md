@@ -1,123 +1,61 @@
 <!--
-Okkey release notes template (RU + EN).
-Used by scripts/generate-release-notes.mjs — human edits outside AUTO markers are preserved.
-Do not paste private enterprise security-issue details into the public notes.
+Okkey release notes template (English).
+Used by scripts/generate-release-notes.mjs to draft docs/releases/v<version>.md.
+The approved file is the single source for public notes and CHANGELOG sections.
+Do not paste private enterprise or security-issue details into the public notes.
 -->
 
 # Okkey {{VERSION}}
 
-> Pre-release: {{PRE_RELEASE}}
+{{INTRO}}
 
-## English
+### Highlights
 
-### What's new
+{{HIGHLIGHTS}}
 
-{{EN_FEAT}}
+## Features
 
-### Fixes
+{{FEATURES}}
 
-{{EN_FIX}}
+## Fixes
 
-### Other changes
+{{FIXES}}
 
-{{EN_OTHER}}
+## Security
 
-### Migrations
+{{SECURITY}}
 
-| Migration | DB rollback | Minimum previous version |
-|-----------|-------------|--------------------------|
-| {{MIGRATION_ROWS}} | | |
+## Under the hood
 
-### Compatibility
+{{UNDER_THE_HOOD}}
 
-| Field | Value |
-|-------|-------|
-| API version | {{API_VERSION}} |
-| Data format version | {{DATA_FORMAT_VERSION}} |
-| Clients in this slice | {{CLIENTS}} |
+## Install
 
-### Images (GHCR Core)
+```bash
+curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/{{VERSION}}/deploy/docker/install.sh \
+  | OKKEY_REF={{VERSION}} OKKEY_IMAGE_TAG={{IMAGE_TAG}} bash
+```
 
-| Service | Tag | Multi-arch | Notes |
-|---------|-----|------------|-------|
-| api | `ghcr.io/okkeyapp/api:{{IMAGE_TAG}}` | amd64 + arm64 | cosign keyless OIDC |
-| worker | `ghcr.io/okkeyapp/worker:{{IMAGE_TAG}}` | amd64 + arm64 | cosign keyless OIDC |
-| web | `ghcr.io/okkeyapp/web:{{IMAGE_TAG}}` | amd64 + arm64 | cosign keyless OIDC |
+## Upgrade
 
-Prod pin: **never** `:latest`. Installer pin after this release: `OKKEY_IMAGE_TAG={{IMAGE_TAG}}`.
+```bash
+cd ~/okkey
+sed -i 's/^OKKEY_IMAGE_TAG=.*/OKKEY_IMAGE_TAG={{IMAGE_TAG}}/' .env
+curl -fsSL -o docker-compose.prod.yml \
+  https://raw.githubusercontent.com/okkeyapp/okkey/{{VERSION}}/deploy/docker/docker-compose.prod.yml
+docker compose -p okkey -f docker-compose.prod.yml --env-file .env pull
+docker compose -p okkey -f docker-compose.prod.yml --env-file .env up -d
+```
 
-### Extension
+## Extension
 
-{{EN_EXTENSION}}
+The product SemVer of this release is `{{VERSION}}`. The store number for the browser extension, when it is published, is `{{STORE_VERSION}}`. This GitHub Release does not attach an extension zip.
 
-### Security fixes (public)
+## Docs
 
-{{EN_SECURITY}}
+- [Install](https://github.com/okkeyapp/okkey/blob/{{VERSION}}/docs/install.md)
+- [Upgrade](https://github.com/okkeyapp/okkey/blob/{{VERSION}}/docs/upgrade.md)
+- [Security model](https://github.com/okkeyapp/okkey/blob/{{VERSION}}/docs/security-model.md)
+- [Backup](https://github.com/okkeyapp/okkey/blob/{{VERSION}}/docs/backup.md)
 
-### Known issues / waivers
-
-{{EN_WAIVERS}}
-
-### Enterprise
-
-Enterprise release notes ship in `okkey-enterprise` with the same SemVer and the line:
-
-`requires okkey {{VERSION}}`
-
----
-
-## Русский
-
-### Что нового
-
-{{RU_FEAT}}
-
-### Исправления
-
-{{RU_FIX}}
-
-### Прочие изменения
-
-{{RU_OTHER}}
-
-### Миграции
-
-| Миграция | Откат БД | Минимальная предыдущая версия |
-|----------|----------|-------------------------------|
-| {{MIGRATION_ROWS}} | | |
-
-### Совместимость
-
-| Поле | Значение |
-|------|----------|
-| Версия API | {{API_VERSION}} |
-| Версия формата данных | {{DATA_FORMAT_VERSION}} |
-| Клиенты среза | {{CLIENTS}} |
-
-### Образы (GHCR Core)
-
-| Сервис | Тег | Multi-arch | Примечание |
-|--------|-----|------------|------------|
-| api | `ghcr.io/okkeyapp/api:{{IMAGE_TAG}}` | amd64 + arm64 | cosign keyless OIDC |
-| worker | `ghcr.io/okkeyapp/worker:{{IMAGE_TAG}}` | amd64 + arm64 | cosign keyless OIDC |
-| web | `ghcr.io/okkeyapp/web:{{IMAGE_TAG}}` | amd64 + arm64 | cosign keyless OIDC |
-
-Prod pin: **никогда** `:latest`. После релиза pin установщика: `OKKEY_IMAGE_TAG={{IMAGE_TAG}}`.
-
-### Расширение
-
-{{RU_EXTENSION}}
-
-### Исправления безопасности (публично)
-
-{{RU_SECURITY}}
-
-### Известные проблемы / waivers
-
-{{RU_WAIVERS}}
-
-### Enterprise
-
-Заметки enterprise — в `okkey-enterprise` с тем же SemVer и строкой:
-
-`requires okkey {{VERSION}}`
+**Full Changelog**: https://github.com/okkeyapp/okkey/compare/{{PREV_VERSION}}...{{VERSION}}

@@ -1,17 +1,20 @@
 # Changelog
 
-All notable changes are generated from the same source as GitHub Release notes
-(`scripts/generate-release-notes.mjs` + `docs/release-notes.template.md`).
-Do not edit AUTO blocks by hand; edit outside markers or re-run after human review.
+All notable changes come from the approved English release notes in
+`docs/releases/v<version>.md` (same source as GitHub Release text). Draft with
+`scripts/generate-release-notes.mjs`, review the file, then sync with
+`--changelog`. Do not edit `AUTO:BEGIN` / `AUTO:END` blocks by hand.
 
 To draft notes for the next tag:
 
 ```bash
 node scripts/generate-release-notes.mjs --from v1.0.0-beta.3 --version 1.0.0-beta.4
+node scripts/generate-release-notes.mjs --version 1.0.0-beta.4 --changelog
 ```
 
-This writes `docs/releases/v1.0.0-beta.4.md` and updates the AUTO block for that version.
-Do **not** publish a GitHub Release or push a git tag from this script.
+The first command writes `docs/releases/v1.0.0-beta.4.md` only. The second inserts
+Highlights through Under the hood into this file. Do **not** publish a GitHub
+Release or push a git tag from this script.
 
 <a id="v1.0.0-beta.4"></a>
 
