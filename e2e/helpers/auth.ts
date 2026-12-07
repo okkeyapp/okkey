@@ -82,7 +82,7 @@ export async function registerBootstrapAndUnlock(
 
   // Finish applies a Bearer session but keeps the vault locked — unlock with master password.
   await expect(page).toHaveURL(/\/account\/lock/, { timeout: 90_000 });
-  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
     timeout: 30_000,
   });
   // Wizard must not leave cleartext vault unlock material in Web Storage.
@@ -228,7 +228,7 @@ export async function unlockWithMasterPassword(
   masterPassword = E2E_MASTER_PASSWORD,
   expectedUrl: RegExp = /\/items/,
 ): Promise<void> {
-  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
     timeout: 30_000,
   });
   await page.locator("#unlock-master-password").fill(masterPassword);
@@ -284,7 +284,7 @@ export async function expectUnlockRejectsMasterPassword(
   page: Page,
   masterPassword: string,
 ): Promise<void> {
-  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
     timeout: 30_000,
   });
   await page.locator("#unlock-master-password").fill(masterPassword);
@@ -292,7 +292,7 @@ export async function expectUnlockRejectsMasterPassword(
   await expect(page.getByText(/incorrect master password/i)).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible();
   await expect(page).toHaveURL(/\/account\/lock/, { timeout: 10_000 });
 }
 
@@ -345,7 +345,7 @@ export async function gotoUnlocked(
   const pathname = path.split("?")[0] ?? "/";
   const escapedPath = pathname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const targetUrl = expectedUrl ?? new RegExp(`^https?://[^/]+${escapedPath}(?:[?#]|$)`);
-  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
     timeout: 60_000,
   });
   await unlockWithMasterPassword(page, masterPassword, targetUrl);
@@ -360,7 +360,7 @@ export async function gotoItemsUnlocked(
   masterPassword = E2E_MASTER_PASSWORD,
 ): Promise<void> {
   await page.goto("/items");
-  const lock = page.getByRole("heading", { name: /vault is locked/i });
+  const lock = page.getByRole("heading", { name: /vault locked/i });
   const topbar = page.getByTestId("items-shell-topbar");
   await expect(lock.or(topbar)).toBeVisible({ timeout: 60_000 });
   if (await lock.isVisible().catch(() => false)) {

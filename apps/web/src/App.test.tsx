@@ -72,7 +72,7 @@ describe("App", () => {
     seedBearerSession();
     renderWithRouter(<App />, [AUTH_EMAIL_PATH]);
     await waitFor(() => {
-      expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault is locked");
+      expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault locked");
     });
     clearBearerAndSession();
   });
@@ -95,7 +95,7 @@ describe("App", () => {
     seedBearerSession();
     renderWithRouter(<App />, [DEFAULT_AUTHENTICATED_PATH]);
     await waitFor(() => {
-      expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault is locked");
+      expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault locked");
     });
     clearBearerAndSession();
   });
@@ -115,7 +115,7 @@ describe("App", () => {
     );
     renderWithRouter(<App />, [DEFAULT_AUTHENTICATED_PATH]);
     await waitFor(() => {
-      expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault is locked");
+      expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault locked");
     });
     expect(sessionStorage.getItem(VAULT_UNLOCK_TAB_KEY)).toBeNull();
     expect(sessionStorage.getItem(VAULT_UNLOCK_TAB_KEY)?.includes("vault_key_b64") ?? false).toBe(
@@ -136,7 +136,7 @@ describe("App", () => {
     );
     renderWithRouter(<App />, [ACCOUNT_LOCK_PATH]);
     await waitFor(() => {
-      expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault is locked");
+      expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault locked");
     });
     expect(screen.getByText("user@okkey.local")).toBeInTheDocument();
     expect(screen.getByLabelText(/^master password$/i)).toBeInTheDocument();

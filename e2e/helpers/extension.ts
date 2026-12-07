@@ -90,7 +90,7 @@ async function trustPendingDevicesUntilExtensionUnlock(
   popup: Page,
 ): Promise<void> {
   const unlockHeading = popup.getByRole("heading", {
-    name: /vault is locked|хранилище закрыто/i,
+    name: /vault locked|сейф закрыт/i,
   });
   const deadline = Date.now() + 90_000;
 
@@ -161,7 +161,7 @@ export async function extensionPkceSignInUnlockAndSeeItem(input: {
 
     const continueBtn = popup.getByRole("button", { name: /^continue$|^продолжить$/i });
     const unlockHeading = popup.getByRole("heading", {
-      name: /vault is locked|хранилище закрыто/i,
+      name: /vault locked|сейф закрыт/i,
     });
     const pendingTitle = popup.getByRole("heading", {
       name: /confirm this device|подтвердите это устройство/i,

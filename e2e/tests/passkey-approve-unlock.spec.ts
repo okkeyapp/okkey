@@ -161,7 +161,7 @@ async function unlockAfterApproveOrFail(page: Page, label: string): Promise<void
   await expect(page).toHaveURL(/\/account\/lock|\/items/, { timeout: 90_000 });
   await dumpUnlockDiagnostics(page, label);
 
-  const lock = page.getByRole("heading", { name: /vault is locked/i });
+  const lock = page.getByRole("heading", { name: /vault locked/i });
   const topbar = page.getByTestId("items-shell-topbar");
   await expect(lock.or(topbar)).toBeVisible({ timeout: 60_000 });
   if (await topbar.isVisible().catch(() => false)) {

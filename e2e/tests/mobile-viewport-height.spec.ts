@@ -92,7 +92,7 @@ test("unlock screen has no vertical page overflow", async () => {
   test.skip(!email, "registration did not run");
   await clearTabVaultUnlock(page);
   await page.goto("/account/lock");
-  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
     timeout: 60_000,
   });
   await assertDocumentHeightFitsViewport(page);

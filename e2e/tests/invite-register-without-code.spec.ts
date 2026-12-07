@@ -115,7 +115,7 @@ test("2) invitee registers from the link without entering an email code", async 
 
     // Invite was consumed at registration: no /invite "already accepted" detour.
     await expect(page).not.toHaveURL(/\/invite\//, { timeout: 30_000 });
-    await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
+    await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
       timeout: 60_000,
     });
     await page.locator("#unlock-master-password").fill(E2E_MASTER_PASSWORD);
