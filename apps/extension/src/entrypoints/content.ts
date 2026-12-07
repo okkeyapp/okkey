@@ -166,8 +166,8 @@ function msg(
 /** Overlay copy via web i18n; English literals are emergency fallbacks only. */
 function overlayStrings(locale: WebLocale) {
   return {
-    unlockCta: msg(locale, "extension.autofill.unlockCta", "Unlock Okkey"),
-    unlockTooltip: msg(locale, "extension.autofill.unlockTooltip", "Unlock Okkey"),
+    unlockCta: msg(locale, "extension.autofill.unlockCta", "Unlock"),
+    unlockTooltip: msg(locale, "extension.autofill.unlockTooltip", "Vault locked"),
     saveTitle: msg(locale, "extension.autofill.saveTitle", "Save this login?"),
     updateTitle: msg(locale, "extension.autofill.updateTitle", "Update account"),
     saveBody: msg(
@@ -185,7 +185,7 @@ function overlayStrings(locale: WebLocale) {
     saveUnlockBody: msg(
       locale,
       "extension.autofill.saveUnlockBody",
-      "To save this login, unlock Okkey first.",
+      "Unlock the vault to save the login",
     ),
     updateUnlockBody: msg(
       locale,

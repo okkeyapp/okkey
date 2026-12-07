@@ -33,8 +33,10 @@ import {
 import { useClientWebsiteIconSrc } from "../../lib/useFaviconProvider";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { WebLocale } from "@okkey/i18n";
+import { toast } from "sonner";
 
 import { AUTOFILL_MSG } from "../../lib/autofillMessages";
+import { confirmUnfamiliarUrlCopy } from "../../lib/extensionCopyGuardConfirm";
 import { copyTextWithExtensionClipboardPolicy } from "../../lib/extensionClipboard";
 import { readActiveTabUrl } from "../../lib/deepLinks";
 import {
@@ -372,9 +374,16 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         onCopy={() => {
           const text = copyGuardText;
           setCopyGuardText(null);
-          if (text) {
-            void copyWithPolicy(text);
+          if (!text) {
+            return;
           }
+          void confirmUnfamiliarUrlCopy({
+            text,
+            copy: copyWithPolicy,
+            onSuccess: () => {
+              toast.success(t("extension.vault.copied"));
+            },
+          });
         }}
       />
     </div>
