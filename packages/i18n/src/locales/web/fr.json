@@ -1749,7 +1749,7 @@
   "auth.recovery.required.description": "Créez une clé de récupération avant de pouvoir utiliser le coffre.",
   "auth.recovery.required.create": "Créer une clé de récupération",
   "auth.recovery.required.statusError": "Impossible de vérifier l’état de la clé de récupération. Réessayez.",
-  "unlock.title": "Coffre verrouillé",
+  "unlock.title": "Le coffre est verrouillé",
   "unlock.description": "Saisissez votre mot de passe principal pour déverrouiller",
   "unlock.masterPassword": "Mot de passe principal",
   "unlock.pin": "Code PIN",

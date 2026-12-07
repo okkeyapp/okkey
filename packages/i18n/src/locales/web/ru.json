@@ -1749,7 +1749,7 @@
   "auth.recovery.required.description": "Создайте ключ восстановления, чтобы пользоваться хранилищем.",
   "auth.recovery.required.create": "Создать ключ восстановления",
   "auth.recovery.required.statusError": "Не удалось проверить статус ключа восстановления. Повторите попытку.",
-  "unlock.title": "Сейф закрыт",
+  "unlock.title": "Хранилище закрыто",
   "unlock.description": "Введите мастер-пароль, чтобы разблокировать",
   "unlock.masterPassword": "Мастер-пароль",
   "unlock.pin": "PIN-код",

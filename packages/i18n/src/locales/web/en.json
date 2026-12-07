@@ -1749,7 +1749,7 @@
   "auth.recovery.required.description": "Create a recovery key before you can use the vault.",
   "auth.recovery.required.create": "Create recovery key",
   "auth.recovery.required.statusError": "Could not check the recovery key status. Try again.",
-  "unlock.title": "Vault locked",
+  "unlock.title": "Vault is locked",
   "unlock.description": "Enter your master password to unlock",
   "unlock.masterPassword": "Master password",
   "unlock.pin": "PIN code",

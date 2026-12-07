@@ -73,7 +73,7 @@ export async function unlockExtensionVault(input: {
 
   const continueBtn = popup.getByRole("button", { name: /^continue$|^продолжить$/i });
   const unlockHeading = popup.getByRole("heading", {
-    name: /vault locked|сейф закрыт/i,
+    name: /vault is locked|хранилище закрыто/i,
   });
   const pendingTitle = popup.getByRole("heading", {
     name: /confirm this device|подтвердите это устройство/i,

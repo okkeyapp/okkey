@@ -1749,7 +1749,7 @@
   "auth.recovery.required.description": "Maak een herstelsleutel aan voordat u de kluis kunt gebruiken.",
   "auth.recovery.required.create": "Herstelsleutel aanmaken",
   "auth.recovery.required.statusError": "Kan de status van de herstelsleutel niet controleren. Probeer het opnieuw.",
-  "unlock.title": "Kluis vergrendeld",
+  "unlock.title": "Kluis is vergrendeld",
   "unlock.description": "Voer uw hoofdwachtwoord in om te ontgrendelen",
   "unlock.masterPassword": "Hoofdwachtwoord",
   "unlock.pin": "Pincode",

@@ -77,7 +77,7 @@ test("2) create Login item → reload → DB has no plaintext", async () => {
   });
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
     timeout: 60_000,
   });
   await unlockWithMasterPassword(page, E2E_MASTER_PASSWORD);
@@ -133,7 +133,7 @@ test("3) second browser → reject → request again → trust → unlock", asyn
     await trust.click();
     await expect(page2).toHaveURL(/\/account\/lock|\/items/, { timeout: 60_000 });
 
-    const lock2 = page2.getByRole("heading", { name: /vault locked/i });
+    const lock2 = page2.getByRole("heading", { name: /vault is locked/i });
     const topbar2 = page2.getByTestId("items-shell-topbar");
     await expect(lock2.or(topbar2)).toBeVisible({ timeout: 60_000 });
     if (await lock2.isVisible().catch(() => false)) {
@@ -205,7 +205,7 @@ test("4) recovery key → new master password → old rejected, new unlocks", as
 
   await clearTabVaultUnlock(page);
   await page.goto("/account/lock");
-  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
     timeout: 30_000,
   });
   await page.getByRole("link", { name: /forgot master password/i }).click();
@@ -245,7 +245,7 @@ test("4) recovery key → new master password → old rejected, new unlocks", as
   // prove rotation: old master password is rejected; new password unlocks and decrypts.
   await clearTabVaultUnlock(page);
   await page.goto("/account/lock");
-  await expect(page.getByRole("heading", { name: /vault locked/i })).toBeVisible({
+  await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
     timeout: 60_000,
   });
   await expectUnlockRejectsMasterPassword(page, E2E_MASTER_PASSWORD);

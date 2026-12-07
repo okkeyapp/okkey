@@ -1749,7 +1749,7 @@
   "auth.recovery.required.description": "Crie uma chave de recuperação antes de poder usar o cofre.",
   "auth.recovery.required.create": "Criar chave de recuperação",
   "auth.recovery.required.statusError": "Não foi possível verificar o status da chave de recuperação. Tente novamente.",
-  "unlock.title": "Cofre bloqueado",
+  "unlock.title": "O cofre está bloqueado",
   "unlock.description": "Digite sua senha mestra para desbloquear",
   "unlock.masterPassword": "Senha mestra",
   "unlock.pin": "Código PIN",

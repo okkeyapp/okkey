@@ -1749,7 +1749,7 @@
   "auth.recovery.required.description": "Erstellen Sie einen Wiederherstellungsschlüssel, bevor Sie den Tresor nutzen können.",
   "auth.recovery.required.create": "Wiederherstellungsschlüssel erstellen",
   "auth.recovery.required.statusError": "Status des Wiederherstellungsschlüssels konnte nicht geprüft werden. Versuchen Sie es erneut.",
-  "unlock.title": "Tresor gesperrt",
+  "unlock.title": "Tresor ist gesperrt",
   "unlock.description": "Geben Sie Ihr Master-Passwort zum Entsperren ein",
   "unlock.masterPassword": "Master-Passwort",
   "unlock.pin": "PIN-Code",
