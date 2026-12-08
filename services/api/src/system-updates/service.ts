@@ -3,7 +3,9 @@ import { SystemUpdateError } from "./errors.ts";
 import { downloadSignedPackage, fetchUpdateFeed, type FeedFetch } from "./feed.ts";
 import { createUpdateFeedCache } from "./feed-cache.ts";
 import {
-  readRegistryCredentials,
+  readRegistryAccessHint,
+  readRegistryAuth,
+  type RegistryAccessHint,
   type RegistryPullCredentials,
   type SignedOfflinePackage,
   type UpdateComponent,
@@ -117,7 +119,10 @@ export type UpdateJob = {
 export type UpdateAgentClient = {
   start(
     document: unknown,
-    options?: { registryCredentials?: RegistryPullCredentials },
+    options?: {
+      registryCredentials?: RegistryPullCredentials;
+      registryAccess?: RegistryAccessHint;
+    },
   ): Promise<UpdateJob>;
   get(jobId: string): Promise<UpdateJob | null>;
 };
@@ -244,10 +249,16 @@ export function createSystemUpdateService(options: SystemUpdateServiceOptions) {
         throw new SystemUpdateError(403, "NOT_ADMIN", "Only a workspace owner can apply updates");
       }
       const resolved = await resolveApplyDocument(input, options, fetchImpl);
-      return options.agent.start(
-        resolved.document,
-        resolved.registryCredentials ? { registryCredentials: resolved.registryCredentials } : undefined,
-      );
+      const startOptions =
+        resolved.registryCredentials || resolved.registryAccess
+          ? {
+              ...(resolved.registryCredentials
+                ? { registryCredentials: resolved.registryCredentials }
+                : {}),
+              ...(resolved.registryAccess ? { registryAccess: resolved.registryAccess } : {}),
+            }
+          : undefined;
+      return options.agent.start(resolved.document, startOptions);
     },
 
     async job(jobId: string): Promise<UpdateJob | null> {
@@ -502,19 +513,30 @@ async function resolveApplyDocument(
   input: { source: "feed" | "file"; component?: UpdateComponent; document?: unknown },
   options: SystemUpdateServiceOptions,
   fetchImpl: FeedFetch,
-): Promise<{ document: unknown; registryCredentials?: RegistryPullCredentials }> {
+): Promise<{
+  document: unknown;
+  registryCredentials?: RegistryPullCredentials;
+  registryAccess?: RegistryAccessHint;
+}> {
   if (input.source === "file") {
     if (!input.document || typeof input.document !== "object" || Array.isArray(input.document)) {
       throw new SystemUpdateError(400, "PACKAGE_INVALID", "A package file is required");
     }
     const record = { ...(input.document as Record<string, unknown>) };
-    const registryCredentials = readRegistryCredentials(record.registryCredentials, "PACKAGE_INVALID");
+    const registryAuth = readRegistryAuth(record.registryCredentials, "PACKAGE_INVALID");
     delete record.registryCredentials;
+    const registryAccess =
+      readRegistryAccessHint(record.registryAccess, "PACKAGE_INVALID") ?? registryAuth.access;
+    delete record.registryAccess;
     const document = record as SignedOfflinePackage;
     if (document.payload?.component !== "enterprise") {
       return { document };
     }
-    return { document, registryCredentials };
+    return {
+      document,
+      registryCredentials: registryAuth.credentials,
+      registryAccess,
+    };
   }
   if (input.component !== "okkey" && input.component !== "enterprise") {
     throw new SystemUpdateError(400, "PACKAGE_INVALID", "A package component is required");
@@ -542,9 +564,12 @@ async function resolveApplyDocument(
     fetchImpl,
     packageHeaders,
   );
-  const registryCredentials =
-    input.component === "enterprise" ? (match.registryCredentials ?? feed.registryCredentials) : undefined;
-  return { document, registryCredentials };
+  if (input.component !== "enterprise") {
+    return { document };
+  }
+  const registryCredentials = match.registryCredentials ?? feed.registryCredentials;
+  const registryAccess = match.registryAccess ?? feed.registryAccess;
+  return { document, registryCredentials, registryAccess };
 }
 
 function feedUrlForComponent(
