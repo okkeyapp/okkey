@@ -4,8 +4,37 @@
   "url": "https://www.instagram.com/accounts/login/",
   "lang": "EN",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "HTTP 429"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#login_form",
+      "fields": [
+        {
+          "selector": "#_R_ojader5b5bb6ane6b5ipamH1_",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "email",
+            "id": "_R_ojader5b5bb6ane6b5ipamH1_",
+            "autocomplete": "username webauthn",
+            "labelText": "Mobile number, username or email"
+          }
+        },
+        {
+          "selector": "#_R_orader5b5bb6ane6b5ipamH1_",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "pass",
+            "id": "_R_orader5b5bb6ane6b5ipamH1_",
+            "autocomplete": "current-password",
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

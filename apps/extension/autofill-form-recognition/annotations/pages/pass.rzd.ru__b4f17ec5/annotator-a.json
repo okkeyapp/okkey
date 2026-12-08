@@ -4,8 +4,8 @@
   "url": "https://pass.rzd.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "page.goto: net::ERR_TIMED_OUT at https://pass.rzd.ru/\nCall log:\n  - navigating to \"https://pass.rzd.ru/\", waiting until \"domcontentloaded\"\n"
 }

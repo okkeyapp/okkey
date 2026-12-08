@@ -1,11 +1,27 @@
 {
   "schemaVersion": 1,
   "pageId": "web.alfabank.ru__0d30bbf3",
-  "url": "https://web.alfabank.ru/",
+  "url": "https://private.auth.alfabank.ru/passport/cerberus-mini-blue/dashboard-blue/phone_auth?response_type=code&client_id=newclick-web&scope=openid%20newclick-web&redirect_uri=https%3A%2F%2Fweb.alfabank.ru%2Fopenid%2Fauthorize%2Fnewclick-web%3Fredirect_to%3Dhttps___web.alfabank.ru%2F&acr_values=phone_auth:sms&non_authorized_user=true",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "input:nth-of-type(1)",
+          "role": "username",
+          "hints": {
+            "type": "tel",
+            "autocomplete": "tel",
+            "ariaLabel": "Номер телефона"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

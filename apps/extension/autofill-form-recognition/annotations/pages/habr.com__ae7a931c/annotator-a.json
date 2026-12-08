@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "habr.com__ae7a931c",
-  "url": "https://habr.com/ru/auth/login/",
+  "url": "https://account.habr.com/ru/ident/bWB2Kifkyrc5rsf1LvD7L3GWhl5hjkvJa-pl5cc8OGAmXBVVOAttCPRI1qGwE8WXKn2Zs8a466if0I0_-IZkTEXico0o7M5UcnJIkSwSabmRsD2PAO2V7-iit8Kne74Ouic7EHdbmkClt1KFh03elmzKendDT_aTKPtwb8smKvtqIzCuRzf2X2fgX-SJZtfmNwwgdhHpCLTkt7OV",
   "lang": "RU",
   "annotator": "A",
   "status": "annotated",
@@ -30,5 +30,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

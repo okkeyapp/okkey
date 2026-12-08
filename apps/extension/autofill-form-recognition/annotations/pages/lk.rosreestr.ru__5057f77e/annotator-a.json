@@ -4,8 +4,8 @@
   "url": "https://lk.rosreestr.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "page.goto: net::ERR_TIMED_OUT at https://lk.rosreestr.ru/\nCall log:\n  - navigating to \"https://lk.rosreestr.ru/\", waiting until \"domcontentloaded\"\n"
 }

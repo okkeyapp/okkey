@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "start.ru__12d0a2c7",
-  "url": "https://start.ru/",
+  "url": "https://start.ru/auth",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "#login",
+          "role": "username",
+          "hints": {
+            "labelText": "Введите почту (placeholder pochta@mail.ru), tab \"Почта\""
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

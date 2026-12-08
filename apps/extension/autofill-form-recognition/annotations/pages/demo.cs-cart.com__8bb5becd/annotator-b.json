@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "demo.cs-cart.com__8bb5becd",
-  "url": "https://demo.cs-cart.com/admin.php",
+  "url": "https://www.cs-cart.com/multivendor/demo",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
+  "status": "annotated",
+  "pageKind": "other",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

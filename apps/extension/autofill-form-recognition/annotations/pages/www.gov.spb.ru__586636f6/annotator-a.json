@@ -4,8 +4,8 @@
   "url": "https://portal.gov.spb.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "page.goto: net::ERR_NAME_NOT_RESOLVED at https://portal.gov.spb.ru/\nCall log:\n  - navigating to \"https://portal.gov.spb.ru/\", waiting until \"domcontentloaded\"\n"
 }

@@ -4,8 +4,29 @@
   "url": "https://mastodon.social/auth/sign_in",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#new_user",
+      "fields": [
+        {
+          "selector": "#user_email",
+          "role": "username",
+          "hints": {
+            "labelText": "E-mail address*"
+          }
+        },
+        {
+          "selector": "#user_password",
+          "role": "password",
+          "hints": {
+            "labelText": "Password*"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

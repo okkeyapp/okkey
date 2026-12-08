@@ -1,11 +1,30 @@
 {
   "schemaVersion": 1,
   "pageId": "online.vtb.ru__e5d9bd01",
-  "url": "https://online.vtb.ru/",
+  "url": "https://online.vtb.ru/login",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#_qthiudfey",
+          "role": "username",
+          "hints": {
+            "type": "tel",
+            "name": "PHONE",
+            "id": "_qthiudfey",
+            "autocomplete": "webauthn",
+            "ariaLabel": " ",
+            "inputMode": "numeric"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

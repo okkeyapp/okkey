@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "vkplay.ru__0783ea14",
-  "url": "https://vkplay.ru/",
+  "url": "https://account.vkplay.ru/login/?from=https%3A%2F%2Fvkplay.ru%2F",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "#ph-login_xmx0nstaa",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "login",
+            "id": "ph-login_xmx0nstaa",
+            "labelText": "Email address or phone number",
+            "maxLength": 100
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

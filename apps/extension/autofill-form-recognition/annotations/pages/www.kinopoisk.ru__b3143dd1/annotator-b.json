@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "www.kinopoisk.ru__b3143dd1",
-  "url": "https://www.kinopoisk.ru/",
+  "url": "https://passport.yandex.ru/pwl-yandex/auth/add?origin=kinopoisk&retpath=https%3A%2F%2Fsso.passport.yandex.ru%2Fpush%3Fretpath%3Dhttps%253A%252F%252Fwww.kinopoisk.ru%252F%253Futm_referrer%253Dorganic.kinopoisk.ru%26uuid%3Da47632b0-f1ab-48e7-a824-31f0595e0f4e",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#react-aria-«Rmab»",
+          "role": "username",
+          "hints": {
+            "labelText": "phone \"+1 (000) 000-0000\" (\"Введите номер телефона\", чтобы войти или зарегистрироваться)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

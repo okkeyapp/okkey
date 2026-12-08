@@ -4,8 +4,29 @@
   "url": "https://stepik.org/login",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#login_form",
+      "fields": [
+        {
+          "selector": "#id_login_email",
+          "role": "username",
+          "hints": {
+            "labelText": "E-mail (placeholder)"
+          }
+        },
+        {
+          "selector": "#id_login_password",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

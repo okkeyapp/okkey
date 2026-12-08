@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "www.drive2.ru__aad97e13",
-  "url": "https://www.drive2.ru/",
+  "url": "https://www.drive2.ru/reception/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#loginForm",
+      "fields": [
+        {
+          "selector": "input[type=\"email\"][name=\"Login\"]",
+          "role": "username",
+          "hints": {
+            "labelText": "Телефон или почта (placeholder)"
+          }
+        },
+        {
+          "selector": "input[type=\"password\"][name=\"Password\"]",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

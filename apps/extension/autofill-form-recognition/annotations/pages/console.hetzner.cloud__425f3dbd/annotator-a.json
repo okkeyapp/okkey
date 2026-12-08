@@ -1,11 +1,39 @@
 {
   "schemaVersion": 1,
   "pageId": "console.hetzner.cloud__425f3dbd",
-  "url": "https://console.hetzner.cloud/",
+  "url": "https://accounts.hetzner.com/login",
   "lang": "EN",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#login-form",
+      "fields": [
+        {
+          "selector": "#_username",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "_username",
+            "id": "_username",
+            "labelText": "Client number or login*"
+          }
+        },
+        {
+          "selector": "#_password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "_password",
+            "id": "_password",
+            "autocomplete": "off",
+            "labelText": "Password*"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

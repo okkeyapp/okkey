@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "identity.joomla.org__984d3880",
-  "url": "https://identity.joomla.org/",
+  "url": "https://identity.joomla.org/sso/module.php/core/loginuserpass?AuthState=_ff778574cd2a7b6d3dd9da872fafeeb6f4e8de030f%3Ahttps%3A%2F%2Fidentity.joomla.org%2Fsso%2Fmodule.php%2Fsaml%2Fidp%2FsingleSignOnService%3Fspentityid%3Dhttps%253A%252F%252Fidentity.joomla.org%26RelayState%3Dhttps%253A%252F%252Fidentity.joomla.org%252Flogin%253Ftask%253Dlogin.login%2526profile%253Didp%26cookieTime%3D1796327950",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#f",
+      "fields": [
+        {
+          "selector": "#username",
+          "role": "username",
+          "hints": {
+            "labelText": "Email"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

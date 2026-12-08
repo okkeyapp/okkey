@@ -4,23 +4,8 @@
   "url": "https://mail.rambler.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "annotated",
+  "status": "blocked",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": null,
-      "fields": [
-        {
-          "selector": "input:nth-of-type(2)",
-          "role": "password",
-          "hints": {
-            "type": "password",
-            "placeholder": "Пароль"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "forms": [],
+  "notes": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"https://mail.rambler.ru/\", waiting until \"domcontentloaded\"\n"
 }

@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "www.kinopoisk.ru__b3143dd1",
-  "url": "https://www.kinopoisk.ru/",
+  "url": "https://passport.yandex.ru/pwl-yandex/auth/add?origin=kinopoisk&retpath=https%3A%2F%2Fsso.passport.yandex.ru%2Fpush%3Fretpath%3Dhttps%253A%252F%252Fwww.kinopoisk.ru%252F%253Futm_referrer%253Dorganic.kinopoisk.ru%26uuid%3D60381181-0d90-4a64-9ff6-287c4f138327",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#react-aria-«Rmab»",
+          "role": "username",
+          "hints": {
+            "type": "tel",
+            "id": "react-aria-«Rmab»",
+            "autocomplete": "off",
+            "labelText": "+1 (000) 000-0000",
+            "inputMode": "tel"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

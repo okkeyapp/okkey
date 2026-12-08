@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "my.gov.au__9e34db4c",
-  "url": "https://my.gov.au/",
+  "url": "https://login.my.gov.au/las/mygov-login?execution=e1s1",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

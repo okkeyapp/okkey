@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "www.duolingo.com__78a33d1e",
-  "url": "https://www.duolingo.com/login",
+  "url": "https://www.duolingo.com/log-in?isLoggingIn=true",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#web-ui1",
+          "role": "username",
+          "hints": {
+            "labelText": "Email or username (placeholder)"
+          }
+        },
+        {
+          "selector": "#web-ui2",
+          "role": "password",
+          "hints": {
+            "labelText": "Password (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

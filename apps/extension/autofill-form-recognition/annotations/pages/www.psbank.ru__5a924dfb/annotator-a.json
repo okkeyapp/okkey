@@ -7,5 +7,5 @@
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://ib.psbank.ru/\nCall log:\n  - navigating to \"https://ib.psbank.ru/\", waiting until \"domcontentloaded\"\n"
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

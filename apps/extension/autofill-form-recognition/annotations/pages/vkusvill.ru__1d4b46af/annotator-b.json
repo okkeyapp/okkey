@@ -4,8 +4,22 @@
   "url": "https://vkusvill.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#js-user-form-login-api",
+      "fields": [
+        {
+          "selector": "input[type=\"tel\"][name=\"USER_PHONE\"]",
+          "role": "username",
+          "hints": {
+            "labelText": "Ваш телефон +7 (___) ___-__-__ in modal \"Введите номер телефона\""
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

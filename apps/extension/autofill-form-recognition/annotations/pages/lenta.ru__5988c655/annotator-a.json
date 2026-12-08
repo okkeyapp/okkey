@@ -4,8 +4,8 @@
   "url": "https://lenta.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to \"https://lenta.ru/\", waiting until \"domcontentloaded\"\n"
 }

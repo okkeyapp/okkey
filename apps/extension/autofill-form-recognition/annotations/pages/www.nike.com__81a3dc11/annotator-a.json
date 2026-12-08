@@ -1,11 +1,30 @@
 {
   "schemaVersion": 1,
   "pageId": "www.nike.com__81a3dc11",
-  "url": "https://www.nike.com/login",
+  "url": "https://accounts.nike.com/lookup?client_id=4fd2d5e7db76e0f85a6bb56721bd51df&redirect_uri=https://www.nike.com/auth/login&response_type=code&scope=openid%20nike.digital%20profile%20email%20phone%20flow%20country&state=8c1302b07f524ebd93ce40b8a73025e7&ui_locales=en-US&code_challenge=WZrP2VzIy0noKkNPdX0Ugsessc1NUJsG9XE3rELztFY&code_challenge_method=S256",
   "lang": "EN",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "anti-bot interstitial"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#username",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "credential",
+            "id": "username",
+            "autocomplete": "email",
+            "labelText": "Email*",
+            "inputMode": "email"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

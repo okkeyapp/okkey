@@ -1,11 +1,44 @@
 {
   "schemaVersion": 1,
   "pageId": "www.playstation.com__6523fc7f",
-  "url": "https://id.sonyentertainmentnetwork.com/signin/",
+  "url": "https://id.sonyentertainmentnetwork.com/signin/#/signin?entry=%2Fsignin",
   "lang": "EN",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#ember20",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "email",
+            "id": "ember20",
+            "autocomplete": "email",
+            "placeholder": "Sign-In ID (Email Address)",
+            "ariaLabel": "Sign-In ID (Email Address)",
+            "maxLength": 63
+          }
+        },
+        {
+          "selector": "#ember23",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "current-password",
+            "id": "ember23",
+            "autocomplete": "current-password",
+            "placeholder": "Password",
+            "ariaLabel": "Password",
+            "maxLength": 30
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

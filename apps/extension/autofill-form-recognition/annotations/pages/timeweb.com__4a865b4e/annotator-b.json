@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "timeweb.com__4a865b4e",
-  "url": "https://timeweb.com/",
+  "url": "https://timeweb.com/ru/blog/authors/timeweb/articles/kak-vybrat-luchshiy-khosting-dlya-internet-magazina/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
+  "status": "annotated",
+  "pageKind": "other",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

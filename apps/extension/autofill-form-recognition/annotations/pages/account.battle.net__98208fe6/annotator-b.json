@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "account.battle.net__98208fe6",
-  "url": "https://account.battle.net/login",
+  "url": "https://account.battle.net/login/en/",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#accountName",
+          "role": "username",
+          "hints": {
+            "labelText": "Email or Phone (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

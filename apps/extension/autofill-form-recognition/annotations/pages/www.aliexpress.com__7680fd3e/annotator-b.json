@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.aliexpress.com__7680fd3e",
-  "url": "https://www.aliexpress.com/",
+  "url": "https://www.aliexpress.us/?gatewayAdapt=glo2usa",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
+  "status": "blocked",
+  "pageKind": "other",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

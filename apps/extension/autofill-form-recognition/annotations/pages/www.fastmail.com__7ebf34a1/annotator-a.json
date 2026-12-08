@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "www.fastmail.com__7ebf34a1",
-  "url": "https://www.fastmail.com/login/",
+  "url": "https://app.fastmail.com/login/",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -23,20 +23,9 @@
             "labelText": "Username",
             "inputMode": "email"
           }
-        },
-        {
-          "selector": "#v16-input",
-          "role": "password",
-          "hints": {
-            "type": "password",
-            "name": "current-password",
-            "id": "v16-input",
-            "autocomplete": "current-password",
-            "labelText": "Password"
-          }
         }
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

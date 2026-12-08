@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "sso.beget.com__a252a5c6",
-  "url": "https://cp.beget.com/",
+  "url": "https://cp.beget.com/login",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#login",
+          "role": "username",
+          "hints": {
+            "labelText": "Логин"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

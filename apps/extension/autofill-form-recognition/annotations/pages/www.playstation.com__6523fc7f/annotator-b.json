@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "www.playstation.com__6523fc7f",
-  "url": "https://id.sonyentertainmentnetwork.com/signin/",
+  "url": "https://id.sonyentertainmentnetwork.com/signin/#/signin?entry=%2Fsignin",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#ember20",
+          "role": "username",
+          "hints": {
+            "labelText": "Sign-In ID (Email Address) (placeholder)"
+          }
+        },
+        {
+          "selector": "#ember23",
+          "role": "password",
+          "hints": {
+            "labelText": "Password (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

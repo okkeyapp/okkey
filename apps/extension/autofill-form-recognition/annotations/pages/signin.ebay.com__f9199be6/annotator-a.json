@@ -1,11 +1,30 @@
 {
   "schemaVersion": 1,
   "pageId": "signin.ebay.com__f9199be6",
-  "url": "https://www.ebay.com/signin/",
+  "url": "https://signin.ebay.com/signin/",
   "lang": "EN",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "HTTP 403"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#signin-form",
+      "fields": [
+        {
+          "selector": "#userid",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "userid",
+            "id": "userid",
+            "autocomplete": "username webauthn",
+            "labelText": "Email or username",
+            "maxLength": 64
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

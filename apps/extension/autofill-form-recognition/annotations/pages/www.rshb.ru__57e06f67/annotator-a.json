@@ -1,11 +1,36 @@
 {
   "schemaVersion": 1,
   "pageId": "www.rshb.ru__57e06f67",
-  "url": "https://online.rshb.ru/",
+  "url": "https://online.rshb.ru/cas-auth/index?forceAuth=true",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://online.rshb.ru/\nCall log:\n  - navigating to \"https://online.rshb.ru/\", waiting until \"domcontentloaded\"\n"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#login-input",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "login",
+            "id": "login-input"
+          }
+        },
+        {
+          "selector": "#password",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "password",
+            "id": "password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

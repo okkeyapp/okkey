@@ -12,12 +12,12 @@
       "selector": "form",
       "fields": [
         {
-          "selector": "#susi_email8746419773544387",
+          "selector": "#susi_email6691014576048544",
           "role": "username",
           "hints": {
             "type": "email",
             "name": "susi_email",
-            "id": "susi_email8746419773544387",
+            "id": "susi_email6691014576048544",
             "autocomplete": "username webauthn",
             "placeholder": "name@company.com",
             "labelText": "Email",
@@ -27,5 +27,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

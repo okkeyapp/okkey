@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "tenchat.ru__7129d000",
-  "url": "https://tenchat.ru/",
+  "url": "https://oauth.tenchat.ru/auth/sign-in?client_id=vbc-gostinder&response_type=code&redirect_uri=https://tenchat.ru/auth/callback&state=0CNk5fdc0qc3LCBckrPo8YgOI_s67IrSv1TyJKrRGAY",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input:nth-of-type(1)",
+          "role": "username",
+          "hints": {
+            "labelText": "phone \"+7 (\" (\"Вход или регистрация\", Введите номер телефона)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

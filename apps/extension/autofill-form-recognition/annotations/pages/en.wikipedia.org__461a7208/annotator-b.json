@@ -1,11 +1,34 @@
 {
   "schemaVersion": 1,
   "pageId": "en.wikipedia.org__461a7208",
-  "url": "https://en.wikipedia.org/wiki/Special:UserLogin",
+  "url": "https://auth.wikimedia.org/enwiki/wiki/Special:UserLogin?useformat=desktop&usesul3=1&returntoquery=%3F&centralauthLoginToken=40ff17d8e2d45d8477f95cce4654e178",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#wpName1",
+          "role": "username",
+          "hints": {
+            "placeholder": "Enter your username",
+            "labelText": "Username"
+          }
+        },
+        {
+          "selector": "#wpPassword1",
+          "role": "password",
+          "hints": {
+            "placeholder": "Enter your password",
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

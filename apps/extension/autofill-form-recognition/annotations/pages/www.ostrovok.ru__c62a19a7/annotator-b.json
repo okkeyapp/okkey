@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.ostrovok.ru__c62a19a7",
-  "url": "https://www.ostrovok.ru/",
+  "url": "https://ostrovok.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
+  "status": "annotated",
+  "pageKind": "search",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

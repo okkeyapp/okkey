@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.moysklad.ru__6a361172",
-  "url": "https://www.moysklad.ru/",
+  "url": "https://www.moysklad.ru/?exp=var1",
   "lang": "RU",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

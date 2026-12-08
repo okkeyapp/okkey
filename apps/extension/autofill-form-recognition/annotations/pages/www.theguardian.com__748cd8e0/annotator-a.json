@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "www.theguardian.com__748cd8e0",
-  "url": "https://www.theguardian.com/signin",
+  "url": "https://profile.theguardian.com/signin?",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -25,5 +25,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

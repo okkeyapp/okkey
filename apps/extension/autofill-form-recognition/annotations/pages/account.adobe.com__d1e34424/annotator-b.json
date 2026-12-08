@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "account.adobe.com__d1e34424",
-  "url": "https://auth.services.adobe.com/en_US/index.html",
+  "url": "https://auth.services.adobe.com/en_US/index.html#/",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#EmailForm",
+      "fields": [
+        {
+          "selector": "#EmailPage-EmailField",
+          "role": "username",
+          "hints": {
+            "labelText": "Email address"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

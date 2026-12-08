@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "yoomoney.ru__ccf1a983",
-  "url": "https://yoomoney.ru/yooid/login",
+  "url": "https://yoomoney.ru/yooid/signin/step/login?origin=Wallet&returnUrl=https%3A%2F%2Fyoomoney.ru%2F",
   "lang": "RU",
   "annotator": "A",
   "status": "annotated",
@@ -24,5 +24,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }
