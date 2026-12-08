@@ -11,7 +11,7 @@
 ARG NODE_VERSION=25
 
 # node:25-bookworm
-FROM node:25-bookworm@sha256:78839ac448c23517f8eab2e8f7943d9b4f73979eb7f8bed2c73dbf72ff869e7b AS builder
+FROM node:26-bookworm@sha256:9f86aa4ebc43c4d83c6c53ed61ec5b969a5204c6c59af9ff36a1d566b9b6218f AS builder
 WORKDIR /src
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
@@ -64,7 +64,7 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
 # Production dependency set for the runtime image: only packages the API/worker
 # process loads. Excludes apps/web, apps/extension, and other client workspaces
 # so build-only tools never land in the published image.
-FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS prod-deps
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS prod-deps
 WORKDIR /app
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
@@ -106,7 +106,7 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
 # Node binary + libatomic only. Do not overlay bookworm libssl/libcrypto —
 # Node embeds OpenSSL, and the assembled runtime deliberately drops system
 # OpenSSL from the distroless/cc rootfs. TARGETARCH comes from BuildKit.
-FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS node-runtime-bits
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS node-runtime-bits
 ARG TARGETARCH
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
@@ -139,7 +139,7 @@ RUN set -eux; \
 # Assemble the final rootfs: distroless/cc minus OpenSSL, plus Node bits and
 # the app tree. bookworm-slim provides the shell/tools needed to strip and
 # assert; the sealed runtime is FROM scratch below.
-FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS assemble
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS assemble
 ARG TARGETARCH
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
