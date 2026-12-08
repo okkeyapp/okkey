@@ -20,7 +20,7 @@ Release or push a git tag from this script.
 
 ## v1.0.0-beta.4
 
-_Unreleased / TBD (release planned 08.12.2026)._
+_Released 2026-12-08._
 
 Public beta after v1.0.0-beta.3. The browser extension is not part of this container release. Installer and image pins use `v1.0.0-beta.4` / `1.0.0-beta.4`. Sourced from `scripts/generate-release-notes.mjs --from v1.0.0-beta.3 --version 1.0.0-beta.4` against `dev`.
 
@@ -35,9 +35,15 @@ Public beta after v1.0.0-beta.3. The browser extension is not part of this conta
 - Sign in with a linked login item ([#386](https://github.com/okkeyapp/okkey/pull/386)).
 - Keep the vault key in memory only on web; derive biometric unlock from WebAuthn PRF ([#432](https://github.com/okkeyapp/okkey/pull/432), [#434](https://github.com/okkeyapp/okkey/pull/434)).
 - Mobile viewport, auth layout, device-approval, and date/time picker fixes ([#373](https://github.com/okkeyapp/okkey/pull/373), [#377](https://github.com/okkeyapp/okkey/pull/377), [#396](https://github.com/okkeyapp/okkey/pull/396), [#371](https://github.com/okkeyapp/okkey/pull/371), [#393](https://github.com/okkeyapp/okkey/pull/393), [#408](https://github.com/okkeyapp/okkey/pull/408), [#375](https://github.com/okkeyapp/okkey/pull/375), [#380](https://github.com/okkeyapp/okkey/pull/380)).
-- Passkey unlock and recovery follow-ups after device approval ([#367](https://github.com/okkeyapp/okkey/pull/367), [#385](https://github.com/okkeyapp/okkey/pull/385)).
-- Show a short commit SHA in the sidebar version label ([#360](https://github.com/okkeyapp/okkey/pull/360)).
+- Passkey unlock and recovery follow-ups after device approval ([#385](https://github.com/okkeyapp/okkey/pull/385)).
 - Stop the production web API base from falling back to localhost ([#383](https://github.com/okkeyapp/okkey/pull/383)).
+- Item record fields and dark theme polish; default `FAVICON_PROVIDER` changed from `off` to `direct` (self-host upgrades: set `FAVICON_PROVIDER=off` explicitly if you relied on the old default) ([#473](https://github.com/okkeyapp/okkey/pull/473)).
+- Setup wizard copy fixes for the Server step and lockout messaging ([#461](https://github.com/okkeyapp/okkey/pull/461)).
+- Keep setup-wizard invitations as pending when email delivery is skipped ([#475](https://github.com/okkeyapp/okkey/pull/475)).
+- Show the first-run setup wizard when opened via `127.0.0.1` as well as `localhost` ([#476](https://github.com/okkeyapp/okkey/pull/476)).
+- Password generator and trash/purge strings in all UI languages ([#470](https://github.com/okkeyapp/okkey/pull/470)).
+- Corrected Dutch UI strings ([#465](https://github.com/okkeyapp/okkey/pull/465)).
+- Show installed version and short commit SHAs in the isolated System update window ([#457](https://github.com/okkeyapp/okkey/pull/457)).
 
 ### API / self-host
 
@@ -51,9 +57,8 @@ Public beta after v1.0.0-beta.3. The browser extension is not part of this conta
 
 ### Deploy / images
 
-- Drop `libssl3` from api/worker runtime images ([#412](https://github.com/okkeyapp/okkey/pull/412)).
 - Align cosign verify image refs with Compose precedence; verify image signatures in the update agent ([#391](https://github.com/okkeyapp/okkey/pull/391), [#394](https://github.com/okkeyapp/okkey/pull/394)).
-- Pin and bump web/edge nginx Alpine images (including 1.30.8 for the optional self-host proxy) ([#365](https://github.com/okkeyapp/okkey/pull/365), [#451](https://github.com/okkeyapp/okkey/pull/451), [#441](https://github.com/okkeyapp/okkey/pull/441), [#452](https://github.com/okkeyapp/okkey/pull/452)).
+- Pin and bump web/edge nginx Alpine images (including 1.30.8 for the optional self-host proxy) ([#451](https://github.com/okkeyapp/okkey/pull/451), [#441](https://github.com/okkeyapp/okkey/pull/441), [#452](https://github.com/okkeyapp/okkey/pull/452)).
 - Refresh OpenSSL (`libssl3`, `libcrypto3`) and busybox packages in the web runtime image; nginx stays 1.30.8 ([#464](https://github.com/okkeyapp/okkey/pull/464)).
 - Docker Compose install defaults and published images pin `OKKEY_REF=v1.0.0-beta.4` and `OKKEY_IMAGE_TAG=1.0.0-beta.4`.
 - If the trusted public key for core update packages has changed, replace `OKKEY_UPDATE_TRUSTED_PUBLIC_KEY` in the installation `.env` before applying a core package signed with the new key, then recreate `api` and `update-agent` with `docker compose -p okkey -f docker-compose.prod.yml --env-file .env up -d api update-agent`. A plain restart does not reload `.env`. A package signed with the previous key is not accepted after the replacement.
