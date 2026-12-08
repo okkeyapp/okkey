@@ -10,6 +10,7 @@ import {
   downloadKeyFieldFileAttachment,
   isLoginOrPasswordCopyField,
   loginItemMatchesTab,
+  type ExtensionItemListRecord,
   type WorkspaceFolderNode,
 } from "@okkey/vault";
 import {
@@ -44,6 +45,7 @@ import {
 import { readExtensionDevicePrefs } from "../../lib/extensionVaultSession";
 import { useRadixScrollAreaScrolled } from "../../lib/useRadixScrollAreaScrolled";
 import { ExtensionItemFolderAssignControl } from "./ExtensionItemFolderAssignControl";
+import { ExtensionItemRecordFieldView } from "./ExtensionItemRecordFieldView";
 
 type ExtensionItemDetailPaneProps = {
   item: ItemPlaintextV2;
@@ -56,6 +58,10 @@ type ExtensionItemDetailPaneProps = {
   apiBaseUrl: string;
   accessToken: string;
   vaultKey: Uint8Array | null | undefined;
+  /** Lookup vault keys for linked item favicons (may differ from the open item). */
+  resolveVaultKey: (vaultId: string) => Uint8Array | null | undefined;
+  /** All unlocked list records for resolving `item` field links. */
+  itemRecords: readonly ExtensionItemListRecord[];
   locale: WebLocale;
   userId: string;
   favorite: boolean;
@@ -63,6 +69,8 @@ type ExtensionItemDetailPaneProps = {
   canDelete: boolean;
   canArchive: boolean;
   canChangeFolder?: boolean;
+  /** When set, mutating detail actions stay visible but disabled (offline). */
+  actionsDisabledReason?: string | null;
   deletedItemsRetentionDays: number;
   onEdit: () => void;
   onCreateCapsule: () => void;
@@ -72,6 +80,7 @@ type ExtensionItemDetailPaneProps = {
   onAssignFolder: (folderId: string | null) => Promise<void>;
   onCreateFolder: (label: string) => Promise<string>;
   onOpenInWeb: () => void;
+  onOpenLinkedItem: (itemId: string) => void;
   t: (key: string, values?: Record<string, string | number | boolean>) => string;
 };
 
@@ -91,6 +100,8 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     apiBaseUrl,
     accessToken,
     vaultKey,
+    resolveVaultKey,
+    itemRecords,
     locale,
     userId,
     favorite,
@@ -98,6 +109,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     canDelete,
     canArchive,
     canChangeFolder = true,
+    actionsDisabledReason = null,
     deletedItemsRetentionDays,
     onEdit,
     onCreateCapsule,
@@ -107,8 +119,10 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     onAssignFolder,
     onCreateFolder,
     onOpenInWeb,
+    onOpenLinkedItem,
     t,
   } = props;
+  const mutationsLocked = Boolean(actionsDisabledReason);
 
   const detailScrollRef = useRef<HTMLDivElement>(null);
   const headerScrolled = useRadixScrollAreaScrolled(detailScrollRef);
@@ -235,7 +249,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
   }, [firstWebsiteUrl, item.categoryId, item.itemId]);
 
   const handleToggleDelete = useCallback(() => {
-    if (!canDelete) {
+    if (mutationsLocked || !canDelete) {
       return;
     }
     if (deleted) {
@@ -243,7 +257,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
       return;
     }
     setDeleteConfirmOpen(true);
-  }, [canDelete, deleted, onToggleDelete]);
+  }, [canDelete, deleted, mutationsLocked, onToggleDelete]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -256,13 +270,13 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         showBack={false}
         onEdit={onEdit}
         onToggleFavorite={() => {
-          if (!canFavorite) {
+          if (mutationsLocked || !canFavorite) {
             return;
           }
           onToggleFavorite();
         }}
         onToggleArchive={() => {
-          if (!canArchive || deleted) {
+          if (mutationsLocked || !canArchive || deleted) {
             return;
           }
           onToggleArchive();
@@ -270,10 +284,11 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         onToggleDelete={handleToggleDelete}
         onCreateCapsule={onCreateCapsule}
         canEdit={!archived && !deleted}
-        canFavorite={!archived && !deleted && canFavorite}
-        canArchive={!deleted && canArchive}
-        canDelete={canDelete}
+        canFavorite={!archived && !deleted && (canFavorite || mutationsLocked)}
+        canArchive={!deleted && (canArchive || mutationsLocked)}
+        canDelete={canDelete || mutationsLocked}
         canCreateCapsule={!archived && !deleted}
+        actionsDisabledReason={actionsDisabledReason}
         openInWebLabel={t("extension.vault.openInWeb")}
         onOpenInWeb={onOpenInWeb}
         openWebsiteLabel={firstWebsiteUrl ? t("extension.vault.open") : undefined}
@@ -300,7 +315,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
             </div>
 
             <KeyFormEditor
-              key={item.itemId}
+              key={`${item.itemId}:${item.updatedAtMs}`}
               mode="view"
               initialSections={formSections}
               fieldTypes={keyFormFieldTypes}
@@ -308,6 +323,18 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
               countryLocale={locale}
               onFileOpen={handleFileOpen}
               onCopyText={handleCopyAction}
+              renderItemField={(props) => (
+                <ExtensionItemRecordFieldView
+                  {...props}
+                  t={t}
+                  records={itemRecords}
+                  onOpenItem={onOpenLinkedItem}
+                  apiBaseUrl={apiBaseUrl}
+                  accessToken={accessToken}
+                  resolveVaultKey={resolveVaultKey}
+                  excludeItemId={item.itemId}
+                />
+              )}
             />
 
             <ItemDetailSavePath
@@ -319,6 +346,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
                     t={t}
                     folderId={folderId}
                     folderNodes={folderNodes}
+                    disabled={mutationsLocked}
                     onAssign={onAssignFolder}
                     onCreateFolder={onCreateFolder}
                   />

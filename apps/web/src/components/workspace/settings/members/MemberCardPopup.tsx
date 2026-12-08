@@ -14,7 +14,7 @@ import {
   unwrapVaultKeyForSelf,
   wrapVaultKeyForRecipient,
 } from "@okkey/crypto";
-import type { WebMessageValues } from "@okkey/i18n";
+import { intlLocaleTag, type WebMessageValues } from "@okkey/i18n";
 import {
   Button,
   Input,
@@ -121,7 +121,7 @@ function formatDateTime(iso: string | null, locale: string): string {
   if (Number.isNaN(date.getTime())) {
     return "—";
   }
-  return new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", {
+  return new Intl.DateTimeFormat(intlLocaleTag(locale), {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -194,6 +194,8 @@ export default function MemberCardPopup({
   const displayName = memberDisplayName(member);
   const canConfigure = !readOnly && canPut;
   const canManageInviteLink = !readOnly && canInvite && isPending && Boolean(member.invitationId);
+  const isLinkInvite = member.deliveryMethod === "link" || (isPending && !member.email.trim());
+  const canResendInvite = canManageInviteLink && !isLinkInvite;
 
   const assignableRoles = useMemo(
     () => roles.filter((role) => role.builtinId !== "owner"),
@@ -525,7 +527,7 @@ export default function MemberCardPopup({
   }
 
   async function handleResendInvite() {
-    if (!canManageInviteLink || !member.invitationId || inviteActionBusy) {
+    if (!canResendInvite || !member.invitationId || inviteActionBusy) {
       return;
     }
     setInviteActionBusy(true);
@@ -670,21 +672,34 @@ export default function MemberCardPopup({
   );
 
   const footer = readOnly ? (
-    <div className="flex w-full items-center justify-between gap-2">
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
       {actionsMenu}
-      <Button type="button" variant="outline" disabled={removing} onClick={handleClose}>
+      <Button
+        type="button"
+        variant="outline"
+        className="max-sm:w-full"
+        disabled={removing}
+        onClick={handleClose}
+      >
         {t("web.settingsPopup.close")}
       </Button>
     </div>
   ) : (
-    <div className="flex w-full items-center justify-between gap-2">
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
       {actionsMenu}
-      <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" disabled={saving || removing} onClick={handleClose}>
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+        <Button
+          type="button"
+          variant="outline"
+          className="max-sm:w-full"
+          disabled={saving || removing}
+          onClick={handleClose}
+        >
           {t("web.newItemPopup.cancel")}
         </Button>
         <Button
           type="button"
+          className="max-sm:w-full"
           disabled={!canConfigure || !dirty || saving || removing}
           onClick={() => void handleSave()}
         >
@@ -716,21 +731,31 @@ export default function MemberCardPopup({
               size={48}
             />
             <div className="min-w-0">
-              <p className="truncate text-base font-semibold text-foreground">{displayName}</p>
-              <p className="truncate text-sm text-muted-foreground">{member.email}</p>
+              <p className="truncate text-base font-semibold text-foreground">
+                {isLinkInvite
+                  ? t("web.workspaceSettings.members.invite.linkMemberLabel")
+                  : displayName}
+              </p>
+              <p className="truncate text-sm text-muted-foreground">
+                {isLinkInvite
+                  ? t("web.workspaceSettings.members.invite.linkMemberHint")
+                  : member.email}
+              </p>
             </div>
           </div>
 
           {canManageInviteLink ? (
             <div className="flex flex-wrap gap-2" data-testid="invite-pending-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={inviteActionBusy || saving || removing}
-                onClick={() => void handleResendInvite()}
-              >
-                {t("web.workspaceSettings.members.invite.resend")}
-              </Button>
+              {canResendInvite ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={inviteActionBusy || saving || removing}
+                  onClick={() => void handleResendInvite()}
+                >
+                  {t("web.workspaceSettings.members.invite.resend")}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -817,8 +842,8 @@ export default function MemberCardPopup({
                   "flex items-center gap-1 rounded-t-lg bg-secondary px-1 py-1 pe-2",
                   "border border-transparent",
                   "transition-[color,box-shadow,border-color]",
-                  "focus-within:z-10 focus-within:border-accent focus-within:rounded-t-lg",
-                  "focus-within:shadow-[0_0_0_2px_hsl(var(--accent)_/_0.4)]",
+                  "focus-within:z-10 focus-within:border-[color:var(--accent-active)] focus-within:rounded-t-lg",
+                  "focus-within:shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
                 )}
               >
                 <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3">

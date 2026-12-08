@@ -14,7 +14,9 @@ test("createCapsule rejects disallowed crypto profile", async () => {
       },
     },
     redis: {
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     objectStorage: {
@@ -53,7 +55,9 @@ test("createCapsule rejects unsafe key transport mode", async () => {
       },
     },
     redis: {
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     objectStorage: {
@@ -93,7 +97,9 @@ test("createCapsule rejects hybrid-KEM guest key transport (q2-5 claim-reduce)",
       },
     },
     redis: {
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     objectStorage: {
@@ -133,7 +139,9 @@ test("openCapsule rejects unsafe key transport mode before storage access", asyn
       },
     },
     redis: {
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     objectStorage: {
@@ -154,6 +162,46 @@ test("openCapsule rejects unsafe key transport mode before storage access", asyn
       ),
     (err: unknown) =>
       err instanceof CapsuleServiceError && err.code === "CAPSULE_UNSAFE_KEY_TRANSPORT",
+  );
+});
+
+test("openCapsule rejects non-UUID guestSessionId before storage access", async () => {
+  const service = new CapsuleService({
+    db: {
+      transaction: async () => {
+        throw new Error("db should not be called");
+      },
+      query: async () => {
+        throw new Error("db should not be called");
+      },
+    },
+    redis: {
+      setIfNotExistsWithTtl: async () => true,
+      incr: async () => 1,
+      ttl: async () => 60,
+      expire: async () => true,
+    },
+    objectStorage: {
+      putObject: async () => {},
+      getObject: async () => null,
+    },
+    config: createTestApiConfig(),
+  });
+
+  await assert.rejects(
+    () =>
+      service.openCapsule(
+        "1156820912149501",
+        "127.0.0.1",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "guest-1730000000000-k3j8s2abcd",
+      ),
+    (err: unknown) =>
+      err instanceof CapsuleServiceError && err.code === "INVALID_GUEST_SESSION_ID",
   );
 });
 
@@ -179,7 +227,9 @@ test("createCapsule strict mode rejects actor without PQ capability", async () =
       }),
     },
     redis: {
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     objectStorage: {
@@ -230,7 +280,9 @@ test("createCapsule compat mode continues when actor has no PQ capability", asyn
       }),
     },
     redis: {
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     objectStorage: {

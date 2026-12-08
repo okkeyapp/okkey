@@ -11,6 +11,7 @@ import { useWorkspaceFolders } from "../../folders/WorkspaceFoldersContext";
 import { NO_FOLDER_VALUE } from "../../folders/workspaceFolderTree";
 import { deleteRemovedKeyFieldFiles } from "../../items/keyFieldFileAttachments";
 import { itemPlaintextToKeyFormSections } from "../../items/itemPlaintextToKeyFormSections";
+import { readLinkedAccountItemIds } from "@okkey/vault-ui";
 import {
   buildTemplateCreatePayload,
   buildTemplateUpdatePayload,
@@ -120,6 +121,7 @@ export default function EditItemPopup({
     if (!item || !isItemCategoryId(item.categoryId)) {
       return undefined;
     }
+    const linkedAccountItemIds = readLinkedAccountItemIds(item);
     return {
       itemId: item.itemId,
       recordName: item.title,
@@ -128,6 +130,7 @@ export default function EditItemPopup({
       folderId,
       sections: itemPlaintextToKeyFormSections(item, keyFormMessages, { includeEmptyFields: true }),
       tags: item.tags ?? [],
+      ...(linkedAccountItemIds.length > 0 ? { linkedAccountItemIds } : {}),
       createdAtMs: item.createdAtMs,
       attachmentItemId: item.itemId,
       ...(item.faviconId ? { faviconId: item.faviconId } : {}),
@@ -397,7 +400,7 @@ export default function EditItemPopup({
         closeDisabled={saving || savingTemplate}
         panelClassName="min-h-[min(720px,calc(100dvh-32px))]"
         footer={
-          <div className="flex w-full items-center justify-between gap-2">
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
             <NewItemFormActionsMenu
               t={t}
               disabled={saving || savingTemplate}
@@ -406,11 +409,18 @@ export default function EditItemPopup({
                 setSaveTemplateOpen(true);
               }}
             />
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" onClick={requestClosePopup} disabled={saving || savingTemplate}>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+              <Button
+                type="button"
+                variant="outline"
+                className="max-sm:w-full"
+                onClick={requestClosePopup}
+                disabled={saving || savingTemplate}
+              >
                 {t("web.newItemPopup.cancel")}
               </Button>
               <PopupSaveButton
+                className="max-sm:w-full"
                 saving={saving}
                 disabled={!canSave}
                 saveLabel={t("web.newItemPopup.save")}

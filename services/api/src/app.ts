@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import type { AuthService } from "./auth/service.ts";
 import type { RegistrationService } from "./registration/service.ts";
 import type { ApiConfig } from "./config.ts";
-import { workspacePlanFeatureWriteDecision } from "./plan-entitlements.ts";
+import { effectiveDeploymentMode } from "./deployment-mode.ts";
 import type { DeviceService } from "./device/service.ts";
 import type { DeviceApprovalStatusService } from "./device/approval-status.ts";
 import {
@@ -133,8 +133,15 @@ import {
   createWorkspaceBuiltInProfilesListRoute,
   createWorkspaceCustomProfileDeleteRoute,
 } from "./routes/workspace-built-in-profiles.ts";
-import { markCallerSessionRecoveryProved } from "./plugins/recovery-session.ts";
-import type { ApiEnterprisePlugin, ApiEnterprisePluginContext } from "./plugins/types.ts";
+import {
+  buildEnterprisePluginContext,
+  buildPluginConfig,
+  createPluginOutboundMailApi,
+} from "./plugins/create-context.ts";
+import type {
+  ApiEnterprisePlugin,
+  ApiEnterprisePluginContext,
+} from "./plugins/types.ts";
 import type { QueryExecutor } from "./storage/postgres.ts";
 import type { WorkspaceBuiltInRolesService } from "./workspace-roles/list-service.ts";
 import type { WorkspaceBuiltInProfilesService } from "./workspace-profiles/list-service.ts";
@@ -267,6 +274,8 @@ import {
 import { registerSystemUpdateRoutes } from "./system-updates/routes.ts";
 import { registerServerMailSettingsRoutes } from "./mail-settings/routes.ts";
 import type { MailSettingsService } from "./mail-settings/service.ts";
+import { registerSetupRoutes } from "./setup/routes.ts";
+import type { SetupService } from "./setup/service.ts";
 import {
   createSystemUpdateService,
   type SystemUpdateService,
@@ -283,6 +292,16 @@ export interface CreateApiAppOptions {
   >;
   vaultsRepository?: ApiEnterprisePluginContext["repositories"]["vaults"];
   emailTemplates?: ApiEnterprisePluginContext["emailTemplates"];
+  /**
+   * Same outbound sender Core uses for OTP / invite mail.
+   * Wired into {@link ApiEnterprisePluginContext.sendOutboundEmail}.
+   */
+  emailSender?: import("./email/service.ts").EmailSender;
+  /**
+   * Resolve instance users for plugin outbound recipient allowlist.
+   * Prefer `UsersRepository.findByEmail`. Fail-closed when omitted.
+   */
+  usersFindByEmail?: (email: string) => Promise<{ email: string } | null>;
   publicAppBaseUrl?: string;
   redis?: ApiEnterprisePluginContext["redis"];
   geoIp?: ApiEnterprisePluginContext["geoIp"];
@@ -334,6 +353,14 @@ export interface AppDeps {
   systemUpdateService?: SystemUpdateService;
   /** Self-host SMTP and public app URL. Absent in tests that do not exercise mail settings. */
   mailSettingsService?: MailSettingsService;
+  /** Self-host first-run setup wizard (public routes). */
+  setupService?: SetupService;
+  /**
+   * Self-hosted instance membership / blocked-account gate.
+   * Return false to treat the session as unauthenticated (fail-closed).
+   * SaaS callers should omit this (or always return true).
+   */
+  assertUserInstanceAccess?: (userId: string) => Promise<boolean>;
 }
 
 export function createApiApp(
@@ -352,19 +379,34 @@ export function createApiApp(
   app.use(createCorsMiddleware(config.corsOrigin));
   app.use(createRequestLoggerMiddleware(logger));
 
+  const instanceAccessOptions = {
+    assertUserInstanceAccess: deps.assertUserInstanceAccess,
+  };
   const resolveSessionStrict =
     deps.sessionService !== undefined
-      ? createResolveAuthenticatedSession(config, deps.sessionService)
+      ? createResolveAuthenticatedSession(config, deps.sessionService, undefined, {
+          ...instanceAccessOptions,
+        })
       : null;
   const sessionIfDeviceTrusted = async (
     req: IncomingMessage,
   ): Promise<{ userId: string; deviceId: string | null } | null> => {
     if (!resolveSessionStrict) {
       const header = getHeader(req, "x-user-id")?.trim();
-      return header ? { userId: header, deviceId: null } : null;
+      if (!header) {
+        return null;
+      }
+      if (deps.assertUserInstanceAccess && !(await deps.assertUserInstanceAccess(header))) {
+        return null;
+      }
+      return { userId: header, deviceId: null };
     }
     const session = await resolveSessionStrict(req);
     if (!session) {
+      return null;
+    }
+    // Redundant with createResolveAuthenticatedSession; keep fail-closed for header-only path.
+    if (deps.assertUserInstanceAccess && !(await deps.assertUserInstanceAccess(session.userId))) {
       return null;
     }
     if (session.deviceId && deps.deviceService?.isSessionDeviceTrusted) {
@@ -394,12 +436,14 @@ export function createApiApp(
     deps.sessionService !== undefined
       ? createResolveAuthenticatedUserId(config, deps.sessionService, undefined, {
           allowUnboundDevice: true,
+          ...instanceAccessOptions,
         })
       : resolveUserId;
   const resolveSessionAllowUnboundDevice =
     deps.sessionService !== undefined
       ? createResolveAuthenticatedSession(config, deps.sessionService, undefined, {
           allowUnboundDevice: true,
+          ...instanceAccessOptions,
         })
       : undefined;
   /**
@@ -479,6 +523,7 @@ export function createApiApp(
           config,
           deps.sessionService,
           REGISTRATION_RECOVERY_ALLOWED_SCOPES,
+          { ...instanceAccessOptions },
         )
       : resolveUserId;
   const resolveSessionForRegistrationRecovery =
@@ -487,6 +532,7 @@ export function createApiApp(
           config,
           deps.sessionService,
           REGISTRATION_RECOVERY_ALLOWED_SCOPES,
+          { ...instanceAccessOptions },
         )
       : undefined;
 
@@ -499,7 +545,9 @@ export function createApiApp(
   const systemUpdateService =
     deps.systemUpdateService ??
     createSystemUpdateService({
-      deploymentMode: config.deploymentMode,
+      get deploymentMode() {
+        return effectiveDeploymentMode(config);
+      },
       currentVersion: config.systemVersion,
       commitSha: config.gitSha,
       releaseTag: config.releaseTag,
@@ -535,6 +583,13 @@ export function createApiApp(
       config,
       deps.mailSettingsService,
       resolveUserId,
+    );
+  }
+  if (deps.setupService) {
+    registerSetupRoutes(
+      (method, path, handler) => app.route(method, path, handler),
+      config,
+      deps.setupService,
     );
   }
   app.route("GET", "/ready", createReadyRouteHandler(readyCheck));
@@ -1221,7 +1276,10 @@ export function createApiApp(
   }
   const invitePreviewRateLimit = options.redis
     ? {
+        setIfNotExistsWithTtl: (key: string, value: string, ttlSeconds: number) =>
+          options.redis!.setIfNotExistsWithTtl(key, value, ttlSeconds),
         incr: (key: string) => options.redis!.incr(key),
+        ttl: (key: string) => options.redis!.ttl(key),
         expire: (key: string, seconds: number) => options.redis!.expire(key, seconds),
         windowSeconds: config.authRateLimitWindowSeconds,
         maxPerIp: config.invitePreviewRateLimitPerIp,
@@ -1237,7 +1295,11 @@ export function createApiApp(
     app.route(
       "POST",
       "/invitations/:token/accept",
-      createInvitationAcceptRoute(deps.workspaceMembersService, resolveUserId),
+      createInvitationAcceptRoute(
+        deps.workspaceMembersService,
+        resolveUserId,
+        invitePreviewRateLimit,
+      ),
     );
   }
   if (deps.syncService) {
@@ -1265,7 +1327,10 @@ export function createApiApp(
     const memory = createMemoryRateCounter();
     const counter = options.redis
       ? {
+          setIfNotExistsWithTtl: (key: string, value: string, ttlSeconds: number) =>
+            options.redis!.setIfNotExistsWithTtl(key, value, ttlSeconds),
           incr: (key: string) => options.redis!.incr(key),
+          ttl: (key: string) => options.redis!.ttl(key),
           expire: (key: string, seconds: number) => options.redis!.expire(key, seconds),
         }
       : memory;
@@ -1563,46 +1628,58 @@ export function createApiApp(
     if (!postgres || !workspacesRepository) {
       return;
     }
+    // One shared PluginConfig for all plugins; setters update this object and core config.
+    const pluginConfig = buildPluginConfig(config);
+    const pluginMailRateCounter = options.redis
+      ? {
+          setIfNotExistsWithTtl: (key: string, value: string, ttlSeconds: number) =>
+            options.redis!.setIfNotExistsWithTtl(key, value, ttlSeconds),
+          incr: (key: string) => options.redis!.incr(key),
+          ttl: (key: string) => options.redis!.ttl(key),
+          expire: (key: string, seconds: number) => options.redis!.expire(key, seconds),
+        }
+      : createMemoryRateCounter();
     for (const plugin of enterprisePlugins) {
-      const registration = plugin.register({
-        app,
+      // Per-plugin outbound mail so rate limits and pluginSource tags stay isolated.
+      const outboundMail = createPluginOutboundMailApi({
         config,
-        resolveUserId,
-        resolveUserIdAllowUnboundDevice,
-        markSessionRecoveryProved: (req, input) => {
-          if (!deps.sessionService || !resolveSessionAllowUnboundDevice) {
-            return Promise.resolve(false);
-          }
-          return markCallerSessionRecoveryProved(req, input, {
-            resolveSession: resolveSessionAllowUnboundDevice,
-            markRecoveryProved: (accessToken, userId) =>
-              deps.sessionService!.markRecoveryProved(accessToken, userId),
-            onMarked: (method) => {
-              logger.info("session recovery proved", { method });
-            },
-          });
-        },
-        postgres,
-        redis: options.redis,
-        publicAppBaseUrl: options.publicAppBaseUrl ?? config.publicAppBaseUrl,
-        resolvePublicAppBaseUrl: deps.mailSettingsService
-          ? () => deps.mailSettingsService!.publicAppBaseUrl()
-          : undefined,
-        emailTemplates: options.emailTemplates,
-        geoIp: options.geoIp,
-        repositories: {
-          workspaces: workspacesRepository,
-          vaults: options.vaultsRepository,
-        },
-        services: {
-          vaultSharingService: deps.vaultSharingService,
-        },
-        assertEnterpriseModuleWrite: (workspace, feature) =>
-          workspacePlanFeatureWriteDecision(config, workspace, feature),
-        setEnterpriseLicenseLapsed: (lapsed) => {
-          config.enterpriseLicenseLapsed = lapsed;
-        },
+        pluginId: plugin.id,
+        mailSettings: deps.mailSettingsService,
+        emailSender: options.emailSender,
+        fallbackFrom: config.emailFrom,
+        rateLimitCounter: pluginMailRateCounter,
+        findUserByEmail: options.usersFindByEmail,
       });
+      const registration = plugin.register(
+        buildEnterprisePluginContext({
+          app,
+          config,
+          pluginConfig,
+          resolveUserId,
+          resolveUserIdAllowUnboundDevice,
+          postgres,
+          redis: options.redis,
+          publicAppBaseUrl: options.publicAppBaseUrl ?? config.publicAppBaseUrl,
+          resolvePublicAppBaseUrl: deps.mailSettingsService
+            ? () => deps.mailSettingsService!.publicAppBaseUrl()
+            : undefined,
+          emailTemplates: options.emailTemplates,
+          geoIp: options.geoIp,
+          repositories: {
+            workspaces: workspacesRepository,
+            vaults: options.vaultsRepository,
+          },
+          services: {
+            vaultSharingService: deps.vaultSharingService,
+          },
+          outboundMail,
+          sessionService: deps.sessionService,
+          resolveSessionAllowUnboundDevice,
+          onSessionRecoveryProved: (method) => {
+            logger.info("session recovery proved", { method });
+          },
+        }),
+      );
       if (plugin.capsuleAccessSettings) {
         registerCapsuleAccessSettingsProvider(plugin.capsuleAccessSettings);
       }

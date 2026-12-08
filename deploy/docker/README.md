@@ -11,24 +11,24 @@ Run Okkey Core on your own machine with Docker Compose - **no monorepo clone or 
 Install the pinned release. Put `OKKEY_REF` and `OKKEY_IMAGE_TAG` on the right of `|`. Cosign signature verification stays on (the installer default).
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.2/deploy/docker/install.sh \
-  | OKKEY_REF=v1.0.0-beta.2 OKKEY_IMAGE_TAG=1.0.0-beta.2 bash
+curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.4/deploy/docker/install.sh \
+  | OKKEY_REF=v1.0.0-beta.4 OKKEY_IMAGE_TAG=1.0.0-beta.4 bash
 ```
 
-`:1.0.0-beta.2` is published when git tag `v1.0.0-beta.2` lands. Pushes to `release/1.0.0-beta.2` publish `:1.0.0-beta.2-candidate` and `:1.0.0-beta.2-<sha>` and do not move that pin or `:latest`. `OKKEY_CHANNEL=prod` stays gated until the SemVer exists in GHCR (or `OKKEY_PROD_CHANNEL_FORCE=1`).
+`:1.0.0-beta.4` is published when git tag `v1.0.0-beta.4` lands. Pushes to `release/1.0.0-beta.4` publish `:1.0.0-beta.4-candidate` and `:1.0.0-beta.4-<sha>` and do not move that pin or `:latest`. `OKKEY_CHANNEL=prod` stays gated until the SemVer exists in GHCR (or `OKKEY_PROD_CHANNEL_FORCE=1`).
 
 Note: `OKKEY_REF=…` / `OKKEY_IMAGE_TAG=…` / `OKKEY_CHANNEL=…` must be on the **right** of `|` so the installer process sees them - `VAR=x curl | bash` does **not** pass `VAR` into `bash`.
 
-`.env.example` pins `OKKEY_IMAGE_TAG=1.0.0-beta.2` for prod (never `:latest`). Core GHCR packages (`ghcr.io/okkeyapp/{api,web,worker}`) are **public** for anonymous pull.
+`.env.example` pins `OKKEY_IMAGE_TAG=1.0.0-beta.4` for prod (never `:latest`). Core GHCR packages (`ghcr.io/okkeyapp/{api,web,worker}`) are **public** for anonymous pull.
 
 Optional env:
 
 | Variable | Purpose |
 |----------|---------|
-| `OKKEY_REF` | Git branch, tag, or SHA for raw `deploy/docker/*` downloads. On tag v1.0.0-beta.2 the installer defaults `OKKEY_REF` to `v1.0.0-beta.2`. Independent of the container image tag. |
+| `OKKEY_REF` | Git branch, tag, or SHA for raw `deploy/docker/*` downloads. On tag v1.0.0-beta.4 the installer defaults `OKKEY_REF` to `v1.0.0-beta.4`. Independent of the container image tag. |
 | `OKKEY_IMAGE_TAG` | On **fresh** installs, overrides the `.env.example` default written into `.env` |
 | `OKKEY_CHANNEL=prod` | Refused until SemVer exists in GHCR; with `OKKEY_PROD_CHANNEL_FORCE=1`, pins `OKKEY_PROD_IMAGE_TAG` |
-| `OKKEY_PROD_IMAGE_TAG` | Prod SemVer pin name (default `1.0.0-beta.2`; never `latest`) - published with git tag `v1.0.0-beta.2` |
+| `OKKEY_PROD_IMAGE_TAG` | Prod SemVer pin name (default `1.0.0-beta.4`; never `latest`) - published with git tag `v1.0.0-beta.4` |
 | `OKKEY_RAW_BASE` / `OKKEY_REPO_RAW_BASE` | Raw GitHub repo root (default `https://raw.githubusercontent.com/okkeyapp/okkey`) |
 | `OKKEY_INSTALL_DIR` | Install directory (default `~/okkey`). Compose project name = directory basename (containers/volumes are namespaced per install dir). |
 | `OKKEY_SKIP_PULL=1` | Skip `docker compose pull` (local/preloaded images) |
@@ -49,7 +49,7 @@ cd ~/okkey && docker compose -p okkey -f docker-compose.prod.yml --env-file .env
   docker compose -p okkey -f docker-compose.prod.yml --env-file .env up -d
 
 # Or via installer:
-OKKEY_RESET_VOLUMES=1 OKKEY_REF=v1.0.0-beta.2 \
+OKKEY_RESET_VOLUMES=1 OKKEY_REF=v1.0.0-beta.4 \
   bash deploy/docker/install.sh
 ```
 
@@ -62,9 +62,11 @@ This will:
 
 ### Image signature verify (cosign)
 
-After pull, `install.sh` verifies Sigstore **cosign keyless** signatures produced by `.github/workflows/publish-images.yml` (GitHub OIDC issuer `token.actions.githubusercontent.com`). Verification is **on by default** for both floating `:dev` and pinned SemVer tags.
+After pull, `install.sh` verifies Sigstore **cosign keyless** signatures produced by `.github/workflows/publish-images.yml` (GitHub OIDC issuer `token.actions.githubusercontent.com`). Default identity trusts `refs/tags/v*`, `refs/heads/release/*`, and `refs/heads/hotfix/*`. Tracking `:dev` needs `--allow-dev` / process env `OKKEY_COSIGN_ALLOW_DEV=1` (not read from `.env`).
 
 Requirements: [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) on `PATH`, and images pulled from GHCR (so `RepoDigests` resolve).
+
+**Air-gap / isolated updates (TSK-317):** online verify still needs registry digests. For isolated mode, ship `trusted_root.json` plus per-image `cosign save` directories and point the update agent at them with `OKKEY_COSIGN_OFFLINE_DIR` (conventional layout: `trusted_root.json`, `cosign/api/`, `cosign/web/`, `cosign/worker/`). Pack those into an air-gap zip via `scripts/build-offline-bundle.mjs --trusted-root … --cosign <key>=<dir>`. Enterprise image keys use the same layout (`cosign/enterprise-api/`, …); enterprise package builders live outside this repository.
 
 Emergency bypass: `OKKEY_SKIP_COSIGN_VERIFY=1` - installer prints a warning and continues. Do **not** use for production. Local builds with `OKKEY_SKIP_PULL=1` skip verify unless `OKKEY_FORCE_COSIGN_VERIFY=1`.
 
@@ -74,9 +76,13 @@ Then open **http://localhost:8080** (web) and check **http://127.0.0.1:4000/heal
 
 ## First-run (empty database)
 
-On a fresh install the `users` table is empty. Open the web UI, enter an email, and continue - **OTP is skipped** and you go straight to the registration form (no SMTP needed for the first account).
+On a fresh install the `users` table is empty. Open `<web URL>/setup`. The screen title is **First-run setup**.
 
-`POST /auth/email/start` returns `bootstrapRequired: true` plus `authStateId` when there are zero users. After the first account exists, the same endpoint uses the normal email OTP flow for every subsequent login/registration.
+The installer prints a one-time setup code at the end. If you do not have it, check the API logs. Enter it in **Setup code** and choose **Continue**. After 10 wrong attempts the code is locked. Restart the API service to unlock it (`docker compose -p okkey -f docker-compose.prod.yml --env-file .env restart api`). On a normal install the same installer code works again after the restart, because its hash is kept in `.env`. A new code appears in the API logs only if `.env` has no setup-code hash.
+
+The wizard has five steps: **Mail**, **Server**, **Workspace**, **Master password**, **Recovery key**. Mail can be skipped with **Skip for now**. Save the recovery key before **Finish setup**: the screen shows it once. After **Finish setup**, the vault stays locked until you enter the master password.
+
+See [First login](../../docs/install.md#first-login) for the full list of steps.
 
 ## Crypto profiles (registration)
 
@@ -90,10 +96,10 @@ Compose reads `DEPLOY_ENV`, `CRYPTO_ALLOWED_PROFILE_VERSIONS`, and `CRYPTO_ROLLO
 
 ### Workaround (existing install showing "This encryption profile is not allowed in the current environment.")
 
-1. Refresh compose from tag v1.0.0-beta.2 (older files can hardcode `DEPLOY_ENV: prod`):
+1. Refresh compose from tag v1.0.0-beta.4 (older files can hardcode `DEPLOY_ENV: prod`):
 
 ```bash
-REF=v1.0.0-beta.2
+REF=v1.0.0-beta.4
 curl -fsSL -o ~/okkey/docker-compose.prod.yml \
   "https://raw.githubusercontent.com/okkeyapp/okkey/${REF}/deploy/docker/docker-compose.prod.yml"
 ```
@@ -121,7 +127,7 @@ Published by [`.github/workflows/publish-images.yml`](../../.github/workflows/pu
 |-------|------|
 | Push to `release/<version>` or `hotfix/<version>` | `:<version>-candidate`, `:<version>-<sha7>` (no `:latest`, no rolling `:X` / `:X.Y`, no final SemVer pin) |
 | Git tag `vX.Y.Z` (clean SemVer on `main`) | `:X.Y.Z`, `:X.Y`, `:X` (**not** `:latest`) |
-| Git tag `vX.Y.Z-…` (pre-release, e.g. `v1.0.0-beta.2`) | `:X.Y.Z-…` only (no `:latest` / rolling) |
+| Git tag `vX.Y.Z-…` (pre-release, e.g. `v1.0.0-beta.4`) | `:X.Y.Z-…` only (no `:latest` / rolling) |
 | `workflow_dispatch` | explicit tag (default `:dev`, the only way to publish `:dev`); `:latest` only when `push_latest=true` |
 
 Retention (scheduled GC; release SemVer tags and floating `:dev` are never deleted):
@@ -134,20 +140,20 @@ Retention (scheduled GC; release SemVer tags and floating `:dev` are never delet
 
 Ephemeral `pr-*` versions are deleted only by CI (`GITHUB_TOKEN` + `packages:write`), not by hand. Prod never uses floating `:latest`.
 
-Install pin: `OKKEY_REF=v1.0.0-beta.2` and `OKKEY_IMAGE_TAG=1.0.0-beta.2` (never `:latest`).
+Install pin: `OKKEY_REF=v1.0.0-beta.4` and `OKKEY_IMAGE_TAG=1.0.0-beta.4` (never `:latest`).
 
 Multi-arch (`linux/amd64` + `linux/arm64`), OCI labels, SBOM, and build provenance are enabled in CI. Cosign **keyless GitHub OIDC** signing runs on every non-PR publish (no key-based override).
 
 ## Manual install
 
 ```bash
-REF=v1.0.0-beta.2
+REF=v1.0.0-beta.4
 mkdir -p ~/okkey && cd ~/okkey
 curl -fsSL -O "https://raw.githubusercontent.com/okkeyapp/okkey/${REF}/deploy/docker/docker-compose.prod.yml"
 curl -fsSL -O "https://raw.githubusercontent.com/okkeyapp/okkey/${REF}/deploy/docker/.env.example"
 cp .env.example .env
 # edit secrets and PUBLIC_APP_URL / OKKEY_API_PUBLIC_URL
-# pin: OKKEY_IMAGE_TAG=1.0.0-beta.2 — never :latest
+# pin: OKKEY_IMAGE_TAG=1.0.0-beta.4 — never :latest
 docker compose -f docker-compose.prod.yml --env-file .env up -d
 ```
 

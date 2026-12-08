@@ -11,42 +11,59 @@ import {
   resolveTotpFieldFromFormInput,
 } from "../key-form/totpFromSecret.js";
 import { serializeSelectFieldValue } from "./keyFormSelectField.js";
+import { linkedAccountFieldsFromIds } from "./linkedAccountItem.js";
+import { SIGN_IN_WITH_SECTION_ID } from "../key-form/KeyFormEditor.js";
 
 function isBlankWebsiteUrl(field: KeyFormEditorField): boolean {
   return field.type === "url" && (typeof field.value !== "string" || field.value.trim().length === 0);
 }
 
-/** Drop blank extra website rows. The first URL field stays so a missing primary URL can still fail validation. */
+/** Drop blank website URL rows (primary and extras). Website URL is optional for logins. */
 export function omitBlankExtraWebsiteUrls(sections: readonly KeyFormEditorSection[]): KeyFormEditorSection[] {
   return sections.map((section) => {
     if (section.id !== "websites") {
       return section;
     }
 
-    let seenUrl = false;
-    const fields = section.fields.filter((field) => {
-      if (field.type !== "url") {
-        return true;
-      }
-      if (!seenUrl) {
-        seenUrl = true;
-        return true;
-      }
-      return !isBlankWebsiteUrl(field);
-    });
+    const fields = section.fields.filter((field) => !isBlankWebsiteUrl(field));
     return fields.length === section.fields.length ? section : { ...section, fields };
   });
 }
 
+function isBlankItemField(field: KeyFormEditorField): boolean {
+  return field.type === "item" && (typeof field.value !== "string" || field.value.trim().length === 0);
+}
+
+function omitBlankItemFields(sections: readonly KeyFormEditorSection[]): KeyFormEditorSection[] {
+  return sections
+    .map((section) => ({
+      ...section,
+      fields: section.fields.filter((field) => !isBlankItemField(field)),
+    }))
+    .filter((section) => section.fields.length > 0);
+}
+
 function sectionsForItemPlaintext(sections: readonly KeyFormEditorSection[]): KeyFormEditorSection[] {
-  return omitBlankExtraWebsiteUrls(sections)
+  return omitBlankItemFields(omitBlankExtraWebsiteUrls(sections))
     .map((section) => ({ ...section, fields: [...section.fields] }))
     .filter((section) => section.fields.length > 0);
+}
+
+function linkedAccountIdsFromSections(sections: readonly KeyFormEditorSection[]): string[] {
+  const signInSection = sections.find((section) => section.id === SIGN_IN_WITH_SECTION_ID);
+  if (!signInSection) {
+    return [];
+  }
+  return signInSection.fields
+    .filter((field) => field.type === "item")
+    .map((field) => (typeof field.value === "string" ? field.value.trim() : ""))
+    .filter((id) => id.length > 0);
 }
 
 const DEFAULT_SECTION_TITLES: Record<string, string> = {
   credentials: "General",
   websites: "Websites",
+  [SIGN_IN_WITH_SECTION_ID]: "Sign in with",
   "api-access": "API Access",
   database: "Database",
   "wifi-router": "Wi‑Fi router",
@@ -55,6 +72,10 @@ const DEFAULT_SECTION_TITLES: Record<string, string> = {
   "bank-details": "Bank details",
   "personal-data": "Personal data",
   "personal-data-work": "Work",
+  "loyalty-card": "Loyalty card",
+  vehicle: "Vehicle",
+  "vehicle-insurance": "Insurance",
+  "travel-booking": "Travel booking",
   wallet: "Wallet",
 };
 
@@ -111,9 +132,19 @@ function fieldValueFromForm(field: KeyFormEditorField): ItemFieldV2["value"] {
       };
     }
     case "multiline-text": {
-      const noteValue: { kind: "note"; note: string; disableClickCopy?: boolean } = { kind: "note", note: raw };
-      if (field.disableClickCopy) {
+      const noteValue: {
+        kind: "note";
+        note: string;
+        disableClickCopy?: boolean;
+        richTextEditor?: boolean;
+      } = { kind: "note", note: raw };
+      if (field.disableClickCopy === false) {
+        noteValue.disableClickCopy = false;
+      } else if (field.disableClickCopy === true) {
         noteValue.disableClickCopy = true;
+      }
+      if (field.richTextEditor === false) {
+        noteValue.richTextEditor = false;
       }
       return noteValue;
     }
@@ -149,6 +180,17 @@ function fieldValueFromForm(field: KeyFormEditorField): ItemFieldV2["value"] {
       };
     case "select":
       return serializeSelectFieldValue(field);
+    case "item": {
+      const itemId = raw.trim();
+      const categoryIds = Array.isArray(field.itemCategoryIds)
+        ? field.itemCategoryIds.map((id) => id.trim()).filter(Boolean)
+        : [];
+      return {
+        kind: "item",
+        ...(itemId ? { itemId } : {}),
+        ...(categoryIds.length > 0 ? { categoryIds } : {}),
+      };
+    }
     default:
       return { kind: "unknown", declaredType: field.type, raw };
   }
@@ -162,11 +204,22 @@ export function keyFormSectionsToItemPlaintext(input: {
   categoryId: string;
   nowMs?: number;
   tags?: readonly string[];
+  /** Optional "Sign in with" target login item id (encrypted payload only). */
+  linkedAccountItemId?: string;
+  /** Optional multi "Sign in with" login item ids (encrypted payload only). */
+  linkedAccountItemIds?: readonly string[];
 }): ItemPlaintextV2 {
   const now = input.nowMs ?? Date.now();
   const sections: ItemSectionV2[] = [];
   const fields: ItemFieldV2[] = [];
   const sectionsToSave = sectionsForItemPlaintext(input.sections);
+  const linkedFromSections = linkedAccountIdsFromSections(sectionsToSave);
+  const linkedAccountFields = linkedAccountFieldsFromIds(
+    linkedFromSections.length > 0
+      ? linkedFromSections
+      : (input.linkedAccountItemIds ??
+          (typeof input.linkedAccountItemId === "string" ? [input.linkedAccountItemId] : undefined)),
+  );
 
   sectionsToSave.forEach((section, sectionIndex) => {
     sections.push({
@@ -199,5 +252,6 @@ export function keyFormSectionsToItemPlaintext(input: {
     sections,
     fields,
     ...(input.tags && input.tags.length > 0 ? { tags: [...input.tags] } : {}),
+    ...linkedAccountFields,
   };
 }

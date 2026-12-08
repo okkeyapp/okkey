@@ -97,6 +97,7 @@ export type VaultAccessMemberRecord = {
 export type VaultAccessInvitationRecord = {
   invitationId: string;
   email: string;
+  deliveryMethod?: "email" | "link";
   role: string | null;
   profileId: string | null;
 };
@@ -226,7 +227,9 @@ export class WorkspaceSharedVaultsService {
         "shared vaults are not available on the current plan",
       );
     }
-    await this.assertSharedVaultQuota(workspaceId, workspace);
+    // Fast-path before validation; the authoritative check runs again inside the
+    // insert transaction after locking the workspace row.
+    await this.assertSharedVaultQuota(workspaceId, workspace, this.db);
     await this.assertVaults(workspaceId, actorId, "post");
 
     const name = input.name.trim();
@@ -283,6 +286,10 @@ export class WorkspaceSharedVaultsService {
     }
 
     return this.db.transaction(async (tx) => {
+      // Serialize concurrent creates for this workspace before counting/inserting.
+      await tx.query("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", [workspaceId]);
+      await this.assertSharedVaultQuota(workspaceId, workspace, tx);
+
       const vaultId = generateEntityId();
       const description = input.description?.trim() ?? "";
       const icon = input.icon?.trim() ?? "";
@@ -566,7 +573,8 @@ export class WorkspaceSharedVaultsService {
 
     const invitationRows = await this.db.query<{
       invitation_id: string;
-      email: string;
+      email: string | null;
+      delivery_method: string;
       role: string | null;
       profile_id: string | null;
     }>(
@@ -574,6 +582,7 @@ export class WorkspaceSharedVaultsService {
         SELECT
           wi.id AS invitation_id,
           wi.email,
+          wi.delivery_method,
           r.name AS role,
           iva.profile_id
         FROM workspace_invitations wi
@@ -584,16 +593,16 @@ export class WorkspaceSharedVaultsService {
         WHERE wi.workspace_id = $2
           AND wi.status = 'pending'
           AND wi.expires_at > now()
-        ORDER BY wi.email ASC
+        ORDER BY wi.delivery_method ASC, COALESCE(wi.email, '') ASC
       `,
       [vaultId, vault.workspaceId],
     );
 
-    const versionRows = await this.db.query<{ current_version: number }>(
-      "SELECT COALESCE(MAX(version), 0) AS current_version FROM events WHERE vault_id = $1",
+    const versionRows = await this.db.query<{ event_version: number }>(
+      "SELECT event_version FROM vaults WHERE id = $1",
       [vaultId],
     );
-    const latestVersion = Number(versionRows[0]?.current_version ?? 0);
+    const latestVersion = Number(versionRows[0]?.event_version ?? 0);
 
     return {
       members: rows.map((row) => ({
@@ -608,7 +617,8 @@ export class WorkspaceSharedVaultsService {
       })),
       invitations: invitationRows.map((row) => ({
         invitationId: row.invitation_id,
-        email: row.email,
+        email: row.email ?? "",
+        deliveryMethod: row.delivery_method === "link" ? ("link" as const) : ("email" as const),
         role: row.role,
         profileId: row.profile_id,
       })),
@@ -849,15 +859,13 @@ export class WorkspaceSharedVaultsService {
   private async assertSharedVaultQuota(
     workspaceId: string,
     workspace: WorkspaceRecord,
+    db: QueryExecutor,
   ): Promise<void> {
-    if (!this.db) {
-      throw new WorkspaceSharedVaultsServiceError("INTERNAL_SERVER_ERROR", 500, "database not configured");
-    }
     const { maxSharedVaults } = workspaceGetPlanQuotaLimits(this.config, workspace);
     if (maxSharedVaults === null) {
       return;
     }
-    const rows = await this.db.query<{ count: string }>(
+    const rows = await db.query<{ count: string }>(
       `
         SELECT COUNT(*)::text AS count
         FROM vaults
@@ -1061,11 +1069,11 @@ export class WorkspaceSharedVaultsService {
       }
     }
 
-    const versionRows = await tx.query<{ current_version: number }>(
-      "SELECT COALESCE(MAX(version), 0) AS current_version FROM events WHERE vault_id = $1",
+    const vaultTip = await tx.query<{ event_version: number }>(
+      "SELECT event_version FROM vaults WHERE id = $1 FOR UPDATE",
       [vaultId],
     );
-    const currentVersion = versionRows[0]?.current_version ?? 0;
+    const currentVersion = Number(vaultTip[0]?.event_version ?? 0);
     if (input.baseVersion !== currentVersion) {
       throw new WorkspaceSharedVaultsServiceError(
         "VERSION_CONFLICT",
@@ -1093,6 +1101,15 @@ export class WorkspaceSharedVaultsService {
         input.clientCreatedAt ?? null,
         nextVersion,
       ],
+    );
+    await tx.query(
+      `
+        UPDATE vaults
+        SET event_version = $2,
+            updated_at = now()
+        WHERE id = $1
+      `,
+      [vaultId, nextVersion],
     );
   }
 }

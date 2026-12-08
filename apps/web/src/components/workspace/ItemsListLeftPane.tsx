@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   FilterIconArchived,
+  FilterIconDeleted,
   FilterIconFavorites,
   KeyFieldCopyIcon,
   ScrollArea,
@@ -24,7 +25,7 @@ import {
   sortIconForValue,
   type OkkeySidebarFolderTreeNode,
 } from "@okkey/ui";
-import type { WebLocale } from "@okkey/i18n";
+import { intlLocaleTag, yearMonthOrder, type WebLocale } from "@okkey/i18n";
 import {
   DEFAULT_WORKSPACE_CAPSULE_POLICIES,
   isCapsuleAllowedForMember,
@@ -45,6 +46,7 @@ import { formatTagSearchQuery, parseTagSearchNeedle, scoreItemsListRecordSearch 
 import { LazyItemRecordFavicon } from "../items/ItemRecordFavicon";
 import { useClientWebsiteIconSrc } from "../../items/faviconMode";
 import DeleteItemsConfirmPopup from "../items/DeleteItemsConfirmPopup";
+import PurgeItemsConfirmPopup from "../items/PurgeItemsConfirmPopup";
 import { isItemCategoryId, itemCategoryIdToPopupSlug } from "../items/itemCategoryCatalog";
 import { useWorkspaceItems } from "../../items/WorkspaceItemsContext";
 import { useWorkspaceVaultProfiles } from "../../items/WorkspaceVaultProfilesContext";
@@ -499,12 +501,13 @@ function alphaGroupKeyAndLabel(title: string, locale: WebLocale): { key: string;
   if (!/\p{L}/u.test(g)) {
     return { key: "#", label: "#" };
   }
-  const loc = locale === "ru" ? "ru" : "en";
+  const loc = intlLocaleTag(locale);
   const label = g.toLocaleUpperCase(loc).normalize("NFC");
   return { key: label, label };
 }
 
-function compareAlphaSectionKeys(a: string, b: string, ascending: boolean): number {
+function compareAlphaSectionKeys(a: string, b: string, ascending: boolean, locale: WebLocale): number {
+  const collatorLocale = intlLocaleTag(locale);
   const rank = (x: string, y: string) => {
     if (x === "#") {
       return y === "#" ? 0 : -1;
@@ -512,7 +515,7 @@ function compareAlphaSectionKeys(a: string, b: string, ascending: boolean): numb
     if (y === "#") {
       return 1;
     }
-    return x.localeCompare(y, "ru", { sensitivity: "base" });
+    return x.localeCompare(y, collatorLocale, { sensitivity: "base" });
   };
   const r = rank(a, b);
   return ascending ? r : -r;
@@ -520,8 +523,8 @@ function compareAlphaSectionKeys(a: string, b: string, ascending: boolean): numb
 
 function formatYearMonthHeading(locale: WebLocale, d: Date): string {
   const y = d.getFullYear();
-  const month = new Intl.DateTimeFormat(locale === "ru" ? "ru" : "en-US", { month: "long" }).format(d);
-  return locale === "ru" ? `${y} ${month}` : `${month} ${y}`;
+  const month = new Intl.DateTimeFormat(intlLocaleTag(locale), { month: "long" }).format(d);
+  return yearMonthOrder(locale) === "year-month" ? `${y} ${month}` : `${month} ${y}`;
 }
 
 function yearMonthKey(d: Date): string {
@@ -630,7 +633,7 @@ function buildSections(sorted: readonly ItemsListRecord[], sort: ItemsListSort, 
     }
   }
   const asc = sort === "name_asc";
-  const keys = [...map.keys()].sort((a, b) => compareAlphaSectionKeys(a, b, asc));
+  const keys = [...map.keys()].sort((a, b) => compareAlphaSectionKeys(a, b, asc, locale));
   return keys.map((key) => {
     const v = map.get(key)!;
     return { key, label: v.label, rows: v.rows };
@@ -733,6 +736,8 @@ export default function ItemsListLeftPane({
     setItemsArchived,
     setItemDeleted,
     setItemsDeleted,
+    purgeItem,
+    purgeItems,
     deletedItemsRetentionDays,
     getItemCreatedByUserId,
   } = useWorkspaceItems();
@@ -793,6 +798,14 @@ export default function ItemsListLeftPane({
   const [deleteConfirm, setDeleteConfirm] = useState<{ kind: "single"; row: ItemsListRecord } | { kind: "bulk" } | null>(
     null,
   );
+  const [purgeConfirm, setPurgeConfirm] = useState<
+    | { kind: "single"; row: ItemsListRecord }
+    | { kind: "bulk"; rows: ItemsListRecord[] }
+    | { kind: "emptyTrash" }
+    | null
+  >(null);
+  const [purging, setPurging] = useState(false);
+  const [purgeError, setPurgeError] = useState<string | null>(null);
 
   const vaultMeta = vaultQ ? vaults.find((v) => v.id === vaultQ) : undefined;
   const folderPath = folderQ ? findWorkspaceFolderPathById(folderTree, folderQ) : "";
@@ -974,6 +987,7 @@ export default function ItemsListLeftPane({
       ),
       canDelete: rowsWithPermits.some(({ row, canDelete }) => canDelete && !row.deleted),
       canRestore: rowsWithPermits.some(({ row, canDelete }) => canDelete && row.deleted),
+      canPurge: rowsWithPermits.some(({ row, canDelete }) => canDelete && row.deleted),
     };
   }, [selectedRows, canPutItem, canDeleteItem, canUseFunction, getItemCreatedByUserId]);
 
@@ -1087,6 +1101,66 @@ export default function ItemsListLeftPane({
         deleteSelectedItems(true);
       }
       setDeleteConfirm(null);
+    })();
+  };
+
+  const requestPurgeRow = (row: ItemsListRecord) => {
+    if (!row.deleted || !rowActionPermits(row).canDelete) {
+      return;
+    }
+    setPurgeError(null);
+    setPurgeConfirm({ kind: "single", row });
+  };
+
+  const purgeableTrashRows = useMemo(
+    () =>
+      filter === "recently_deleted"
+        ? filterItems(records, "recently_deleted").filter((row) => rowActionPermits(row).canDelete)
+        : [],
+    // rowActionPermits closes over canDeleteItem / getItemCreatedByUserId — refresh with records.
+    [filter, records, canDeleteItem, getItemCreatedByUserId],
+  );
+
+  const requestEmptyTrash = () => {
+    if (!purgeableTrashRows.length) {
+      return;
+    }
+    setPurgeError(null);
+    setPurgeConfirm({ kind: "emptyTrash" });
+  };
+
+  const confirmPendingPurge = () => {
+    if (!purgeConfirm || purging) {
+      return;
+    }
+    void (async () => {
+      if (!(await requestZoneUnlock("deletion", { persist: false }))) {
+        return;
+      }
+      setPurging(true);
+      setPurgeError(null);
+      try {
+        if (purgeConfirm.kind === "single") {
+          const row = purgeConfirm.row;
+          await purgeItem(row.id);
+          setSearchParams((prev) => withoutOpenItemQueryParam(prev, [row.id]), { replace: true });
+        } else if (purgeConfirm.kind === "bulk") {
+          const itemIds = purgeConfirm.rows.map((row) => row.id);
+          await finishBulkSelection(async () => {
+            await purgeItems(itemIds);
+            setSearchParams((prev) => withoutOpenItemQueryParam(prev, itemIds), { replace: true });
+          });
+        } else {
+          const itemIds = purgeableTrashRows.map((row) => row.id);
+          await purgeItems(itemIds);
+          setSearchParams((prev) => withoutOpenItemQueryParam(prev, itemIds), { replace: true });
+        }
+        setPurgeConfirm(null);
+      } catch {
+        setPurgeError(t("web.purgeItemsConfirmPopup.error"));
+      } finally {
+        setPurging(false);
+      }
     })();
   };
 
@@ -1249,12 +1323,12 @@ export default function ItemsListLeftPane({
                 variant="ghost"
                 aria-label={t("web.items.list.sortAria")}
                 className={cn(
-                  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-0 bg-slate-100 p-0 text-foreground shadow-none dark:bg-muted",
+                  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border-0 bg-muted p-0 text-foreground shadow-none dark:bg-muted",
                   mutedSurfaceHoverBgClassName,
                   "hover:text-foreground",
-                  "focus-visible:shadow-[0_0_0_2px_hsl(var(--accent)_/_0.35)]",
+                  "focus-visible:shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
                   mutedSurfaceOpenBgClassName,
-                  "data-[state=open]:shadow-[0_0_0_2px_hsl(var(--accent)_/_0.35)]",
+                  "data-[state=open]:shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
                 )}
               >
                 {sortIconForValue(sort)}
@@ -1334,7 +1408,7 @@ export default function ItemsListLeftPane({
                           className={cn(
                             "group relative z-0 flex h-[60px] w-full items-center gap-0 rounded-lg transition-colors",
                             "hover:bg-muted/60",
-                            rowActive && "z-[1] bg-muted/80 shadow-[0_0_0_2px_hsl(var(--accent)_/_0.4)]",
+                            rowActive && "z-[1] bg-muted/80 shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
                           )}
                         >
                           <button
@@ -1495,6 +1569,15 @@ export default function ItemsListLeftPane({
                                             </span>
                                           </DropdownMenuItem>
                                         ) : null}
+                                        {showDelete && row.deleted ? (
+                                          <DropdownMenuItem
+                                            className="gap-2 text-destructive data-[highlighted]:bg-destructive/15 data-[highlighted]:text-destructive"
+                                            onSelect={() => requestPurgeRow(row)}
+                                          >
+                                            <IconDelete16 />
+                                            <span>{t("web.items.menu.deletePermanently")}</span>
+                                          </DropdownMenuItem>
+                                        ) : null}
                                       </>
                                     );
                                   })()}
@@ -1598,8 +1681,45 @@ export default function ItemsListLeftPane({
                   <span>{t("web.items.menu.restore")}</span>
                 </DropdownMenuItem>
               ) : null}
+              {selectedActions.canPurge ? (
+                <DropdownMenuItem
+                  className="gap-2 text-destructive data-[highlighted]:bg-destructive/15 data-[highlighted]:text-destructive"
+                  onSelect={() => {
+                    const rows = selectedRows.filter(
+                      (row) => rowActionPermits(row).canDelete && row.deleted,
+                    );
+                    if (!rows.length) {
+                      return;
+                    }
+                    setPurgeError(null);
+                    setPurgeConfirm({ kind: "bulk", rows });
+                  }}
+                >
+                  <IconDelete16 />
+                  <span>{t("web.items.menu.deletePermanently")}</span>
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
+        </div>
+      ) : filter === "recently_deleted" && purgeableTrashRows.length > 0 ? (
+        <div
+          className={cn(
+            stickyFooterSurfaceClassName,
+            stickyFooterShadowClassName(listScrollEdges.fromBottom),
+            "flex shrink-0 items-center justify-end border-t border-border px-2 py-2",
+          )}
+        >
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="ms-auto shrink-0 gap-2"
+            onClick={requestEmptyTrash}
+          >
+            <FilterIconDeleted className="size-4 shrink-0" />
+            {t("web.items.list.emptyTrash")}
+          </Button>
         </div>
       ) : null}
 
@@ -1610,6 +1730,27 @@ export default function ItemsListLeftPane({
         t={t}
         onClose={() => setDeleteConfirm(null)}
         onConfirm={confirmPendingDelete}
+      />
+      <PurgeItemsConfirmPopup
+        open={purgeConfirm !== null}
+        mode={
+          purgeConfirm?.kind === "emptyTrash"
+            ? "emptyTrash"
+            : purgeConfirm?.kind === "bulk"
+              ? "multiple"
+              : "single"
+        }
+        purging={purging}
+        errorMessage={purgeError}
+        t={t}
+        onClose={() => {
+          if (purging) {
+            return;
+          }
+          setPurgeConfirm(null);
+          setPurgeError(null);
+        }}
+        onConfirm={confirmPendingPurge}
       />
     </div>
   );

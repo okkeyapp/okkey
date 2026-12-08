@@ -73,7 +73,7 @@ If you do not have `psql` or `redis-cli` installed, the repo wrappers talk to th
 ./scripts/redis-cli --help
 ```
 
-The browser extension is in `apps/extension`. It is not part of the v1.0.0-beta.2 container release. Local commands that exist today:
+The browser extension is in `apps/extension`. It is not part of the v1.0.0-beta.4 container release. Local commands that exist today:
 
 ```bash
 yarn dev:extension

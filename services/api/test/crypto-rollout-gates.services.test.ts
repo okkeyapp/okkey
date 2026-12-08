@@ -53,6 +53,7 @@ test("registration gate blocks write path and emits blocked metric", async () =>
     } as never,
     users: {
       findByEmail: async () => null,
+      hasAnyUsers: async () => false,
     },
     postgres: {
       transaction: async () => {
@@ -120,7 +121,9 @@ test("capsule gate blocks create path and emits blocked metric", async () => {
       },
     },
     redis: {
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     objectStorage: {

@@ -8,6 +8,10 @@ import { RegistrationService } from "./registration/service.ts";
 import { createServer } from "node:http";
 import { createApiApp } from "./app.ts";
 import { isEnterpriseBackendLoadable, loadConfig } from "./config.ts";
+import { effectiveDeploymentMode } from "./deployment-mode.ts";
+import { isEnterpriseModulesEntitlementActive } from "./plan-entitlements.ts";
+import { ensureSelfHostedInstanceWorkspace } from "./setup/ensure-instance-workspace.ts";
+import { hasSelfHostedInstanceAccess } from "./setup/instance-access.ts";
 import { RedisDeviceBindChallengeStore } from "./device/bind-challenge-store.ts";
 import { DeviceApprovalStatusService } from "./device/approval-status.ts";
 import { DeviceService } from "./device/service.ts";
@@ -35,7 +39,10 @@ import { PasskeyDeviceApprovalService } from "./webauthn/passkey-device-approval
 import { WebAuthnCredentialsRepository } from "./webauthn/repository.ts";
 import { VaultUnlockBootstrapService } from "./account/vault-unlock-bootstrap.ts";
 import { VaultService } from "./vault/service.ts";
-import { VaultSharingService } from "./vault-sharing/service.ts";
+import {
+  pickVaultSharingRuntimeConfig,
+  VaultSharingService,
+} from "./vault-sharing/service.ts";
 import { ItemCategoryPreferencesService } from "./item-category-preferences/service.ts";
 import { ItemTemplatesService } from "./item-templates/service.ts";
 import { ItemPurgeService } from "./item-purge/service.ts";
@@ -48,9 +55,13 @@ import { PlanChangeRequestService } from "./plan-change-request/service.ts";
 import { WorkspaceBuiltInRolesService } from "./workspace-roles/list-service.ts";
 import { WorkspaceBuiltInProfilesService } from "./workspace-profiles/list-service.ts";
 import { WorkspaceMeVaultProfilesService } from "./routes/workspace-me-vault-profiles.ts";
-import { WorkspaceMembersService } from "./workspace-members/service.ts";
+import {
+  WorkspaceMembersService,
+  type InviteRegistrationResolve,
+} from "./workspace-members/service.ts";
 import { WorkspaceSharedVaultsService } from "./workspace-shared-vaults/service.ts";
 import { loadEnterprisePlugins } from "./plugins/load-enterprise-plugins.ts";
+import { notifyPluginsOutboundMailActivated } from "./plugins/outbound-mail.ts";
 import {
   KeyFieldFileStorage,
   loadKeyFieldFileStorageConfigFromEnv,
@@ -80,6 +91,8 @@ async function main(): Promise<void> {
   });
   // Lazily bound after WorkspaceMembersService is constructed (pending-invite flush on SMTP activate).
   let deliverPendingInvites: (() => Promise<void>) | null = null;
+  // Lazily bound after enterprise plugins load (same moment as pending-invite flush).
+  let notifyOutboundMailActivated: (() => Promise<void>) | null = null;
   const mailSettings = new MailSettingsService({
     store: new PostgresServerMailSettingsStore(storage.postgres),
     config,
@@ -92,6 +105,9 @@ async function main(): Promise<void> {
     onSmtpActivated: async () => {
       if (deliverPendingInvites) {
         await deliverPendingInvites();
+      }
+      if (notifyOutboundMailActivated) {
+        await notifyOutboundMailActivated();
       }
     },
   });
@@ -109,12 +125,63 @@ async function main(): Promise<void> {
     provider: config.emailProvider,
     deliveryMode: config.emailDeliveryMode,
   });
+  // Lazily bound after SetupService is constructed (invite-only + empty-catalog gate).
+  let setupServiceRef: import("./setup/service.ts").SetupService | null = null;
+  // Bound after WorkspaceMembersService exists (invite-link registration OTP skip).
+  let resolveInviteRegistration:
+    | ((rawToken: string, email: string) => Promise<InviteRegistrationResolve>)
+    | null = null;
+  // Bound after WorkspaceMembersService exists (email-invite OTP → instance token hash).
+  let resolvePendingInstanceInviteTokenHash:
+    | ((email: string) => Promise<string | null>)
+    | null = null;
   const authService = new AuthService({
     redis: storage.redis,
     users: storage.repositories.users,
     emailTemplates,
     config,
     resolveEmailDeliverable: () => mailSettings.isOutboundActive(),
+    resolveRegistrationAllowed: async (email) => {
+      if (!(await storage.repositories.users.hasAnyUsers())) {
+        // Empty catalog: first owner must use the setup wizard, not email OTP.
+        return effectiveDeploymentMode(config) !== "self_hosted";
+      }
+      if (!setupServiceRef) {
+        return true;
+      }
+      if (effectiveDeploymentMode(config) === "self_hosted") {
+        // Reject at email start unless there is exactly one pending invite to the
+        // instance workspace (email invites without the link).
+        if (!resolvePendingInstanceInviteTokenHash) {
+          return false;
+        }
+        return (await resolvePendingInstanceInviteTokenHash(email)) != null;
+      }
+      const mode = await setupServiceRef.getRegistrationMode();
+      if (mode === "open") {
+        return true;
+      }
+      // Email invites only here — invite *links* are authorized earlier via
+      // resolveInviteRegistration / tryInviteRegistrationSkip (no email on the row).
+      return setupServiceRef.hasPendingInvitation(email);
+    },
+    resolveInviteRegistration: async (rawToken, email) => {
+      if (!resolveInviteRegistration) {
+        return { outcome: "not_found" };
+      }
+      return resolveInviteRegistration(rawToken, email);
+    },
+    resolveInstanceLoginAllowed: async (userId) =>
+      hasSelfHostedInstanceAccess(storage.postgres, {
+        deploymentMode: effectiveDeploymentMode(config),
+        userId,
+      }),
+    resolvePendingInstanceInviteTokenHash: async (email) => {
+      if (!resolvePendingInstanceInviteTokenHash) {
+        return null;
+      }
+      return resolvePendingInstanceInviteTokenHash(email);
+    },
   });
   const emailChangeService = new EmailChangeService({
     redis: storage.redis,
@@ -126,6 +193,11 @@ async function main(): Promise<void> {
   const sessionService = new SessionService({
     sessions: storage.repositories.sessions,
     config,
+    assertInstanceAccess: async (userId) =>
+      hasSelfHostedInstanceAccess(storage.postgres, {
+        deploymentMode: effectiveDeploymentMode(config),
+        userId,
+      }),
   });
   const extensionAuthService = new ExtensionAuthService({
     redis: storage.redis,
@@ -167,7 +239,7 @@ async function main(): Promise<void> {
   const vaultSharingService = new VaultSharingService({
     db: storage.postgres,
     vaults: storage.repositories.vaults,
-    config,
+    config: pickVaultSharingRuntimeConfig(config),
     log: logger,
   });
   const vaultService = new VaultService({
@@ -203,7 +275,7 @@ async function main(): Promise<void> {
     salesEmail: config.salesEmail,
     salesEmailDeliverable: isOutboundEmailDeliverable(config),
     resolveSalesEmailDeliverable: () => mailSettings.isOutboundActive(),
-    deploymentMode: config.deploymentMode,
+    deploymentMode: () => effectiveDeploymentMode(config),
     publicAppBaseUrl: config.publicAppBaseUrl,
     resolvePublicAppBaseUrl: () => mailSettings.publicAppBaseUrl(),
   });
@@ -222,9 +294,39 @@ async function main(): Promise<void> {
     storage.repositories.workspaces,
     storage.postgres,
   );
+  if (config.enterpriseModulesUnknownTokens.length > 0) {
+    logger.warn(
+      "ENTERPRISE_MODULES contains unknown module ids; they are ignored and do not enable anything extra",
+      {
+        unknownTokens: config.enterpriseModulesUnknownTokens,
+      },
+    );
+  }
+  if (
+    config.deploymentModeRequested === "saas" &&
+    config.hostedDeploymentConfirmed !== true
+  ) {
+    logger.warn(
+      "OKKEY_DEPLOYMENT_MODE requests hosted mode; running as self-hosted until the loaded plugin confirms a signed hosted token",
+      {
+        deploymentModeRequested: config.deploymentModeRequested,
+        deploymentMode: config.deploymentMode,
+      },
+    );
+  }
+  if (config.enterpriseModulesRequested) {
+    logger.warn(
+      "ENTERPRISE_MODULES is set; it no longer enables optional modules on its own. Modules stay off until the loaded plugin confirms a verified license",
+      {
+        enterpriseModulesPath: config.enterpriseModulesPath,
+        loadable: isEnterpriseBackendLoadable(config.enterpriseModulesPath),
+        pluginLoadable: config.enterpriseModulesEnabled,
+      },
+    );
+  }
   if (config.enterpriseModulesRequested && !config.enterpriseModulesEnabled) {
     logger.warn(
-      "ENTERPRISE_MODULES=true but enterprise backend is not loadable; continuing as FREE",
+      "ENTERPRISE_MODULES is set but enterprise backend is not loadable; continuing without optional modules",
       {
         enterpriseModulesPath: config.enterpriseModulesPath,
         loadable: isEnterpriseBackendLoadable(config.enterpriseModulesPath),
@@ -237,9 +339,14 @@ async function main(): Promise<void> {
       enterpriseModulesPath: config.enterpriseModulesPath,
       error: enterpriseLoad.loadError,
     });
-    config = { ...config, enterpriseModulesEnabled: false };
+    // Mutate in place so services that already hold this config object stay
+    // consistent (do not replace the shared reference with a spread copy).
+    config.enterpriseModulesEnabled = false;
   }
   const enterprisePlugins = enterpriseLoad.plugins;
+  notifyOutboundMailActivated = async () => {
+    await notifyPluginsOutboundMailActivated(enterprisePlugins, logger);
+  };
   const workspaceSharedVaultsService = new WorkspaceSharedVaultsService({
     vaults: storage.repositories.vaults,
     workspaces: storage.repositories.workspaces,
@@ -294,25 +401,58 @@ async function main(): Promise<void> {
     resolveOutboundMailActive: () => mailSettings.isOutboundActive(),
     logger,
     config,
+    deploymentMode: () => effectiveDeploymentMode(config),
     workspaceKeys: workspaceKeyService,
+  });
+  resolveInviteRegistration = (rawToken, email) =>
+    workspaceMembersService.resolveInviteForRegistration(rawToken, email);
+  resolvePendingInstanceInviteTokenHash = (email) =>
+    workspaceMembersService.findSinglePendingInstanceInviteTokenHash(email);
+  registrationService.setConsumeInviteDuringRegistration(async (tx, input) => {
+    const accepted = await workspaceMembersService.acceptInvitationForRegistrationInTx(
+      tx,
+      input,
+    );
+    return { workspaceId: accepted.workspaceId, vaultId: accepted.vaultId };
   });
   deliverPendingInvites = async () => {
     const result = await workspaceMembersService.deliverPendingInvitationEmails();
     logger.info("pending invitation emails delivered after SMTP activate", result);
   };
+  const { SetupService } = await import("./setup/service.ts");
+  const { PostgresServerInstanceSettingsStore } = await import("./setup/store.ts");
+  const setupService = new SetupService({
+    redis: storage.redis,
+    users: storage.repositories.users,
+    instanceSettings: new PostgresServerInstanceSettingsStore(storage.postgres),
+    mailSettings,
+    authService,
+    sessionService,
+    workspaceSettings: workspaceSettingsService,
+    workspaceMembers: workspaceMembersService,
+    postgres: storage.postgres,
+    config: {
+      get deploymentMode() {
+        return effectiveDeploymentMode(config);
+      },
+      nodeEnv: config.nodeEnv,
+      registrationAuthStateTtlSeconds: config.registrationAuthStateTtlSeconds,
+      sessionTtlSeconds: config.sessionTtlSeconds,
+      setupCodePlaintext: (process.env.OKKEY_SETUP_CODE ?? "").trim() || undefined,
+      setupCodeHash: (process.env.OKKEY_SETUP_CODE_HASH ?? "").trim() || undefined,
+    },
+    logger,
+  });
+  setupServiceRef = setupService;
+  await ensureSelfHostedInstanceWorkspace({
+    db: storage.postgres,
+    deploymentMode: effectiveDeploymentMode(config),
+    logger,
+  });
+  await setupService.ensureBootstrapCode();
   const vaultUnlockBootstrapService = new VaultUnlockBootstrapService({
     users: storage.repositories.users,
     devices: storage.repositories.devices,
-  });
-  const syncService = new SyncService({
-    vaults: storage.repositories.vaults,
-    events: storage.repositories.events,
-    softDeletes: storage.repositories.vaultItemSoftDeletes,
-    users: storage.repositories.users,
-    workspaces: storage.repositories.workspaces,
-    storageQuota,
-    config,
-    log: logger,
   });
   const workspacePersonalSyncService = new WorkspacePersonalSyncService({
     workspaces: storage.repositories.workspaces,
@@ -410,6 +550,17 @@ async function main(): Promise<void> {
     softDeletes: storage.repositories.vaultItemSoftDeletes,
     attachments: attachmentService,
   });
+  const syncService = new SyncService({
+    vaults: storage.repositories.vaults,
+    events: storage.repositories.events,
+    softDeletes: storage.repositories.vaultItemSoftDeletes,
+    itemPurge: itemPurgeService,
+    users: storage.repositories.users,
+    workspaces: storage.repositories.workspaces,
+    storageQuota,
+    config,
+    log: logger,
+  });
   if (enterprisePlugins.length > 0) {
     logger.info("enterprise modules loaded", {
       plugins: enterprisePlugins.map((plugin) => plugin.id),
@@ -449,12 +600,20 @@ async function main(): Promise<void> {
     attachmentService,
     itemFaviconService,
     mailSettingsService: mailSettings,
+    setupService,
+    assertUserInstanceAccess: async (userId) =>
+      hasSelfHostedInstanceAccess(storage.postgres, {
+        deploymentMode: effectiveDeploymentMode(config),
+        userId,
+      }),
   }, {
     enterprisePlugins,
     postgres: storage.postgres,
     workspacesRepository: storage.repositories.workspaces,
     vaultsRepository: storage.repositories.vaults,
     emailTemplates,
+    emailSender,
+    usersFindByEmail: (email) => storage.repositories.users.findByEmail(email),
     publicAppBaseUrl: config.publicAppBaseUrl,
     redis: storage.redis,
     geoIp,
@@ -463,11 +622,17 @@ async function main(): Promise<void> {
   await whenCapsuleAccessSettingsBound();
 
   // Public capability probe for web/UI flag sync (registered here to avoid touching app.ts).
-  const enterpriseModulesActive = config.enterpriseModulesEnabled;
+  // Fail-closed: modules active only after the plugin confirms a verified license.
+  // deploymentMode is the effective mode (hosted only after plugin confirmation).
+  // enterpriseLicenseManagementAvailable = sibling plugin loaded (does not unlock modules).
+  const enterpriseModulesActive = () => isEnterpriseModulesEntitlementActive(config);
+  const enterpriseLicenseManagementAvailable = () => config.enterpriseModulesEnabled === true;
+  const publicDeploymentMode = () => effectiveDeploymentMode(config);
   app.route("GET", "/public/features", async (ctx) => {
     json(ctx.res, 200, {
-      enterpriseModulesActive,
-      deploymentMode: config.deploymentMode,
+      enterpriseModulesActive: enterpriseModulesActive(),
+      enterpriseLicenseManagementAvailable: enterpriseLicenseManagementAvailable(),
+      deploymentMode: publicDeploymentMode(),
       requestId: ctx.requestId,
     });
   });
@@ -478,8 +643,12 @@ async function main(): Promise<void> {
       nodeEnv: config.nodeEnv,
       port: config.port,
       logLevel: config.logLevel,
-      enterpriseModulesActive,
+      enterpriseModulesActive: enterpriseModulesActive(),
       enterpriseModulesRequested: config.enterpriseModulesRequested,
+      enterpriseLicenseVerified: config.enterpriseLicenseVerified,
+      deploymentMode: publicDeploymentMode(),
+      deploymentModeRequested: config.deploymentModeRequested,
+      hostedDeploymentConfirmed: config.hostedDeploymentConfirmed,
     });
   });
 

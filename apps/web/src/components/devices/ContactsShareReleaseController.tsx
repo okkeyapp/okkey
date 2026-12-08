@@ -1,4 +1,5 @@
 import { createBearerApiClient } from "@okkey/api";
+import { intlLocaleTag } from "@okkey/i18n";
 import {
   base64ToBytes,
   unsealContactShare,
@@ -22,7 +23,7 @@ import { useAuthVault } from "../../auth/AuthVaultContext";
 import { readVaultBundle } from "../../auth/localVaultBundle";
 import { readStoredLocale } from "../../locale/localeStorage";
 import { useLocale } from "../../locale/LocaleContext";
-import { webEnterpriseModulesActive } from "../../workspace/planEntitlements";
+import { webDeploymentMode, webEnterpriseModulesActive } from "../../workspace/planEntitlements";
 import {
   MemberFavicon,
   memberDisplayName,
@@ -42,7 +43,7 @@ function formatAbsoluteDate(iso: string, locale: string): string {
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  return new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-US", {
+  return new Intl.DateTimeFormat(intlLocaleTag(locale), {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -56,9 +57,10 @@ function formatAbsoluteDate(iso: string, locale: string): string {
  * (owner card matches MembersListCard).
  */
 export default function ContactsShareReleaseController() {
-  // Vite may load EE UI while API modules are off — gate polls on /public/features.
+  // Layout gates by plan_tier (hosted) or modules (self-host). Keep that split here.
   const enterpriseEnabled =
-    Boolean(accountRecoveryModule.ContactsRestorePanel) && webEnterpriseModulesActive();
+    Boolean(accountRecoveryModule.ContactsRestorePanel) &&
+    (webDeploymentMode() === "saas" || webEnterpriseModulesActive());
   const { t, locale } = useLocale();
   const { accessToken, userId, vaultUnlocked, vaultKey } = useAuthVault();
   const [pending, setPending] = useState<EnterpriseContactRecoveryRequestDto[]>([]);
@@ -174,18 +176,17 @@ export default function ContactsShareReleaseController() {
       header={t("account.restore.enterprise.contacts.popup.title")}
       width={520}
       closeDisabled
+      closeOnEscape={false}
       closeLabel={t("web.capsules.approval.closeLabel")}
       footer={
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            className="gap-2"
-            disabled={resolving}
-            onClick={() => void release()}
-          >
-            {t("account.restore.enterprise.contacts.release")}
-          </Button>
-        </div>
+        <Button
+          type="button"
+          className="gap-2 max-sm:w-full"
+          disabled={resolving}
+          onClick={() => void release()}
+        >
+          {t("account.restore.enterprise.contacts.release")}
+        </Button>
       }
     >
       <div className="flex flex-col gap-4 text-sm">

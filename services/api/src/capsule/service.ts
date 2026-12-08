@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   isCapsuleAllowedForMember,
   isCapsuleTypeAllowed,
@@ -18,7 +18,17 @@ import {
 } from "@okkey/types";
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import { getCapsuleAccessSettingsProvider } from "./access-settings-provider.ts";
+import { parseGuestSessionId } from "./guest-session-id.ts";
 import type { ApiConfig } from "../config.ts";
+import {
+  createCapsuleCrypto,
+  hashPassword,
+  hashRecipient,
+  normalizeEmail,
+  passwordsMatch,
+  type CapsuleCrypto,
+  type CapsulePasswordPolicy,
+} from "./access-crypto.ts";
 import { workspaceHasPlanFeature, workspacePlanFeatureWriteDecision } from "../plan-entitlements.ts";
 import {
   PlanQuotaExceededError,
@@ -48,6 +58,7 @@ import {
   serializeEncryptedBlobToStorage,
   type EncryptedBlob,
 } from "../crypto/encrypted-blob.ts";
+import { incrementFixedWindow } from "../storage/fixed-window-counter.ts";
 import type { QueryExecutor } from "../storage/postgres.ts";
 import type { ObjectStorage } from "../storage/object-storage.ts";
 import type { UsersRepository } from "../storage/repositories.ts";
@@ -86,8 +97,10 @@ export interface CapsuleServiceDeps {
     transaction<T>(fn: (tx: QueryExecutor) => Promise<T>): Promise<T>;
   };
   redis: {
+    setIfNotExistsWithTtl(key: string, value: string, ttlSeconds: number): Promise<boolean>;
     incr(key: string): Promise<number>;
     expire(key: string, seconds: number): Promise<boolean>;
+    ttl(key: string): Promise<number>;
   };
   config: Pick<
     ApiConfig,
@@ -102,7 +115,11 @@ export interface CapsuleServiceDeps {
     | "cryptoRolloutStopWritePaths"
     | "trustedProxyHops"
     | "deploymentMode"
+    | "deploymentModeRequested"
+    | "hostedDeploymentConfirmed"
     | "enterpriseModulesEnabled"
+    | "enterpriseLicenseVerified"
+    | "enterpriseLicenseLapsed"
   >;
   users?: Pick<UsersRepository, "findById">;
   objectStorage: Pick<ObjectStorage, "putObject" | "getObject" | "deleteObject">;
@@ -135,11 +152,7 @@ interface CapsuleRow {
   updated_at: string;
 }
 
-interface PasswordPolicy {
-  kdf: "scrypt-v1";
-  salt: string;
-  hash: string;
-}
+type PasswordPolicy = CapsulePasswordPolicy;
 
 interface CapsuleAccessPolicy {
   password?: PasswordPolicy;
@@ -196,22 +209,20 @@ export class CapsuleService {
   private readonly storageQuota: CapsuleServiceDeps["storageQuota"];
   private readonly geoIp?: GeoIpLookup;
   private readonly log: Logger | undefined;
+  private readonly capsuleCrypto: CapsuleCrypto;
 
   constructor(deps: CapsuleServiceDeps) {
     this.db = deps.db;
     this.redis = deps.redis;
-    this.config = {
-      ...deps.config,
-      cryptoRolloutMode: deps.config.cryptoRolloutMode ?? "compat",
-      cryptoRolloutEnabled: deps.config.cryptoRolloutEnabled ?? true,
-      cryptoRolloutState: deps.config.cryptoRolloutState ?? "resume",
-      cryptoRolloutStopWritePaths: deps.config.cryptoRolloutStopWritePaths ?? [],
-    };
+    // Hold the shared config object (not a spread snapshot). License /
+    // deployment flags are mutated after construction by the plugin hooks.
+    this.config = deps.config;
     this.users = deps.users;
     this.objectStorage = deps.objectStorage;
     this.storageQuota = deps.storageQuota;
     this.geoIp = deps.geoIp;
     this.log = deps.log;
+    this.capsuleCrypto = createCapsuleCrypto(this.config.sessionSecret);
   }
 
   async resolveRequesterContext(input: {
@@ -964,6 +975,12 @@ export class CapsuleService {
   ): Promise<OpenCapsuleResponse> {
     await this.consumeOpenRateLimit(requestIp);
     assertSafeCapsuleKeyTransportMode(keyTransportMode);
+    const guestSession = parseGuestSessionId(guestSessionId);
+    if (guestSession.kind === "invalid") {
+      throw new CapsuleServiceError("INVALID_GUEST_SESSION_ID", 400, "guestSessionId is invalid");
+    }
+    const normalizedGuestSessionId =
+      guestSession.kind === "value" ? guestSession.id : undefined;
     let sessionRecipientEmail = recipientEmail;
     if (requesterUserId && this.users) {
       const requester = await this.users.findById(requesterUserId);
@@ -994,7 +1011,7 @@ export class CapsuleService {
         recipientEmail: sessionRecipientEmail,
         approvalToken,
         requesterUserId,
-        guestSessionId,
+        guestSessionId: normalizedGuestSessionId,
         requestIp,
       });
 
@@ -1315,10 +1332,11 @@ export class CapsuleService {
 
   private async consumeOpenRateLimit(requestIp: string): Promise<void> {
     const key = `capsule:open:ip:${requestIp}`;
-    const count = await this.redis.incr(key);
-    if (count === 1) {
-      await this.redis.expire(key, this.config.capsuleRateLimitWindowSeconds);
-    }
+    const count = await incrementFixedWindow(
+      this.redis,
+      key,
+      this.config.capsuleRateLimitWindowSeconds,
+    );
     if (count > this.config.capsuleOpenRateLimitPerIp) {
       throw new CapsuleServiceError("RATE_LIMITED", 429, "rate limited");
     }
@@ -1414,7 +1432,7 @@ export class CapsuleService {
         mode: args.mode,
         actorId: args.actorId,
         policies: args.policies,
-        sessionSecret: this.config.sessionSecret,
+        crypto: this.capsuleCrypto,
         input,
         existing: args.existing,
       });
@@ -1476,13 +1494,11 @@ export class CapsuleService {
           error.code === "CAPSULE_PASSWORD_INVALID" &&
           capsule.password_attempt_limit
         ) {
-          const attempts = await this.redis.incr(`capsule:password:${capsule.id}:${input.requestIp}`);
-          if (attempts === 1) {
-            await this.redis.expire(
-              `capsule:password:${capsule.id}:${input.requestIp}`,
-              this.config.capsuleRateLimitWindowSeconds,
-            );
-          }
+          const attempts = await incrementFixedWindow(
+            this.redis,
+            `capsule:password:${capsule.id}:${input.requestIp}`,
+            this.config.capsuleRateLimitWindowSeconds,
+          );
           if (attempts >= capsule.password_attempt_limit) {
             throw new CapsuleServiceError(
               "CAPSULE_PASSWORD_ATTEMPTS_EXCEEDED",
@@ -1517,7 +1533,7 @@ export class CapsuleService {
       requesterUserId: input.requesterUserId,
       guestSessionId: input.guestSessionId,
       requestIp: input.requestIp,
-      sessionSecret: this.config.sessionSecret,
+      crypto: this.capsuleCrypto,
       redis: this.redis,
       passwordAttemptWindowSeconds: this.config.capsuleRateLimitWindowSeconds,
     });
@@ -2024,9 +2040,7 @@ function validatePassword(capsule: CapsuleRow, password: string | undefined, sec
       "password required",
     );
   }
-  const expected = Buffer.from(policy.password.hash, "base64");
-  const actual = Buffer.from(hashPassword(password, policy.password.salt, secret), "base64");
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+  if (!passwordsMatch(policy.password.hash, hashPassword(password, policy.password.salt, secret))) {
     throw new CapsuleServiceError("CAPSULE_PASSWORD_INVALID", 403, "password invalid");
   }
 }
@@ -2087,20 +2101,6 @@ function validateRecipient(
       "recipient is not allowed",
     );
   }
-}
-
-function hashPassword(password: string, saltBase64: string, secret: string): string {
-  const salt = Buffer.from(saltBase64, "base64");
-  const derived = scryptSync(password, Buffer.concat([salt, createHash("sha256").update(secret).digest()]), 32);
-  return Buffer.from(derived).toString("base64");
-}
-
-function normalizeEmail(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function hashRecipient(email: string, secret: string): string {
-  return createHash("sha256").update(`capsule-recipient:${email}:${secret}`).digest("base64");
 }
 
 function parseUserAgent(userAgent: string | undefined): { deviceLabel: string; platform: string } {

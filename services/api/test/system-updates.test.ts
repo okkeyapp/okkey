@@ -7,7 +7,12 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { HttpApp } from "../src/http.ts";
-import { feedRequestUrl, fetchUpdateFeed } from "../src/system-updates/feed.ts";
+import {
+  downloadSignedPackage,
+  feedRequestUrl,
+  fetchUpdateFeed,
+  headersForSameOriginRequest,
+} from "../src/system-updates/feed.ts";
 import {
   generateUpdateKeyPair,
   parseUpdateFeed,
@@ -17,6 +22,7 @@ import {
 } from "../src/system-updates/package-format.ts";
 import { createHttpUpdateAgentClient } from "../src/system-updates/agent-client.ts";
 import {
+  buildFeedRequestHeaders,
   createSystemUpdateService,
   visibleUpdates,
   type UpdateAgentClient,
@@ -25,10 +31,12 @@ import {
 import { compareVersions, coreSatisfiesMinimum, shouldShowUpdate } from "../src/system-updates/versions.ts";
 import {
   applyVerifiedCorePackage,
+  imageRepository,
   removeEnvValue,
   setEnvValue,
   type UpdateApplyEngine,
 } from "../src/update-agent/apply.ts";
+import type { VerifiedImageDigests } from "../src/update-agent/cosign-verify.ts";
 import {
   buildReplaceCreateBody,
   composeReplaceEnv,
@@ -372,6 +380,494 @@ test("one feed can fail while the other component still reports an update", asyn
     member.components.map((row) => row.component),
     ["okkey"],
   );
+});
+
+test("status and apply build identical feed request headers", () => {
+  const options = {
+    enterpriseFeedUrl: "http://license.internal/enterprise.json",
+    enterpriseLicenseKey: "license-key-for-headers",
+  };
+  const feedUrl = "http://license.internal/enterprise.json";
+  const statusHeaders = buildFeedRequestHeaders(feedUrl, options);
+  const applyHeaders = buildFeedRequestHeaders(feedUrl, options);
+  assert.deepEqual(statusHeaders, applyHeaders);
+  assert.deepEqual(statusHeaders, { "X-Okkey-License-Key": "license-key-for-headers" });
+  assert.equal(buildFeedRequestHeaders(feedUrl, { ...options, enterpriseLicenseKey: "" }), undefined);
+  assert.equal(buildFeedRequestHeaders(feedUrl, { ...options, enterpriseLicenseKey: "   " }), undefined);
+  assert.equal(
+    buildFeedRequestHeaders("http://cdn.example/package.okpkg", options),
+    undefined,
+  );
+  assert.deepEqual(
+    buildFeedRequestHeaders("http://license.internal/packages/enterprise.okpkg", options),
+    { "X-Okkey-License-Key": "license-key-for-headers" },
+  );
+});
+
+test("apply sends the license header to the license host and omits it for other origins", async () => {
+  const licenseKey = "apply-license-key-do-not-log";
+  const keys = generateUpdateKeyPair();
+  const signed = signOfflinePackage(
+    payload({
+      component: "enterprise",
+      version: "3.0.0",
+      fromVersion: "1.0.0",
+      summary: "Enterprise module",
+      images: { enterprise: "ghcr.io/okkeyapp/enterprise:3.0.0" },
+    }),
+    keys.privateKeyPem,
+  );
+  const raw = JSON.stringify(signed);
+  const licenseFeed = {
+    schema: "okkey.update-feed.v1",
+    packages: [
+      feedPackage(
+        "enterprise",
+        "3.0.0",
+        "http://license.internal/enterprise-3.0.0.okpkg",
+        raw,
+        { minCoreVersion: "1.0.0" },
+      ),
+    ],
+  };
+  const thirdPartyFeed = {
+    schema: "okkey.update-feed.v1",
+    packages: [
+      feedPackage(
+        "enterprise",
+        "3.0.0",
+        "http://cdn.example/enterprise-3.0.0.okpkg",
+        raw,
+        { minCoreVersion: "1.0.0" },
+      ),
+    ],
+  };
+  const requests: Array<{ url: string; licenseHeader: string | null }> = [];
+  const agent: UpdateAgentClient = {
+    async start() {
+      return {
+        id: "11111111-1111-4111-8111-111111111111",
+        status: "verifying",
+        progress: 0,
+        component: "enterprise",
+        fromVersion: "1.0.0",
+        toVersion: "3.0.0",
+      };
+    },
+    async get() {
+      return null;
+    },
+  };
+
+  const withKey = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "http://license.internal/enterprise.json",
+    enterpriseLicenseKey: licenseKey,
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url, init) => {
+      const headers = new Headers(init?.headers);
+      requests.push({ url: String(url), licenseHeader: headers.get("X-Okkey-License-Key") });
+      if (String(url).endsWith("/enterprise.json")) {
+        return new Response(JSON.stringify(licenseFeed), { status: 200 });
+      }
+      if (String(url).endsWith("/enterprise-3.0.0.okpkg")) {
+        return new Response(raw, { status: 200 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent,
+    isAdmin: async () => true,
+  });
+  await withKey.statusFor("owner");
+  await withKey.apply("owner", { source: "feed", component: "enterprise" });
+  const statusFeed = requests.find((entry) => entry.url.endsWith("/enterprise.json"));
+  const applyFeed = requests.filter((entry) => entry.url.endsWith("/enterprise.json"));
+  const applyPackage = requests.find((entry) => entry.url.endsWith("/enterprise-3.0.0.okpkg"));
+  assert.equal(statusFeed?.licenseHeader, licenseKey);
+  assert.equal(applyFeed[1]?.licenseHeader, licenseKey);
+  assert.equal(applyPackage?.licenseHeader, licenseKey);
+  assert.equal(applyFeed[0]?.licenseHeader, applyFeed[1]?.licenseHeader);
+  const statusJson = JSON.stringify(await withKey.statusFor("owner"));
+  assert.equal(statusJson.includes(licenseKey), false);
+
+  requests.length = 0;
+  const withoutKey = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "http://license.internal/enterprise.json",
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url, init) => {
+      const headers = new Headers(init?.headers);
+      requests.push({ url: String(url), licenseHeader: headers.get("X-Okkey-License-Key") });
+      if (String(url).endsWith("/enterprise.json")) {
+        return new Response(JSON.stringify(licenseFeed), { status: 200 });
+      }
+      if (String(url).endsWith("/enterprise-3.0.0.okpkg")) {
+        return new Response(raw, { status: 200 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent,
+    isAdmin: async () => true,
+  });
+  await withoutKey.apply("owner", { source: "feed", component: "enterprise" });
+  assert.deepEqual(
+    requests.map((entry) => entry.licenseHeader),
+    [null, null],
+  );
+
+  requests.length = 0;
+  const thirdPartyPackage = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "http://license.internal/enterprise.json",
+    enterpriseLicenseKey: licenseKey,
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url, init) => {
+      const headers = new Headers(init?.headers);
+      requests.push({ url: String(url), licenseHeader: headers.get("X-Okkey-License-Key") });
+      if (String(url).endsWith("/enterprise.json")) {
+        return new Response(JSON.stringify(thirdPartyFeed), { status: 200 });
+      }
+      if (String(url).endsWith("/enterprise-3.0.0.okpkg")) {
+        return new Response(raw, { status: 200 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent,
+    isAdmin: async () => true,
+  });
+  await thirdPartyPackage.apply("owner", { source: "feed", component: "enterprise" });
+  assert.deepEqual(
+    requests.map((entry) => ({
+      host: new URL(entry.url).host,
+      licenseHeader: entry.licenseHeader,
+    })),
+    [
+      { host: "license.internal", licenseHeader: licenseKey },
+      { host: "cdn.example", licenseHeader: null },
+    ],
+  );
+});
+
+test("same-origin redirect with a license key is followed and the key stays on that origin", async () => {
+  const licenseKey = "redirect-same-origin-key";
+  const feed = {
+    schema: "okkey.update-feed.v1",
+    packages: [
+      {
+        component: "enterprise",
+        version: "3.1.0",
+        fromVersion: "0.0.0",
+        summary: "Enterprise",
+        releasedAt: "2026-11-01T00:00:00.000Z",
+        packageUrl: "http://license.internal/enterprise-3.1.0.okpkg",
+        packageSha256: "ab".repeat(32),
+      },
+    ],
+  };
+  const seen: Array<{ url: string; licenseHeader: string | null }> = [];
+  const document = await fetchUpdateFeed(
+    "http://license.internal/enterprise.json",
+    false,
+    async (url, init) => {
+      const headers = new Headers(init?.headers);
+      seen.push({ url: String(url), licenseHeader: headers.get("X-Okkey-License-Key") });
+      if (String(url) === "http://license.internal/enterprise.json") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "/v1/enterprise.json" },
+        });
+      }
+      assert.equal(String(url), "http://license.internal/v1/enterprise.json");
+      return new Response(JSON.stringify(feed), { status: 200 });
+    },
+    { "X-Okkey-License-Key": licenseKey },
+  );
+  assert.equal(document?.packages[0]?.version, "3.1.0");
+  assert.deepEqual(seen, [
+    { url: "http://license.internal/enterprise.json", licenseHeader: licenseKey },
+    { url: "http://license.internal/v1/enterprise.json", licenseHeader: licenseKey },
+  ]);
+});
+
+test("cross-origin redirect with a license key is rejected and the key never reaches the other host", async () => {
+  const licenseKey = "redirect-cross-origin-key";
+  const seen: Array<{ url: string; licenseHeader: string | null }> = [];
+  await assert.rejects(
+    () =>
+      fetchUpdateFeed(
+        "https://license.example/enterprise.json",
+        false,
+        async (url, init) => {
+          const headers = new Headers(init?.headers);
+          seen.push({ url: String(url), licenseHeader: headers.get("X-Okkey-License-Key") });
+          return new Response(null, {
+            status: 302,
+            headers: { location: "https://cdn.example/enterprise.json" },
+          });
+        },
+        { "X-Okkey-License-Key": licenseKey },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "FEED_REDIRECT_FORBIDDEN");
+      assert.equal(String(error.message).includes(licenseKey), false);
+      return true;
+    },
+  );
+  assert.deepEqual(seen, [
+    { url: "https://license.example/enterprise.json", licenseHeader: licenseKey },
+  ]);
+  assert.equal(
+    seen.some((entry) => entry.url.includes("cdn.example")),
+    false,
+  );
+});
+
+test("https to http redirect is rejected with or without a license key", async () => {
+  for (const headers of [undefined, { "X-Okkey-License-Key": "downgrade-key" }] as const) {
+    await assert.rejects(
+      () =>
+        fetchUpdateFeed("https://license.example/feed.json", false, async () => {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "http://license.example/feed.json" },
+          });
+        }, headers),
+      (error: unknown) => {
+        assert.ok(error instanceof SystemUpdateError);
+        assert.equal(error.code, "FEED_REDIRECT_FORBIDDEN");
+        return true;
+      },
+    );
+  }
+});
+
+test("redirect chains stop at the redirect limit with a specific error code", async () => {
+  let hops = 0;
+  await assert.rejects(
+    () =>
+      fetchUpdateFeed(
+        "https://license.example/feed.json",
+        false,
+        async () => {
+          hops += 1;
+          return new Response(null, {
+            status: 302,
+            headers: { location: `https://license.example/feed-${hops}.json` },
+          });
+        },
+        { "X-Okkey-License-Key": "limit-key" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "FEED_TOO_MANY_REDIRECTS");
+      return true;
+    },
+  );
+  assert.equal(hops, 4);
+
+  hops = 0;
+  await assert.rejects(
+    () =>
+      downloadSignedPackage(
+        "https://cdn.example/pkg.okpkg",
+        "ab".repeat(32),
+        async () => {
+          hops += 1;
+          return new Response(null, {
+            status: 302,
+            headers: { location: `https://cdn.example/pkg-${hops}.okpkg` },
+          });
+        },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "PACKAGE_TOO_MANY_REDIRECTS");
+      return true;
+    },
+  );
+  assert.equal(hops, 4);
+});
+
+test("cross-origin packageUrl downloads without the license key and still verifies the digest", async () => {
+  const licenseKey = "cdn-package-key-must-not-leak";
+  const keys = generateUpdateKeyPair();
+  const signed = signOfflinePackage(
+    payload({
+      component: "enterprise",
+      version: "4.0.0",
+      fromVersion: "1.0.0",
+      summary: "CDN package",
+      images: { enterprise: "ghcr.io/okkeyapp/enterprise:4.0.0" },
+    }),
+    keys.privateKeyPem,
+  );
+  const raw = JSON.stringify(signed);
+  const sha = createHash("sha256").update(raw).digest("hex");
+  const seen: Array<{ host: string; licenseHeader: string | null }> = [];
+
+  const downloaded = await downloadSignedPackage(
+    "https://cdn.example/enterprise-4.0.0.okpkg",
+    sha,
+    async (url, init) => {
+      const headers = new Headers(init?.headers);
+      seen.push({
+        host: new URL(String(url)).host,
+        licenseHeader: headers.get("X-Okkey-License-Key"),
+      });
+      return new Response(raw, { status: 200 });
+    },
+    headersForSameOriginRequest(
+      "https://cdn.example/enterprise-4.0.0.okpkg",
+      new URL("https://license.example/enterprise.json").origin,
+      { "X-Okkey-License-Key": licenseKey },
+    ),
+  );
+  assert.equal(downloaded.payload.version, "4.0.0");
+  assert.deepEqual(seen, [{ host: "cdn.example", licenseHeader: null }]);
+
+  const feed = {
+    schema: "okkey.update-feed.v1",
+    packages: [
+      feedPackage("enterprise", "4.0.0", "https://cdn.example/enterprise-4.0.0.okpkg", raw, {
+        minCoreVersion: "1.0.0",
+      }),
+    ],
+  };
+  const requests: Array<{ host: string; licenseHeader: string | null }> = [];
+  const service = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "https://license.example/enterprise.json",
+    enterpriseLicenseKey: licenseKey,
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url, init) => {
+      const headers = new Headers(init?.headers);
+      requests.push({
+        host: new URL(String(url)).host,
+        licenseHeader: headers.get("X-Okkey-License-Key"),
+      });
+      if (String(url).includes("license.example")) {
+        return new Response(JSON.stringify(feed), { status: 200 });
+      }
+      if (String(url).includes("cdn.example")) {
+        return new Response(raw, { status: 200 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent: {
+      async start() {
+        return {
+          id: "22222222-2222-4222-8222-222222222222",
+          status: "verifying",
+          progress: 0,
+          component: "enterprise",
+          fromVersion: "1.0.0",
+          toVersion: "4.0.0",
+        };
+      },
+      async get() {
+        return null;
+      },
+    },
+    isAdmin: async () => true,
+  });
+  await service.apply("owner", { source: "feed", component: "enterprise" });
+  assert.deepEqual(requests, [
+    { host: "license.example", licenseHeader: licenseKey },
+    { host: "cdn.example", licenseHeader: null },
+  ]);
+});
+
+test("feed unauthorized and package download failures use stable error codes", async () => {
+  await assert.rejects(
+    () =>
+      fetchUpdateFeed("https://license.example/feed.json", false, async () => {
+        return new Response("denied", { status: 401 });
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "FEED_UNAUTHORIZED");
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () =>
+      downloadSignedPackage("https://cdn.example/pkg.okpkg", "ab".repeat(32), async () => {
+        return new Response("missing", { status: 404 });
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "PACKAGE_DOWNLOAD_FAILED");
+      return true;
+    },
+  );
+
+  const statusService = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "https://license.example/enterprise.json",
+    enterpriseLicenseKey: "status-redirect-key",
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url) => {
+      if (String(url).includes("license.example")) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://other.example/enterprise.json" },
+        });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent: {
+      async start() {
+        throw new Error("unused");
+      },
+      async get() {
+        return null;
+      },
+    },
+    isAdmin: async () => true,
+  });
+  const status = await statusService.statusFor("owner");
+  assert.equal(
+    status.components.find((row) => row.component === "enterprise")?.checkError,
+    "FEED_REDIRECT_FORBIDDEN",
+  );
+  assert.equal(JSON.stringify(status).includes("status-redirect-key"), false);
 });
 
 test("an expired enterprise license refuses the feed, sets the lapse flag, and a renewal clears both", async () => {
@@ -977,6 +1473,7 @@ test("update agent refuses a body over the shared document limit", async () => {
     project: "okkey",
     envFilePath: envFile,
     engine: recordingEngine(calls),
+    verifiedDigests: STUB_CORE_DIGESTS,
   });
   const oversized = {
     format: "okkey-offline-bundle",
@@ -1006,6 +1503,8 @@ test("update agent refuses a missing, invalid, or interrupted signature without 
     project: "okkey",
     envFilePath: envFile,
     engine,
+  
+    verifiedDigests: STUB_CORE_DIGESTS,
   });
 
   const missing = await postJob(agent, { payload: signed.payload });
@@ -1028,6 +1527,7 @@ test("update agent refuses a missing, invalid, or interrupted signature without 
     verify() {
       throw new Error("verification process stopped");
     },
+    verifiedDigests: STUB_CORE_DIGESTS,
   });
   const stopped = await postJob(interrupted, signed);
   await interrupted.settle();
@@ -1051,6 +1551,7 @@ test("update agent verifies a signature before apply and does not use the core k
     project: "okkey",
     envFilePath: envFile,
     engine: recordingEngine(calls, { exists: true }),
+    verifiedDigests: STUB_CORE_DIGESTS,
   });
   const ok = await postJob(agent, signed);
   await agent.settle();
@@ -1117,6 +1618,8 @@ test("a failed core apply restores replaced services and does not rewrite the im
         project: "okkey",
         envFilePath: envFile,
         isolated: true,
+      
+        verifiedDigests: STUB_CORE_DIGESTS,
       }),
     /start failed/,
   );
@@ -1228,7 +1731,8 @@ test("update agent applies an enterprise package and keeps registry credentials 
           };
         },
       },
-    });
+    verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
+  });
     const finished = await postJob(agent, {
       ...signed,
       registryCredentials: { server: "ghcr.io", username, password },
@@ -1298,16 +1802,18 @@ test("update agent rolls enterprise tags back when a pull fails", async () => {
           throw new Error(`registry pull failed ${password}`);
         },
       },
-    });
+    verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
+  });
     const finished = await postJob(agent, {
       ...signed,
       registryCredentials: { server: "ghcr.io", username: "okkey-pull", password },
     });
     await agent.settle();
     assert.equal(finished.job.errorCode, "APPLY_FAILED");
-    assert.match(finished.job.errorMessage ?? "", /previous version was restored/);
+    assert.match(finished.job.errorMessage ?? "", /registry pull failed/);
     assert.match(finished.job.errorMessage ?? "", /\[redacted\]/);
-    assert.match(tagDuringPull, /OKKEY_ENTERPRISE_IMAGE_TAG=2\.0\.0/);
+    // Pull runs before any .env rewrite so a failed pull leaves the install untouched.
+    assert.equal(tagDuringPull, originalEnv);
     assert.equal(readFileSync(envFile, "utf8"), originalEnv);
     assert.equal(calls.some((call) => call.startsWith("replace")), false);
     assertNoCredentialLeak(`${logs.join("\n")}\n${finished.job.errorMessage ?? ""}\n${readFileSync(envFile, "utf8")}`, password);
@@ -1351,6 +1857,7 @@ test("update agent rolls enterprise containers and tags back when health fails",
         };
       },
     },
+    verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
   });
   const finished = await postJob(agent, signed);
   await agent.settle();
@@ -1377,6 +1884,7 @@ test("update agent refuses an enterprise package when the running core is too ol
     project: "okkey",
     envFilePath: envFile,
     engine: recordingEngine(calls),
+    verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
   });
   const finished = await postJob(agent, signed);
   await agent.settle();
@@ -1400,6 +1908,7 @@ test("update agent refuses an enterprise package when the running core is too ol
         return "1.0.0";
       },
     },
+    verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
   });
   writeFileSync(envFile, "OKKEY_IMAGE_TAG=9.0.0\n");
   const fromContainer = await postJob(running, signed);
@@ -1423,6 +1932,7 @@ test("update agent rejects a package signed with the other component key", async
     project: "okkey",
     envFilePath: envFile,
     engine: recordingEngine(calls),
+    verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
   });
 
   const enterpriseSignedWithCore = signOfflinePackage(enterprisePayload(), coreKeys.privateKeyPem);
@@ -1876,6 +2386,7 @@ test("core apply over an enterprise install clears the enterprise tag pin", asyn
     project: "okkey",
     envFilePath: envFile,
     engine: recordingEngine(calls, { exists: true }),
+    verifiedDigests: STUB_CORE_DIGESTS,
   });
   const finished = await postJob(agent, signed);
   await agent.settle();
@@ -1908,7 +2419,7 @@ test("compose gives the docker socket to the update agent only", () => {
   for (const block of [api, web, worker, agent]) {
     assert.match(
       block,
-      /OKKEY_ENTERPRISE_IMAGE_TAG:-\$\{OKKEY_IMAGE_TAG:-1\.0\.0-beta\.2\}/,
+      /OKKEY_ENTERPRISE_IMAGE_TAG:-\$\{OKKEY_IMAGE_TAG:-1\.0\.0-beta\.4\}/,
     );
   }
 });
@@ -1928,6 +2439,10 @@ test("compose runs update-agent as root with an agent healthcheck (not api :4000
   assert.equal(/^\s*user:/m.test(worker), false);
   assert.match(agent, /OKKEY_INSTALL_DIR:\s*\/okkey/);
   assert.match(agent, /DOCKER_SOCKET:\s*\/var\/run\/docker\.sock/);
+  assert.match(agent, /OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP:/);
+  assert.match(agent, /OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP:/);
+  assert.match(agent, /OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER:/);
+  assert.equal(agent.includes("OKKEY_ALLOW_CANDIDATE:"), false);
   // Inherited api HEALTHCHECK probes :4000; override must probe the agent port.
   assert.match(agent, /127\.0\.0\.1:8090/);
   assert.equal(agent.includes("4000/health"), false);
@@ -1984,6 +2499,30 @@ function serviceBlock(yaml: string, name: string): string {
   return next === -1 ? rest : rest.slice(0, next + 1);
 }
 
+/** Deterministic digest pins so unit tests skip the real cosign CLI. */
+function stubVerifiedDigests(images: Record<string, string>): VerifiedImageDigests {
+  const out: VerifiedImageDigests = {};
+  let index = 0;
+  for (const [key, image] of Object.entries(images)) {
+    const hex = (index + 1).toString(16).padStart(2, "0").repeat(32);
+    out[key] = `${imageRepository(image)}@sha256:${hex}`;
+    index += 1;
+  }
+  return out;
+}
+
+const STUB_CORE_DIGESTS = stubVerifiedDigests({
+  api: "ghcr.io/okkeyapp/api:1.1.0",
+  web: "ghcr.io/okkeyapp/web:1.1.0",
+  worker: "ghcr.io/okkeyapp/worker:1.1.0",
+});
+
+const STUB_ENTERPRISE_DIGESTS = stubVerifiedDigests({
+  "enterprise-api": "ghcr.io/example/enterprise-api:2.0.0",
+  "enterprise-web": "ghcr.io/example/enterprise-web:2.0.0",
+  "enterprise-worker": "ghcr.io/example/enterprise-worker:2.0.0",
+});
+
 function recordingEngine(calls: string[], options: { exists?: boolean } = {}) {
   return {
     async pullImage() {
@@ -1992,6 +2531,10 @@ function recordingEngine(calls: string[], options: { exists?: boolean } = {}) {
     async imageExists() {
       calls.push("exists");
       return options.exists ?? false;
+    },
+    async resolveImageDigest(image: string) {
+      calls.push(`digest:${image}`);
+      return `${imageRepository(image)}@sha256:${"ab".repeat(32)}`;
     },
     async findServiceContainer(_project: string, service: string) {
       calls.push(`find:${service}`);

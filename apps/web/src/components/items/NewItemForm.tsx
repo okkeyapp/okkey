@@ -4,6 +4,7 @@ import type { ItemPlaintextV2, Vault } from "@okkey/types";
 import { generateEntityId } from "@okkey/types";
 import { Input, cn, serializeKeyFieldFileValue } from "@okkey/ui";
 import type { KeyFieldFileValue } from "@okkey/ui";
+import { SIGN_IN_WITH_SECTION_ID } from "@okkey/vault-ui";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { getDatePickerLocale } from "../../lib/datePickerLocale";
@@ -19,13 +20,19 @@ import {
   type NewItemFormValidationResult,
 } from "../../items/validateNewItemForm";
 import { useLocale } from "../../locale/LocaleContext";
-import { KeyFormEditor, type KeyFormEditorSection } from "../key-form/KeyFormEditor";
+import {
+  KeyFormEditor,
+  type KeyFormEditorSection,
+  type KeyFormItemFieldRenderProps,
+} from "../key-form/KeyFormEditor";
 import { createKeyFormEditorMessages, createLocalizedKeyFieldTypes, filterKeyFieldTypesForFilesEnabled } from "../key-form/keyFormI18n";
 import { getCategoryLabel } from "./NewItemCategoryCard";
 import { getItemCategoryDefinition } from "./itemCategoryCatalog";
 import { getDefaultSectionsForCategory } from "./itemCategoryDefaultSections";
 import ItemRecordFavicon from "./ItemRecordFavicon";
 import { ItemRecordFaviconField } from "./ItemRecordFaviconField";
+import ItemRecordField from "./ItemRecordField";
+import { renderMultilineRichText } from "./renderMultilineRichText";
 import NewItemSaveLocationSection, { useSyncedNewItemVaultId } from "./NewItemSaveLocationSection";
 import NewItemTagsSection from "./NewItemTagsSection";
 import { useAuthVault } from "../../auth/AuthVaultContext";
@@ -38,6 +45,17 @@ import {
 import { useItemFaviconAttachmentUrl } from "../../items/useItemFaviconAttachmentUrl";
 import { useResolvedVaultEncryptionKey } from "../../items/useResolvedVaultEncryptionKey";
 
+function linkedAccountIdsFromSections(sections: readonly KeyFormEditorSection[]): string[] {
+  const signInSection = sections.find((section) => section.id === SIGN_IN_WITH_SECTION_ID);
+  if (!signInSection) {
+    return [];
+  }
+  return signInSection.fields
+    .filter((field) => field.type === "item")
+    .map((field) => (typeof field.value === "string" ? field.value.trim() : ""))
+    .filter((id) => id.length > 0);
+}
+
 export type NewItemSavePayload = {
   itemId: string;
   vaultId: string;
@@ -46,6 +64,10 @@ export type NewItemSavePayload = {
   categoryId: string;
   sections: KeyFormEditorSection[];
   tags: string[];
+  /** Optional "Sign in with" login item ids (login category only). */
+  linkedAccountItemIds?: string[];
+  /** @deprecated Prefer linkedAccountItemIds; kept for older call sites. */
+  linkedAccountItemId?: string;
   attachmentItemId?: string;
   createdAtMs?: number;
 };
@@ -61,6 +83,8 @@ export type NewItemFormPrefillValues = {
   folderId: string;
   sections: KeyFormEditorSection[];
   tags: string[];
+  linkedAccountItemIds?: string[];
+  linkedAccountItemId?: string;
   attachmentItemId?: string;
   faviconId?: string;
   faviconItemId?: string;
@@ -75,6 +99,8 @@ export type NewItemFormInitialValues = {
   folderId: string;
   sections: KeyFormEditorSection[];
   tags: string[];
+  linkedAccountItemIds?: string[];
+  linkedAccountItemId?: string;
   createdAtMs: number;
   attachmentItemId?: string;
   faviconId?: string;
@@ -254,6 +280,10 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
   const sectionsForCommit = useMemo(
     () => omitBlankExtraWebsiteUrls(currentSections),
     [currentSections],
+  );
+  const normalizedLinkedAccountItemIds = useMemo(
+    () => linkedAccountIdsFromSections(sectionsForCommit),
+    [sectionsForCommit],
   );
   const commitRecordNameForFavicon = useCallback((nextRaw: string) => {
     const next = nextRaw.trim();
@@ -451,7 +481,15 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
     }
 
     return false;
-  }, [formBaselineReady, formSections, getSyncInput, initialSections, tags, trimmedRecordName, vaultId]);
+  }, [
+    formBaselineReady,
+    formSections,
+    getSyncInput,
+    initialSections,
+    tags,
+    trimmedRecordName,
+    vaultId,
+  ]);
 
   const hasUnsavedChanges = useCallback(() => {
     if (hasItemContentChanges()) {
@@ -471,8 +509,9 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
         vaultId,
         sections: sectionsForCommit,
         categoryId: category?.id,
+        linkedAccountItemIds: normalizedLinkedAccountItemIds,
       }).ok,
-    [recordName, vaultId, sectionsForCommit, category?.id],
+    [recordName, vaultId, sectionsForCommit, category?.id, normalizedLinkedAccountItemIds],
   );
 
   const canSave = useMemo(() => {
@@ -501,10 +540,17 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
           vaultId,
           sections: sectionsForCommit,
           categoryId: category?.id,
+          linkedAccountItemIds: normalizedLinkedAccountItemIds,
         }),
       getSavePayload: () => {
         const sections = sectionsForCommit;
-        const validation = validateNewItemForm({ recordName, vaultId, sections, categoryId: category?.id });
+        const validation = validateNewItemForm({
+          recordName,
+          vaultId,
+          sections,
+          categoryId: category?.id,
+          linkedAccountItemIds: normalizedLinkedAccountItemIds,
+        });
         if (!validation.ok || !category) {
           return null;
         }
@@ -516,6 +562,9 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
           categoryId: category.id,
           sections,
           tags,
+          ...(normalizedLinkedAccountItemIds.length > 0
+            ? { linkedAccountItemIds: normalizedLinkedAccountItemIds }
+            : {}),
           createdAtMs: initialValues?.createdAtMs,
         };
       },
@@ -648,7 +697,23 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
       hasUnsavedChanges: () => hasUnsavedChanges(),
       hasItemContentChanges: () => hasItemContentChanges(),
     }),
-    [folderId, formSections, sectionsForCommit, getSyncInput, hasItemContentChanges, hasUnsavedChanges, initialSections, category, trimmedRecordName, initialValues, prefillValues, tags, resolveAttachmentContext, vaultId],
+    [
+      folderId,
+      formSections,
+      sectionsForCommit,
+      getSyncInput,
+      hasItemContentChanges,
+      hasUnsavedChanges,
+      initialSections,
+      category,
+      trimmedRecordName,
+      initialValues,
+      prefillValues,
+      tags,
+      normalizedLinkedAccountItemIds,
+      resolveAttachmentContext,
+      vaultId,
+    ],
   );
 
   if (!category) {
@@ -722,6 +787,25 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
         fileUploadConstraints={fileUploadConstraints}
         allowFileFields={filesInItemsEnabled}
         showValidation={showValidation}
+        enableSignInWithSection={category.id === "login"}
+        renderItemField={(props: KeyFormItemFieldRenderProps) => {
+          const section = (formSections ?? initialSections).find(
+            (entry) => entry.id === props.sectionId,
+          );
+          const excludeSelectedIds = (section?.fields ?? [])
+            .filter((field) => field.type === "item" && field.id !== props.field.id)
+            .map((field) => (typeof field.value === "string" ? field.value.trim() : ""))
+            .filter(Boolean);
+          return (
+            <ItemRecordField
+              {...props}
+              t={t}
+              excludeItemId={initialValues?.itemId}
+              excludeSelectedIds={excludeSelectedIds}
+            />
+          );
+        }}
+        renderMultilineRichText={renderMultilineRichText}
       />
 
       <NewItemTagsSection tags={tags} onTagsChange={setTags} t={t} />
@@ -751,6 +835,9 @@ export function buildItemFromNewItemSavePayload(payload: NewItemSavePayload) {
     categoryId: payload.categoryId,
     nowMs: payload.createdAtMs,
     tags: payload.tags,
+    linkedAccountItemIds:
+      payload.linkedAccountItemIds ??
+      (payload.linkedAccountItemId ? [payload.linkedAccountItemId] : undefined),
   });
 }
 
@@ -766,6 +853,9 @@ export function buildItemFromEditSavePayload(
     title: payload.recordName,
     categoryId: payload.categoryId,
     tags: payload.tags,
+    linkedAccountItemIds:
+      payload.linkedAccountItemIds ??
+      (payload.linkedAccountItemId ? [payload.linkedAccountItemId] : undefined),
   });
   return {
     ...built,

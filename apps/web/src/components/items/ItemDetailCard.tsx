@@ -44,8 +44,11 @@ import ItemActivitySection from "./ItemActivitySection";
 import ItemDetailBreadcrumbs from "./ItemDetailBreadcrumbs";
 import ItemDetailTopBar from "./ItemDetailTopBar";
 import DeleteItemsConfirmPopup from "./DeleteItemsConfirmPopup";
+import PurgeItemsConfirmPopup from "./PurgeItemsConfirmPopup";
 import { ItemsDetailPanelEmptyStateFill } from "./ItemsDetailPanelEmptyState";
 import ItemTagsReadonly from "./ItemTagsReadonly";
+import ItemRecordField from "./ItemRecordField";
+import { renderMultilineRichText } from "./renderMultilineRichText";
 import { downloadKeyFieldFileAttachment } from "../../api/key-field-files";
 import { useClientWebsiteIconSrc } from "../../items/faviconMode";
 import { useItemFaviconAttachmentUrl } from "../../items/useItemFaviconAttachmentUrl";
@@ -77,7 +80,7 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
   const outletContext = useOutletContext<WorkspaceShellOutletContext | undefined>();
   const workspaceId = workspaceIdProp ?? outletContext?.workspaceId;
   const { resolveMemberDisplayName } = useWorkspaceMemberDisplayNames(workspaceId);
-  const { getItemById, getItemActivityById, getItemCreatedByUserId, bootstrapped, loading, records, syncVersion, setItemArchived, setItemDeleted, updateItemQuiet, deletedItemsRetentionDays, fileUploadConstraints, filesInItemsEnabled, resolveVaultEncryptionKey } =
+  const { getItemById, getItemActivityById, getItemCreatedByUserId, bootstrapped, loading, records, syncVersion, setItemArchived, setItemDeleted, purgeItem, updateItemQuiet, deletedItemsRetentionDays, fileUploadConstraints, filesInItemsEnabled, resolveVaultEncryptionKey } =
     useWorkspaceItems();
   const {
     canPutItem,
@@ -89,6 +92,9 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
   const { folderTree, setItemFavorite } = useWorkspaceFolders();
   const cardRootRef = useRef<HTMLDivElement>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [purgeConfirmOpen, setPurgeConfirmOpen] = useState(false);
+  const [purging, setPurging] = useState(false);
+  const [purgeError, setPurgeError] = useState<string | null>(null);
   const headerScrolled = useScrollAncestorScrolled(
     cardRootRef,
     0,
@@ -246,6 +252,36 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
     setDeleteConfirmOpen(true);
   }, [canDelete, itemId, listRecord?.deleted, setItemDeleted]);
 
+  const handlePurgeItem = useCallback(() => {
+    if (!canDelete || !(listRecord?.deleted ?? false)) {
+      return;
+    }
+    setPurgeError(null);
+    setPurgeConfirmOpen(true);
+  }, [canDelete, listRecord?.deleted]);
+
+  const confirmPurgeItem = useCallback(() => {
+    if (purging) {
+      return;
+    }
+    void (async () => {
+      if (!(await requestZoneUnlock("deletion", { persist: false }))) {
+        return;
+      }
+      setPurging(true);
+      setPurgeError(null);
+      try {
+        await purgeItem(itemId);
+        setSearchParams((prev) => withoutOpenItemQueryParam(prev, [itemId]), { replace: true });
+        setPurgeConfirmOpen(false);
+      } catch {
+        setPurgeError(t("web.purgeItemsConfirmPopup.error"));
+      } finally {
+        setPurging(false);
+      }
+    })();
+  }, [itemId, purgeItem, purging, requestZoneUnlock, setSearchParams, t]);
+
   const confirmDeleteItem = useCallback(() => {
     void (async () => {
       if (!(await requestZoneUnlock("deletion", { persist: false }))) {
@@ -400,6 +436,7 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
           })();
         }}
         onToggleDelete={handleToggleDelete}
+        onPurge={handlePurgeItem}
       />
 
       <DeleteItemsConfirmPopup
@@ -410,9 +447,24 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
         onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={confirmDeleteItem}
       />
+      <PurgeItemsConfirmPopup
+        open={purgeConfirmOpen}
+        mode="single"
+        purging={purging}
+        errorMessage={purgeError}
+        t={t}
+        onClose={() => {
+          if (purging) {
+            return;
+          }
+          setPurgeConfirmOpen(false);
+          setPurgeError(null);
+        }}
+        onConfirm={confirmPurgeItem}
+      />
 
-      <div className="mx-auto w-full max-w-[600px] flex-1 px-4 py-6 md:py-[36px]">
-        <div className="flex flex-col gap-4">
+      <div className="mx-auto w-full max-w-[600px] flex-1 overflow-visible px-4 py-6 md:py-[36px]">
+        <div className="flex flex-col gap-4 overflow-visible">
           <div className="flex items-center gap-4">
             <ItemRecordFavicon
               categoryId={item.categoryId}
@@ -437,6 +489,10 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
             onRecoveryCodesValueChange={handleRecoveryCodesValueChange}
             onFileOpen={handleFileOpen}
             fileUploadConstraints={fileUploadConstraints}
+            renderItemField={(props) => (
+              <ItemRecordField {...props} t={t} excludeItemId={item.itemId} />
+            )}
+            renderMultilineRichText={renderMultilineRichText}
           />
 
           {(item.tags ?? []).length > 0 ? (

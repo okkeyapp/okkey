@@ -1,8 +1,10 @@
-import { getWebLocaleNativeName, WEB_LOCALES, type WebLocale, type WebMessageValues } from "@okkey/i18n";
+import { getWebLocaleNativeName, READY_WEB_LOCALES, type WebLocale, type WebMessageValues } from "@okkey/i18n";
 import {
   cn,
+  hAppShellClassName,
   OkkeyAppSidebar,
   OkkeyAppSidebarToolbar,
+  safeAreaPaddingClassName,
   ScrollArea,
   Select,
   SelectContent,
@@ -21,10 +23,11 @@ import { ITEM_QUERY_PARAM, WORKSPACES_PATH } from "../../routes/paths";
 import ItemsListLeftPane, { type ItemsListRecord } from "./ItemsListLeftPane";
 import ItemsShellTopBar from "./ItemsShellTopBar";
 import SystemUpdateSidebarButton from "../../system-updates/SystemUpdateSidebarButton";
+import SidebarTipsBanner from "../../tips/SidebarTipsBanner";
 
 const mainPanelChromeClassName = cn(
   "flex min-h-0 min-w-0 flex-col rounded-xl bg-background text-foreground",
-  "shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]",
+  "shadow-[0_1px_3px_hsl(var(--shadow)/0.1)] dark:shadow-none",
 );
 
 const itemsMobilePanelChromeClassName = "max-md:rounded-none max-md:shadow-none";
@@ -62,6 +65,8 @@ export type WorkspaceSidebarLayoutProps = {
   | "folderSectionTitle"
   | "folderEmptyLabel"
   | "accountMenu"
+  | "accountMenuOpen"
+  | "onAccountMenuOpenChange"
   | "footerPlainLinkLabels"
   | "vaultHeaderPlusAriaLabel"
   | "folderHeaderPlusAriaLabel"
@@ -81,6 +86,10 @@ export type WorkspaceSidebarLayoutProps = {
   itemsListRecords?: readonly ItemsListRecord[];
   /** False until workspace item sync bootstrap completes. */
   itemsListRecordsLoaded?: boolean;
+  /** Current workspace id for Tips (server-email tip ownership check). */
+  tipsWorkspaceId?: string;
+  /** True when the signed-in user owns `tipsWorkspaceId`. */
+  tipsIsWorkspaceOwner?: boolean;
 };
 
 function ShellMainHeader({
@@ -104,7 +113,7 @@ function ShellMainHeader({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {WEB_LOCALES.map((code) => (
+            {READY_WEB_LOCALES.map((code) => (
               <SelectItem key={code} value={code}>
                 {getWebLocaleNativeName(code)}
               </SelectItem>
@@ -155,6 +164,8 @@ export default function WorkspaceSidebarLayout({
   folderSectionTitle,
   folderEmptyLabel,
   accountMenu,
+  accountMenuOpen,
+  onAccountMenuOpenChange,
   footerPlainLinkLabels,
   vaultHeaderPlusAriaLabel,
   folderHeaderPlusAriaLabel,
@@ -167,6 +178,8 @@ export default function WorkspaceSidebarLayout({
   itemsListFoldersLoaded,
   itemsListRecords = [],
   itemsListRecordsLoaded = true,
+  tipsWorkspaceId,
+  tipsIsWorkspaceOwner = false,
 }: WorkspaceSidebarLayoutProps) {
   const { locale, setLocale, t } = useLocale();
   const [searchParams] = useSearchParams();
@@ -176,7 +189,13 @@ export default function WorkspaceSidebarLayout({
   const isItemsDetailEmptyPanel = isItemsTwoPane && !activeItemId;
 
   return (
-    <div className="relative isolate flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background text-foreground">
+    <div
+      className={cn(
+        "relative isolate flex min-h-0 max-w-[100vw] flex-col overflow-hidden bg-background text-foreground",
+        hAppShellClassName,
+        safeAreaPaddingClassName,
+      )}
+    >
       <BodyGradient />
 
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -198,8 +217,20 @@ export default function WorkspaceSidebarLayout({
           folderSectionTitle={folderSectionTitle}
           folderEmptyLabel={folderEmptyLabel}
           accountMenu={accountMenu}
+          accountMenuOpen={accountMenuOpen}
+          onAccountMenuOpenChange={onAccountMenuOpenChange}
           footerPlainLinkLabels={footerPlainLinkLabels}
-          beforeFooter={<SystemUpdateSidebarButton />}
+          beforeFooter={
+            <>
+              {tipsWorkspaceId ? (
+                <SidebarTipsBanner
+                  workspaceId={tipsWorkspaceId}
+                  isWorkspaceOwner={tipsIsWorkspaceOwner}
+                />
+              ) : null}
+              <SystemUpdateSidebarButton />
+            </>
+          }
           docsLocale={locale}
           vaultHeaderPlusAriaLabel={vaultHeaderPlusAriaLabel}
           folderHeaderPlusAriaLabel={folderHeaderPlusAriaLabel}

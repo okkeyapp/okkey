@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SyncService, SyncServiceError } from "../src/sync/service.ts";
 import { CryptoDowngradeInvariantError, VersionConflictError } from "../src/storage/errors.ts";
+import { createTestApiConfig } from "./test-api-config.ts";
 import { testEntityId } from "./test-entity-id.ts";
 
 const TEST_ITEM_ID = testEntityId();
@@ -49,6 +50,7 @@ test("listEvents returns mapped events for readable vault", async () => {
       ],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -80,6 +82,7 @@ test("appendEvent validates event type", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -119,6 +122,7 @@ test("appendEvent maps version conflict", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new VersionConflictError(1, 5);
       },
@@ -161,6 +165,7 @@ test("appendEvent rejects FOLDER_CREATE on vault stream", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -201,6 +206,7 @@ test("appendEvent requires idempotencyKey for ITEM_CREATE", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => false,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -256,6 +262,7 @@ test("appendEvent rejects ITEM_CREATE in shared vault without sharedVaults plan"
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => false,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -278,6 +285,106 @@ test("appendEvent rejects ITEM_CREATE in shared vault without sharedVaults plan"
   );
 });
 
+test("TSK-436: SyncService reads license and rollout flags live after construction", async () => {
+  const config = createTestApiConfig({
+    deploymentMode: "self_hosted",
+    enterpriseModulesEnabled: true,
+    enterpriseLicenseVerified: false,
+    cryptoRolloutEnabled: true,
+  });
+  const itemId = testEntityId();
+  let appended = 0;
+  const service = new SyncService({
+    vaults: {
+      findById: async () => ({
+        id: "1000000000000000004",
+        workspaceId: "1000000000000000001",
+        name: "Shared",
+        isPersonal: false,
+        ownerId: "1000000000000000003",
+        cryptoVersion: 2,
+        createdAt: "",
+        updatedAt: "",
+      }),
+      canReadVault: async () => true,
+    },
+    workspaces: {
+      findById: async () => ({
+        id: "1000000000000000001",
+        name: "Workspace",
+        ownerId: "1000000000000000003",
+        planTier: "FREE",
+        planCustomOverride: false,
+        planFeatureOverrides: {},
+        createdAt: "",
+        updatedAt: "",
+      }),
+    },
+    users: {
+      findById: async () => ({
+        id: "1000000000000000003",
+        email: "u1@okkey.local",
+        publicKey: "cHVibGljLWtleQ==",
+        publicPqKey: "cHEta2V5",
+        locale: "en",
+        createdAt: "",
+        updatedAt: "",
+      }),
+    },
+    config,
+    events: {
+      listAfterVersion: async () => [],
+      hasItemCreateEvent: async () => false,
+      findByIdempotencyKey: async () => null,
+      append: async () => {
+        appended += 1;
+        return {
+          id: `e-${appended}`,
+          vaultId: "1000000000000000004",
+          actorId: "1000000000000000003",
+          eventType: "ITEM_CREATE",
+          encryptedPayload: new Uint8Array([1]),
+          payloadSchemaVersion: 1,
+          idempotencyKey: `idem-${appended}`,
+          clientCreatedAt: null,
+          referencedItemId: itemId,
+          itemSoftDeleted: null,
+          version: appended,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        };
+      },
+    },
+  });
+
+  // License confirmed after construction on the shared config object.
+  config.enterpriseLicenseVerified = true;
+  const created = await service.appendEvent("1000000000000000004", "1000000000000000003", {
+    eventType: "ITEM_CREATE",
+    encryptedBlob: mkBlob("x"),
+    baseVersion: 0,
+    referencedItemId: itemId,
+    idempotencyKey: testEntityId(),
+  });
+  assert.equal(created.eventType, "ITEM_CREATE");
+
+  // A post-startup flag flip on the shared object must be visible (no construction snapshot).
+  config.cryptoRolloutEnabled = false;
+  await assert.rejects(
+    () =>
+      service.appendEvent("1000000000000000004", "1000000000000000003", {
+        eventType: "ITEM_CREATE",
+        encryptedBlob: mkBlob("y"),
+        baseVersion: 1,
+        referencedItemId: testEntityId(),
+        idempotencyKey: testEntityId(),
+      }),
+    (error: unknown) =>
+      error instanceof SyncServiceError &&
+      error.code === "CRYPTO_ROLLOUT_PAUSED" &&
+      error.statusCode === 503,
+  );
+});
+
 test("appendEvent rejects ITEM_UPDATE when ITEM_CREATE is missing", async () => {
   const service = new SyncService({
     vaults: {
@@ -297,10 +404,12 @@ test("appendEvent rejects ITEM_UPDATE when ITEM_CREATE is missing", async () => 
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => false,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
       deleteByVaultAndReferencedItemId: async () => {},
+      deleteByVaultAndReferencedItemIdExcept: async () => {},
     },
   });
 
@@ -355,6 +464,7 @@ test("appendEvent allows ITEM_UPDATE in shared vault without sharedVaults plan",
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => ({
         id: "e1",
         vaultId: "1000000000000000004",
@@ -370,6 +480,7 @@ test("appendEvent allows ITEM_UPDATE in shared vault without sharedVaults plan",
         createdAt: "2026-01-01T00:00:00.000Z",
       }),
       deleteByVaultAndReferencedItemId: async () => {},
+      deleteByVaultAndReferencedItemIdExcept: async () => {},
     },
   });
 
@@ -404,6 +515,7 @@ test("appendEvent persists itemSoftDeleted=true for ITEM_DELETE", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async (input) => {
         capturedSoft = input.itemSoftDeleted ?? null;
         return {
@@ -422,12 +534,14 @@ test("appendEvent persists itemSoftDeleted=true for ITEM_DELETE", async () => {
         };
       },
       deleteByVaultAndReferencedItemId: async () => 0,
+      deleteByVaultAndReferencedItemIdExcept: async () => 0,
     },
     softDeletes: {
       upsert: async () => {
         softDeleteUpserts += 1;
       },
       remove: async () => {},
+      exists: async () => false,
     },
   });
 
@@ -463,6 +577,7 @@ test("appendEvent persists itemSoftDeleted=true for soft-delete ITEM_UPDATE on s
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async (input) => {
         capturedSoft = input.itemSoftDeleted ?? null;
         return {
@@ -481,12 +596,14 @@ test("appendEvent persists itemSoftDeleted=true for soft-delete ITEM_UPDATE on s
         };
       },
       deleteByVaultAndReferencedItemId: async () => 0,
+      deleteByVaultAndReferencedItemIdExcept: async () => 0,
     },
     softDeletes: {
       upsert: async () => {
         softDeleteUpserts += 1;
       },
       remove: async () => {},
+      exists: async () => false,
     },
   });
 
@@ -537,14 +654,17 @@ test("appendEvent does not upsert softDeletes when idempotent row lacks soft-del
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => existing,
+      findItemPurgeEvent: async () => null,
       append: async () => existing,
       deleteByVaultAndReferencedItemId: async () => 0,
+      deleteByVaultAndReferencedItemIdExcept: async () => 0,
     },
     softDeletes: {
       upsert: async () => {
         softDeleteUpserts += 1;
       },
       remove: async () => {},
+      exists: async () => false,
     },
   });
 
@@ -581,6 +701,7 @@ test("appendEvent persists itemSoftDeleted=false when omitted on ITEM_UPDATE", a
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async (input) => {
         capturedSoft = input.itemSoftDeleted ?? null;
         return {
@@ -599,6 +720,7 @@ test("appendEvent persists itemSoftDeleted=false when omitted on ITEM_UPDATE", a
         };
       },
       deleteByVaultAndReferencedItemId: async () => 0,
+      deleteByVaultAndReferencedItemIdExcept: async () => 0,
     },
   });
 
@@ -631,6 +753,7 @@ test("appendEvent rejects oversized payload", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -674,6 +797,7 @@ test("appendEvent rejects strip attack: missing crypto_version in encryptedBlob"
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -719,6 +843,7 @@ test("appendEvent rejects strip attack: legacy encryptedBlob string when legacy 
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -748,6 +873,7 @@ test("listEvents returns VAULT_NOT_FOUND when vault does not exist", async () =>
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -780,6 +906,7 @@ test("listEvents returns ACCESS_DENIED when user cannot read vault", async () =>
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -803,6 +930,7 @@ test("appendEvent returns VAULT_NOT_FOUND when vault does not exist", async () =
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -841,6 +969,7 @@ test("appendEvent returns ACCESS_DENIED when user cannot read vault", async () =
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -879,6 +1008,7 @@ test("appendEvent maps CryptoDowngradeInvariantError to CRYPTO_DOWNGRADE_NOT_ALL
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new CryptoDowngradeInvariantError("1000000000000000002", 2, 1);
       },
@@ -959,6 +1089,7 @@ test("appendEvent rejects disallowed crypto profile by policy", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -1001,6 +1132,7 @@ test("appendEvent preserves encryptedBlob crypto_version", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async (input) => {
         capturedVersion = input.payloadSchemaVersion;
         return {
@@ -1063,6 +1195,7 @@ test("appendEvent strict mode rejects actor without PQ capability", async () => 
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -1117,6 +1250,7 @@ test("appendEvent compat mode allows actor without PQ capability", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async (input) => ({
         id: "e1",
         vaultId: input.vaultId,
@@ -1179,6 +1313,7 @@ test("appendEvent strict mode requires signature for VAULT_SHARE", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -1233,6 +1368,7 @@ test("appendEvent rejects malformed signature envelope when provided", async () 
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -1286,6 +1422,7 @@ test("appendEvent rejects duplicate ITEM_CREATE for the same referencedItemId", 
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("append must not be called");
       },
@@ -1342,6 +1479,7 @@ test("appendEvent returns existing ITEM_CREATE on matching idempotency retry", a
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => true,
       findByIdempotencyKey: async () => existing,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("append must not be called for idempotent retry");
       },
@@ -1402,6 +1540,7 @@ test("appendEvents retries the same idempotency keys without a second insert", a
         ),
       findByIdempotencyKey: async (_vault, key) =>
         stored.find((row) => row.idempotencyKey === key) ?? null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("single append must not be used");
       },
@@ -1464,6 +1603,7 @@ test("appendEvents maps a batch version conflict to 409", async () => {
       listAfterVersion: async () => [],
       hasItemCreateEvent: async () => false,
       findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
       append: async () => {
         throw new Error("not used");
       },
@@ -1489,4 +1629,308 @@ test("appendEvents maps a batch version conflict to 409", async () => {
       error.code === "VERSION_MISMATCH" &&
       error.statusCode === 409,
   );
+});
+
+test("appendEvent ITEM_PURGE rejects when item is not in trash", async () => {
+  const service = new SyncService({
+    vaults: {
+      findById: async () => ({
+        id: "1000000000000000004",
+        workspaceId: "1000000000000000001",
+        name: "Shared",
+        isPersonal: false,
+        ownerId: "1000000000000000003",
+        cryptoVersion: 2,
+        createdAt: "",
+        updatedAt: "",
+      }),
+      canReadVault: async () => true,
+    },
+    events: {
+      listAfterVersion: async () => [],
+      hasItemCreateEvent: async () => true,
+      findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
+      append: async () => {
+        throw new Error("should not append");
+      },
+      deleteByVaultAndReferencedItemId: async () => 0,
+      deleteByVaultAndReferencedItemIdExcept: async () => 0,
+    },
+    softDeletes: {
+      upsert: async () => {},
+      remove: async () => {},
+      exists: async () => false,
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      service.appendEvent("1000000000000000004", "1000000000000000003", {
+        eventType: "ITEM_PURGE",
+        encryptedBlob: mkBlob("x"),
+        baseVersion: 1,
+        idempotencyKey: testEntityId(),
+        referencedItemId: TEST_ITEM_ID,
+      }),
+    (error: unknown) =>
+      error instanceof SyncServiceError &&
+      error.code === "SYNC_ITEM_NOT_IN_TRASH" &&
+      error.statusCode === 409,
+  );
+});
+
+test("appendEvent ITEM_PURGE keeps tombstone and purges prior history", async () => {
+  let exceptCalls = 0;
+  let softDeleteRemoves = 0;
+  let purgedKeepId = "";
+  const purgeKey = testEntityId();
+  const service = new SyncService({
+    vaults: {
+      findById: async () => ({
+        id: "1000000000000000004",
+        workspaceId: "1000000000000000001",
+        name: "Shared",
+        isPersonal: false,
+        ownerId: "1000000000000000003",
+        cryptoVersion: 2,
+        createdAt: "",
+        updatedAt: "",
+      }),
+      canReadVault: async () => true,
+    },
+    events: {
+      listAfterVersion: async () => [],
+      hasItemCreateEvent: async () => true,
+      findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
+      append: async (input) => ({
+        id: "e-purge",
+        vaultId: "1000000000000000004",
+        actorId: "1000000000000000003",
+        eventType: "ITEM_PURGE",
+        encryptedPayload: input.encryptedPayload,
+        payloadSchemaVersion: input.payloadSchemaVersion ?? 2,
+        idempotencyKey: input.idempotencyKey ?? null,
+        clientCreatedAt: null,
+        referencedItemId: input.referencedItemId ?? null,
+        itemSoftDeleted: input.itemSoftDeleted ?? null,
+        version: 3,
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }),
+      deleteByVaultAndReferencedItemId: async () => 0,
+      deleteByVaultAndReferencedItemIdExcept: async (_vaultId, _itemId, keepEventId) => {
+        exceptCalls += 1;
+        purgedKeepId = keepEventId;
+        return 2;
+      },
+    },
+    softDeletes: {
+      upsert: async () => {},
+      remove: async () => {
+        softDeleteRemoves += 1;
+      },
+      exists: async () => true,
+    },
+  });
+
+  const event = await service.appendEvent("1000000000000000004", "1000000000000000003", {
+    eventType: "ITEM_PURGE",
+    encryptedBlob: mkBlob("x"),
+    baseVersion: 2,
+    idempotencyKey: purgeKey,
+    referencedItemId: TEST_ITEM_ID,
+  });
+  assert.equal(event.eventType, "ITEM_PURGE");
+  assert.equal(event.itemSoftDeleted, false);
+  assert.equal(exceptCalls, 1);
+  assert.equal(purgedKeepId, "e-purge");
+  assert.equal(softDeleteRemoves, 1);
+});
+
+test("appendEvent ITEM_PURGE rejects when ITEM_CREATE is missing", async () => {
+  const service = new SyncService({
+    vaults: {
+      findById: async () => ({
+        id: "1000000000000000004",
+        workspaceId: "1000000000000000001",
+        name: "Shared",
+        isPersonal: false,
+        ownerId: "1000000000000000003",
+        cryptoVersion: 2,
+        createdAt: "",
+        updatedAt: "",
+      }),
+      canReadVault: async () => true,
+    },
+    events: {
+      listAfterVersion: async () => [],
+      hasItemCreateEvent: async () => false,
+      findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
+      append: async () => {
+        throw new Error("should not append");
+      },
+      deleteByVaultAndReferencedItemId: async () => 0,
+      deleteByVaultAndReferencedItemIdExcept: async () => 0,
+    },
+    softDeletes: {
+      upsert: async () => {},
+      remove: async () => {},
+      exists: async () => true,
+    },
+  });
+
+  await assert.rejects(
+    () =>
+      service.appendEvent("1000000000000000004", "1000000000000000003", {
+        eventType: "ITEM_PURGE",
+        encryptedBlob: mkBlob("x"),
+        baseVersion: 1,
+        idempotencyKey: testEntityId(),
+        referencedItemId: TEST_ITEM_ID,
+      }),
+    (error: unknown) =>
+      error instanceof SyncServiceError &&
+      error.code === "SYNC_ITEM_NOT_FOUND" &&
+      error.statusCode === 404,
+  );
+});
+
+test("appendEvent ITEM_PURGE is idempotent when tombstone already exists", async () => {
+  const existing = {
+    id: "e-purge-existing",
+    vaultId: "1000000000000000004",
+    actorId: "1000000000000000003",
+    eventType: "ITEM_PURGE",
+    encryptedPayload: new Uint8Array([1]),
+    payloadSchemaVersion: 2,
+    idempotencyKey: testEntityId(),
+    clientCreatedAt: null,
+    referencedItemId: TEST_ITEM_ID,
+    itemSoftDeleted: false,
+    version: 9,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  let appendCalls = 0;
+  const service = new SyncService({
+    vaults: {
+      findById: async () => ({
+        id: "1000000000000000004",
+        workspaceId: "1000000000000000001",
+        name: "Shared",
+        isPersonal: false,
+        ownerId: "1000000000000000003",
+        cryptoVersion: 2,
+        createdAt: "",
+        updatedAt: "",
+      }),
+      canReadVault: async () => true,
+    },
+    events: {
+      listAfterVersion: async () => [],
+      hasItemCreateEvent: async () => false,
+      findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => existing,
+      append: async () => {
+        appendCalls += 1;
+        throw new Error("should not append");
+      },
+      deleteByVaultAndReferencedItemIdExcept: async () => 0,
+    },
+    softDeletes: {
+      upsert: async () => {},
+      remove: async () => {},
+      exists: async () => false,
+    },
+  });
+
+  const event = await service.appendEvent("1000000000000000004", "1000000000000000003", {
+    eventType: "ITEM_PURGE",
+    encryptedBlob: mkBlob("retry"),
+    baseVersion: 8,
+    idempotencyKey: testEntityId(),
+    referencedItemId: TEST_ITEM_ID,
+  });
+  assert.equal(event.id, "e-purge-existing");
+  assert.equal(event.version, 9);
+  assert.equal(appendCalls, 0);
+});
+
+test("appendEvents dedupes duplicate ITEM_PURGE for the same item in one batch", async () => {
+  const itemId = TEST_ITEM_ID;
+  let insertCalls = 0;
+  let exceptCalls = 0;
+  const service = new SyncService({
+    vaults: {
+      findById: async () => ({
+        id: "1000000000000000004",
+        workspaceId: "1000000000000000001",
+        name: "Shared",
+        isPersonal: false,
+        ownerId: "1000000000000000003",
+        cryptoVersion: 2,
+        createdAt: "",
+        updatedAt: "",
+      }),
+      canReadVault: async () => true,
+    },
+    events: {
+      listAfterVersion: async () => [],
+      hasItemCreateEvent: async () => true,
+      findByIdempotencyKey: async () => null,
+      findItemPurgeEvent: async () => null,
+      append: async () => {
+        throw new Error("single append must not be used");
+      },
+      appendBatch: async (inputs) => {
+        insertCalls += inputs.length;
+        return inputs.map((input, index) => ({
+          id: `e-purge-${index}`,
+          vaultId: input.vaultId,
+          actorId: input.actorId ?? null,
+          eventType: input.eventType,
+          encryptedPayload: input.encryptedPayload,
+          payloadSchemaVersion: input.payloadSchemaVersion ?? 2,
+          idempotencyKey: input.idempotencyKey ?? null,
+          clientCreatedAt: input.clientCreatedAt ?? null,
+          referencedItemId: input.referencedItemId ?? null,
+          itemSoftDeleted: input.itemSoftDeleted ?? false,
+          version: 10 + index,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        }));
+      },
+      deleteByVaultAndReferencedItemIdExcept: async () => {
+        exceptCalls += 1;
+        return 1;
+      },
+    },
+    softDeletes: {
+      upsert: async () => {},
+      remove: async () => {},
+      exists: async () => true,
+    },
+  });
+
+  const results = await service.appendEvents("1000000000000000004", "1000000000000000003", [
+    {
+      eventType: "ITEM_PURGE",
+      encryptedBlob: mkBlob("a"),
+      baseVersion: 9,
+      idempotencyKey: testEntityId(),
+      referencedItemId: itemId,
+    },
+    {
+      eventType: "ITEM_PURGE",
+      encryptedBlob: mkBlob("b"),
+      baseVersion: 10,
+      idempotencyKey: testEntityId(),
+      referencedItemId: itemId,
+    },
+  ]);
+  assert.equal(insertCalls, 1);
+  assert.equal(exceptCalls, 1);
+  assert.equal(results.length, 2);
+  assert.equal(results[0]!.id, results[1]!.id);
+  assert.equal(results[0]!.eventType, "ITEM_PURGE");
 });

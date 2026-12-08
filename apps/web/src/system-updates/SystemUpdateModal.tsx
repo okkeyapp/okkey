@@ -20,6 +20,7 @@ import {
 } from "./offline-files";
 import { readOfflineUpload } from "./read-offline-upload";
 import { planComponentUpdateOrder } from "./update-order";
+import { formatVersionWithCommitShas, SHORT_SHA_LEN } from "./version-label";
 import { waitForRunningCore, type CoreRestartPoll } from "./wait-for-core";
 import type {
   SystemUpdateAvailable,
@@ -55,6 +56,12 @@ const ERROR_KEYS = new Set([
   "TRUST_KEY_MISSING",
   "FEED_UNAVAILABLE",
   "FEED_FETCH_FAILED",
+  "FEED_UNAUTHORIZED",
+  "FEED_REDIRECT_FORBIDDEN",
+  "FEED_TOO_MANY_REDIRECTS",
+  "PACKAGE_REDIRECT_FORBIDDEN",
+  "PACKAGE_TOO_MANY_REDIRECTS",
+  "PACKAGE_DOWNLOAD_FAILED",
   "UPDATE_AGENT_UNAVAILABLE",
   "ENTERPRISE_APPLY_UNAVAILABLE",
   "CORE_UPDATE_REQUIRED",
@@ -63,6 +70,16 @@ const ERROR_KEYS = new Set([
   "BUNDLE_PARTIAL",
   "PACKAGE_INVALID",
   "PACKAGE_TOO_LARGE",
+]);
+
+/** Status-row check errors that have a dedicated translation. */
+const CHECK_ERROR_KEYS = new Set([
+  "FEED_FETCH_FAILED",
+  "FEED_INVALID",
+  "FEED_UNAUTHORIZED",
+  "FEED_REDIRECT_FORBIDDEN",
+  "FEED_TOO_MANY_REDIRECTS",
+  "LICENSE_EXPIRED",
 ]);
 
 export default function SystemUpdateModal({
@@ -443,13 +460,14 @@ export default function SystemUpdateModal({
             >
               <p className="text-sm text-foreground">{t("web.systemUpdate.onlineDisabled")}</p>
             </div>
-          ) : rows.length === 0 ? (
+          ) : null}
+          {!status.isolated && rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {status.feedConfigured
                 ? t("web.systemUpdate.upToDate")
                 : t("web.systemUpdate.emptyFeed")}
             </p>
-          ) : (
+          ) : rows.length > 0 ? (
             <ul className="flex flex-col gap-3">
               {rows.map((row) => {
                 const name = componentName(t, row.component);
@@ -458,7 +476,7 @@ export default function SystemUpdateModal({
                   ? planComponentUpdateOrder([row.update], status.currentVersion)
                   : null;
                 const rowBlocked = alone ? alone.order.length === 0 : true;
-                const showRowUpdate = status.canApply && Boolean(row.update);
+                const showRowUpdate = !status.isolated && status.canApply && Boolean(row.update);
                 return (
                   <li
                     key={row.component}
@@ -470,9 +488,9 @@ export default function SystemUpdateModal({
                       {t("web.systemUpdate.currentVersion", {
                         version: formatInstalledVersion(
                           row.installedVersion,
-                          row.component === "okkey"
-                            ? status.commitSha
-                            : (status.enterpriseCommitSha ?? null),
+                          row.component,
+                          status.commitSha,
+                          status.enterpriseInstalled ? (status.enterpriseCommitSha ?? null) : null,
                         ),
                       })}
                     </p>
@@ -480,19 +498,14 @@ export default function SystemUpdateModal({
                       <p className="mt-1 text-sm text-foreground">
                         {t("web.systemUpdate.newVersion", { version: row.update.toVersion })}
                       </p>
-                    ) : row.checkError === "LICENSE_EXPIRED" ? (
-                      <p
-                        className="mt-1 text-sm text-muted-foreground"
-                        data-testid={`system-update-check-error-${row.component}`}
-                      >
-                        {t("web.systemUpdate.error.LICENSE_EXPIRED")}
-                      </p>
                     ) : row.checkError ? (
                       <p
                         className="mt-1 text-sm text-muted-foreground"
                         data-testid={`system-update-check-error-${row.component}`}
                       >
-                        {t("web.systemUpdate.checkFailed", { component: name })}
+                        {CHECK_ERROR_KEYS.has(row.checkError)
+                          ? t(`web.systemUpdate.error.${row.checkError}`)
+                          : t("web.systemUpdate.checkFailed", { component: name })}
                       </p>
                     ) : (
                       <p className="mt-1 text-sm text-muted-foreground">{t("web.systemUpdate.rowUpToDate")}</p>
@@ -530,9 +543,9 @@ export default function SystemUpdateModal({
                 );
               })}
             </ul>
-          )}
+          ) : null}
 
-          {notice ? (
+          {!status.isolated && notice ? (
             <p className="text-sm text-foreground" data-testid="system-update-order-notice">
               {notice.satisfiedBy
                 ? t("web.systemUpdate.minCoreFirst", { min: notice.minCoreVersion })
@@ -541,7 +554,13 @@ export default function SystemUpdateModal({
           ) : null}
 
           {!status.components && status.feedError ? (
-            <p className="text-sm text-muted-foreground">{t("web.systemUpdate.error.FEED_FETCH_FAILED")}</p>
+            <p className="text-sm text-muted-foreground">
+              {t(
+                ERROR_KEYS.has(status.feedError) || CHECK_ERROR_KEYS.has(status.feedError)
+                  ? `web.systemUpdate.error.${status.feedError}`
+                  : "web.systemUpdate.error.FEED_FETCH_FAILED",
+              )}
+            </p>
           ) : null}
 
           {applySource !== "file" ? renderProgress() : null}
@@ -552,7 +571,7 @@ export default function SystemUpdateModal({
             <p className="text-sm text-muted-foreground">{t("web.systemUpdate.ownersOnly")}</p>
           ) : null}
 
-          {feedHasWork ? (
+          {!status.isolated && feedHasWork ? (
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" disabled={busy} onClick={onIgnore}>
                 {t("web.systemUpdate.ignore")}
@@ -718,13 +737,21 @@ function componentName(t: Translate, component: SystemUpdateComponent): string {
   );
 }
 
-/** Append a short commit SHA in parentheses when the API reports one. */
-function formatInstalledVersion(version: string, commitSha: string | null | undefined): string {
-  const sha = (commitSha ?? "").trim().toLowerCase();
-  if (!sha || !/^[0-9a-f]{7,64}$/.test(sha)) {
-    return version;
-  }
-  return `${version} (${sha.slice(0, 7)})`;
+/**
+ * Append the short commit SHA for the System update window.
+ * Okkey row: core SHA only. Enterprise row: enterprise SHA only.
+ */
+function formatInstalledVersion(
+  version: string,
+  component: SystemUpdateComponent,
+  commitSha: string | null | undefined,
+  enterpriseCommitSha: string | null | undefined,
+): string {
+  return formatVersionWithCommitShas({
+    version,
+    commitSha: component === "enterprise" ? enterpriseCommitSha : commitSha,
+    shortShaLen: SHORT_SHA_LEN,
+  });
 }
 
 function safeHttpUrl(value: string | null | undefined): string | null {

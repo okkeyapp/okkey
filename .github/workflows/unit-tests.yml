@@ -6,6 +6,9 @@ on:
     branches:
       - dev
 
+permissions:
+  contents: read
+
 jobs:
   api:
     name: api
@@ -47,7 +50,6 @@ jobs:
       EMAIL_PROVIDER: logger
       EMAIL_DEFAULT_LOCALE: en
       EMAIL_FROM: no-reply@okkey.local
-      OKKEY_SALES_EMAIL: sales@okkey.test
       CRYPTO_ALLOWED_PROFILE_VERSIONS: "2"
       CRYPTO_ROLLOUT_MODE: compat
       CRYPTO_ROLLOUT_ENABLED: "true"
@@ -161,9 +163,19 @@ jobs:
           yarn --cwd packages/import build
           yarn --cwd packages/api build
           yarn --cwd packages/vault build
+          yarn --cwd packages/vault-ui build
+
+      - name: Run i18n coverage check and package tests
+        run: yarn check:i18n
 
       - name: Run web tests
         run: yarn test:web
+
+      - name: Build web (production) and assert no localhost:4000 API base
+        run: |
+          set -euo pipefail
+          yarn --cwd apps/web vite build
+          node scripts/check-web-prod-api-base.mjs --require-dist
 
       - name: Run extension tests
         run: yarn --cwd apps/extension test
@@ -225,6 +237,8 @@ jobs:
           yarn build:wasm
           yarn build:ts-sdk
           yarn --cwd packages/api build
+          # @okkey/ui imports @okkey/i18n for docs/locale helpers
+          yarn build:i18n
           yarn --cwd packages/ui build
           yarn --cwd packages/vault build
 

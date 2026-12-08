@@ -51,6 +51,7 @@ import {
   cn,
   controlGroupItemFixedClassName,
   getKeyFieldSurfaceRounding,
+  segmentedControlTabClassName,
   serializeKeyFieldFileValue,
   type KeyFieldFileValue,
 } from "@okkey/ui";
@@ -1019,7 +1020,7 @@ export default function NewCapsulePopup({
         panelClassName="min-h-[min(720px,calc(100dvh-32px))]"
         contentClassName="flex flex-col gap-4 overflow-visible"
         footer={
-          <div className="flex w-full items-center justify-between gap-2">
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
             {isEditing && editingDetail ? (
               <CapsuleActionsMenu
                 t={t}
@@ -1033,14 +1034,18 @@ export default function NewCapsulePopup({
                 onDelete={() => setDeleteConfirmOpen(true)}
               />
             ) : (
-              <span />
+              <span className="max-sm:hidden" />
             )}
-            <div className="flex items-center gap-2">
-              <Button variant="outline" onClick={handleClose}>
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+              <Button variant="outline" className="max-sm:w-full" onClick={handleClose}>
                 {t("web.newItemPopup.cancel")}
               </Button>
               {!typeLocked && !allTypesDisabled ? (
-                <Button disabled={!canSave || saving} onClick={() => void save()}>
+                <Button
+                  className="max-sm:w-full"
+                  disabled={!canSave || saving}
+                  onClick={() => void save()}
+                >
                   {t("web.newItemPopup.save")}
                 </Button>
               ) : null}
@@ -1081,30 +1086,7 @@ export default function NewCapsulePopup({
                 variant={active ? "outline" : "ghost"}
                 disabled={planLocked}
                 title={planLocked ? t("web.capsules.popup.planUnavailable") : undefined}
-                className={cn(
-                  "relative border",
-                  active
-                    ? cn(
-                        "z-10",
-                        "!bg-background hover:!bg-background active:!bg-background",
-                        "hover:!border-input focus:!border-input focus-visible:!border-input",
-                        "focus:hover:!border-input focus-visible:hover:!border-input",
-                        "!shadow-[0_1px_2px_rgba(0,0,0,0.05)] hover:!shadow-[0_1px_2px_rgba(0,0,0,0.05)]",
-                        "focus:!shadow-[0_1px_2px_rgba(0,0,0,0.05)] focus-visible:!shadow-[0_1px_2px_rgba(0,0,0,0.05)]",
-                        "focus:hover:!shadow-[0_1px_2px_rgba(0,0,0,0.05)] focus-visible:hover:!shadow-[0_1px_2px_rgba(0,0,0,0.05)]",
-                        "dark:!shadow-[0_1px_2px_rgba(255,255,255,0.05)] dark:hover:!shadow-[0_1px_2px_rgba(255,255,255,0.05)]",
-                        "dark:focus:!shadow-[0_1px_2px_rgba(255,255,255,0.05)] dark:focus-visible:!shadow-[0_1px_2px_rgba(255,255,255,0.05)]",
-                        "dark:focus:hover:!shadow-[0_1px_2px_rgba(255,255,255,0.05)] dark:focus-visible:hover:!shadow-[0_1px_2px_rgba(255,255,255,0.05)]",
-                      )
-                    : cn(
-                        "z-0 border-transparent shadow-none",
-                        "hover:border-transparent hover:bg-foreground/5",
-                        "focus:shadow-none focus-visible:shadow-none",
-                        "dark:focus:shadow-none dark:focus-visible:shadow-none",
-                        "focus:bg-foreground/10 focus-visible:bg-foreground/10",
-                        "active:bg-foreground/10",
-                      ),
-                )}
+                className={segmentedControlTabClassName(active)}
                 onClick={() => {
                   if (!planLocked) setType(value);
                 }}
@@ -1399,8 +1381,7 @@ export default function NewCapsulePopup({
           </Button>
         ) : null}
 
-        {(advancedOpen || (accessSettingsMounted && !accessSettingsActive)) &&
-        (forceMaxViews || accessSettingsMounted) ? (
+        {advancedOpen && (forceMaxViews || accessSettingsMounted) ? (
           <div className="overflow-hidden rounded-xl bg-secondary">
             {accessSettingsMounted && !accessSettingsActive ? (
               <p className="px-4 pt-4 text-sm leading-5 text-muted-foreground">

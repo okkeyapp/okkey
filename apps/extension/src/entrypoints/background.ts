@@ -5,6 +5,7 @@ import {
   clearPendingSaveOffer,
   getPendingSaveOffer,
   handleAutofillFill,
+  handleAutofillLoginLinkTargets,
   handleAutofillOpenAndFill,
   handleAutofillQuery,
   handleAutofillSave,
@@ -43,6 +44,10 @@ import {
   type PasskeyHandoffPollStatus,
   type PasskeyHandoffStored,
 } from "../lib/passkeyHandoffPoll";
+import {
+  PENDING_APPROVAL_PICKUP_ALARM,
+  runBackgroundPendingApprovalPickup,
+} from "../lib/pendingApprovalPickupRuntime";
 
 /** Probe device trust while unlocked so web Revoke clears session without opening the popup. */
 const DEVICE_TRUST_ALARM = "okkey.deviceTrustProbe";
@@ -156,10 +161,17 @@ export default defineBackground(() => {
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === DEVICE_TRUST_ALARM) {
       void runBackgroundDeviceTrustProbe();
+      // Trust probe wakes the SW periodically; also try share-delivery claim.
+      void runBackgroundPendingApprovalPickup();
+    }
+    if (alarm.name === PENDING_APPROVAL_PICKUP_ALARM) {
+      void runBackgroundPendingApprovalPickup();
     }
   });
   // Immediate probe on SW wake (MV3) when unlock session may still be present.
   void runBackgroundDeviceTrustProbe();
+  // Claim share delivery in the background while a pending approval exists.
+  void runBackgroundPendingApprovalPickup();
   void resumePasskeyHandoffPoll();
 
   browser.runtime.onMessage.addListener((message, sender) => {
@@ -210,6 +222,8 @@ export default defineBackground(() => {
         password: message.password,
         vaultId: message.vaultId,
         itemId: message.itemId,
+        linkedAccountItemId: message.linkedAccountItemId,
+        oauthDetected: message.oauthDetected,
       });
     }
     if (message.type === AUTOFILL_MSG.saveOffer) {
@@ -218,6 +232,7 @@ export default defineBackground(() => {
         websiteUrl: message.websiteUrl || message.pageUrl,
         username: message.username,
         password: message.password,
+        oauthDetected: message.oauthDetected,
       });
     }
     if (message.type === AUTOFILL_MSG.saveContext) {
@@ -232,12 +247,18 @@ export default defineBackground(() => {
         websiteUrl: message.websiteUrl,
         vaultId: message.vaultId,
         itemId: message.itemId,
+        linkedAccountItemId: message.linkedAccountItemId,
       });
     }
     if (message.type === AUTOFILL_MSG.saveFormCommit) {
       return handleAutofillSaveFormCommit({
         kind: message.kind,
         item: message.item,
+      });
+    }
+    if (message.type === AUTOFILL_MSG.loginLinkTargets) {
+      return handleAutofillLoginLinkTargets({
+        excludeItemId: message.excludeItemId,
       });
     }
     if (message.type === AUTOFILL_MSG.siteIcon) {
@@ -261,6 +282,9 @@ export default defineBackground(() => {
         captureUrl: message.captureUrl,
         websiteUrl: message.websiteUrl || message.captureUrl,
         formType: message.formType,
+        oauthDetected: message.oauthDetected,
+        oauthProviderHint: message.oauthProviderHint,
+        linkedAccountItemId: message.linkedAccountItemId,
       }).then(() => ({ ok: true }));
     }
     if (message.type === AUTOFILL_MSG.pendingSaveGet) {

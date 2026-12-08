@@ -37,17 +37,29 @@ export interface RegistrationBundleInput {
   /** Optional display name fields (stored server-side for UX after client storage loss). */
   firstName?: string | null;
   lastName?: string | null;
+  /**
+   * Preferred UI/email locale (`users.locale`).
+   * Already normalized to a supported tag, or null when unset/unknown.
+   */
+  locale?: string | null;
   /** Plan for the personal workspace created at registration. */
   planTier?: string;
   /** Slow hash of the client login key. Omitted until the client enrolls. */
   loginVerifier?: Uint8Array | null;
   loginVerifierSalt?: Uint8Array | null;
   loginVerifierParamsVersion?: number | null;
+  /**
+   * When set, skip creating a personal workspace/vault and only insert the user + device.
+   * Used on self-hosted invite registration (membership + vault live in the instance workspace).
+   */
+  skipPersonalWorkspace?: boolean;
 }
 
 export interface RegistrationBundleResult {
   userId: string;
+  /** Empty string when {@link RegistrationBundleInput.skipPersonalWorkspace} is true. */
   workspaceId: string;
+  /** Empty string when {@link RegistrationBundleInput.skipPersonalWorkspace} is true. */
   vaultId: string;
   deviceId: string;
 }
@@ -71,12 +83,13 @@ export async function insertRegistrationBundle(
         password_kdf_params_version,
         first_name,
         last_name,
+        locale,
         last_vault_unlocked_at,
         login_verifier,
         login_verifier_salt,
         login_verifier_params_version
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::timestamptz, $13, $14, $15)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz, $14, $15, $16)
       RETURNING id
     `,
     [
@@ -91,6 +104,7 @@ export async function insertRegistrationBundle(
       input.passwordKdfParamsVersion,
       input.firstName ?? null,
       input.lastName ?? null,
+      input.locale ?? null,
       input.nowIso,
       input.loginVerifier ? Buffer.from(input.loginVerifier) : null,
       input.loginVerifierSalt ? Buffer.from(input.loginVerifierSalt) : null,
@@ -100,40 +114,6 @@ export async function insertRegistrationBundle(
   const insertedUserId = userRows[0]?.id;
   if (!insertedUserId) {
     throw new Error("user insert returned no id");
-  }
-
-  const workspaceLabel = input.personalWorkspaceName?.trim() || "Personal";
-  const vaultLabel = input.personalVaultName?.trim() || DEFAULT_PERSONAL_VAULT_NAME;
-  const workspaceId = generateEntityId();
-
-  const workspaceRows = await tx.query<{ id: string }>(
-    `
-      INSERT INTO workspaces (id, name, owner_id, plan_tier)
-      VALUES ($1, $2, $3, $4)
-      RETURNING id
-    `,
-    [workspaceId, workspaceLabel, insertedUserId, input.planTier ?? "FREE"],
-  );
-  const insertedWorkspaceId = workspaceRows[0]?.id;
-  if (!insertedWorkspaceId) {
-    throw new Error("workspace insert returned no id");
-  }
-
-  await ensureDefaultWorkspaceRoles(tx, insertedWorkspaceId, insertedUserId);
-  await ensureDefaultWorkspaceProfiles(tx, insertedWorkspaceId);
-
-  const vaultId = generateEntityId();
-  const vaultRows = await tx.query<{ id: string }>(
-    `
-      INSERT INTO vaults (id, workspace_id, name, is_personal, owner_id, crypto_version)
-      VALUES ($1, $2, $3, true, $4, $5)
-      RETURNING id
-    `,
-    [vaultId, insertedWorkspaceId, vaultLabel, insertedUserId, DEFAULT_NEW_VAULT_CRYPTO_VERSION],
-  );
-  const insertedVaultId = vaultRows[0]?.id;
-  if (!insertedVaultId) {
-    throw new Error("vault insert returned no id");
   }
 
   const deviceId = generateEntityId();
@@ -188,6 +168,49 @@ export async function insertRegistrationBundle(
   const insertedDeviceId = deviceRows[0]?.id;
   if (!insertedDeviceId) {
     throw new Error("device insert returned no id");
+  }
+
+  if (input.skipPersonalWorkspace) {
+    return {
+      userId: insertedUserId,
+      workspaceId: "",
+      vaultId: "",
+      deviceId: insertedDeviceId,
+    };
+  }
+
+  const workspaceLabel = input.personalWorkspaceName?.trim() || "Personal";
+  const vaultLabel = input.personalVaultName?.trim() || DEFAULT_PERSONAL_VAULT_NAME;
+  const workspaceId = generateEntityId();
+
+  const workspaceRows = await tx.query<{ id: string }>(
+    `
+      INSERT INTO workspaces (id, name, owner_id, plan_tier)
+      VALUES ($1, $2, $3, $4)
+      RETURNING id
+    `,
+    [workspaceId, workspaceLabel, insertedUserId, input.planTier ?? "FREE"],
+  );
+  const insertedWorkspaceId = workspaceRows[0]?.id;
+  if (!insertedWorkspaceId) {
+    throw new Error("workspace insert returned no id");
+  }
+
+  await ensureDefaultWorkspaceRoles(tx, insertedWorkspaceId, insertedUserId);
+  await ensureDefaultWorkspaceProfiles(tx, insertedWorkspaceId);
+
+  const vaultId = generateEntityId();
+  const vaultRows = await tx.query<{ id: string }>(
+    `
+      INSERT INTO vaults (id, workspace_id, name, is_personal, owner_id, crypto_version)
+      VALUES ($1, $2, $3, true, $4, $5)
+      RETURNING id
+    `,
+    [vaultId, insertedWorkspaceId, vaultLabel, insertedUserId, DEFAULT_NEW_VAULT_CRYPTO_VERSION],
+  );
+  const insertedVaultId = vaultRows[0]?.id;
+  if (!insertedVaultId) {
+    throw new Error("vault insert returned no id");
   }
 
   return {

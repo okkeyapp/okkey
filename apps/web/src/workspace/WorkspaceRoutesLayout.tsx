@@ -11,10 +11,14 @@ import {
   DEFAULT_WORKSPACE_CAPSULE_POLICIES,
   isCapsuleAllowedForMember,
 } from "@okkey/types";
-import { webEnterpriseModulesActive, workspaceHasPlanFeature } from "./planEntitlements";
+import {
+  webEnterpriseSurfaceEnabled,
+  workspaceHasPlanFeature,
+} from "./planEntitlements";
 import {
   cn,
   DropdownMenuItem,
+  minHAppClassName,
   OkkeyNavMonitoringIcon,
   okkeyWorkspaceShellNavItems,
   Spinner,
@@ -59,6 +63,8 @@ import { createWorkspaceRequest, toastWorkspaceCreated } from "../pages/workspac
 import NewItemPopup from "../components/items/NewItemPopup";
 import EditItemPopup from "../components/items/EditItemPopup";
 import PersonalDataBootstrapController from "../components/items/PersonalDataBootstrapController";
+import { ProductTourProvider } from "../product-tour/ProductTourContext";
+import ProductTourController from "../product-tour/ProductTourController";
 import NewCapsulePopup from "../components/capsules/NewCapsulePopup";
 import workspaceCapsulesModule from "@okkey-enterprise/workspace-capsules";
 import DeviceApprovalController from "../components/devices/DeviceApprovalController";
@@ -75,6 +81,7 @@ import {
   NEW_VAULT_POPUP_ID,
   popupQuerySearch,
 } from "../routes/popupQuery";
+import { resolveCurrentWorkspaceId } from "../auth/resolveCurrentWorkspaceId";
 import {
   clearStoredCurrentWorkspaceId,
   readStoredCurrentWorkspaceId,
@@ -99,6 +106,7 @@ import {
   itemsPathWithFolderMerged,
   itemsPathWithVaultMerged,
   SEARCH_QUERY_PARAM,
+  SETTINGS_MAIN_PATH,
   SETTINGS_PATH,
   settingsPath,
   isSettingsPathname,
@@ -638,10 +646,10 @@ export default function WorkspaceRoutesLayout() {
 
         const fromQuery = workspaceParam;
         const fromLs = readStoredCurrentWorkspaceId(userId);
-        const candidate = fromQuery || fromLs || "";
-        const pickSingle = list.length === 1 ? list[0].id : "";
-        const resolved =
-          (candidate && list.some((w) => w.id === candidate) ? candidate : "") || pickSingle;
+        const resolved = resolveCurrentWorkspaceId({
+          memberships: list,
+          preferredId: fromQuery || fromLs || null,
+        });
 
         if (!resolved) {
           clearStoredCurrentWorkspaceId(userId);
@@ -849,7 +857,10 @@ export default function WorkspaceRoutesLayout() {
   if (phase === "loading" || !resolvedWorkspaceId) {
     return (
       <div
-        className="flex min-h-[100dvh] w-full items-center justify-center okkey-body text-copy-secondary"
+        className={cn(
+          "flex w-full items-center justify-center okkey-body text-copy-secondary",
+          minHAppClassName,
+        )}
         role="status"
         aria-busy="true"
       >
@@ -950,7 +961,7 @@ export default function WorkspaceRoutesLayout() {
                 workspaceNavItems={workspaceNavItems}
                 workspaceSwitcherTrigger={workspaceSwitcherTrigger}
                 workspaceSwitcherDropdown={isMultiWorkspaceUi ? workspaceSwitcherDropdown : undefined}
-                workspaceSwitcherTo={isMultiWorkspaceUi ? undefined : ITEMS_PATH}
+                workspaceSwitcherTo={isMultiWorkspaceUi ? undefined : SETTINGS_MAIN_PATH}
                 vaultSidebarItems={vaultSidebarItems}
                 folderTreeForItems={folderTreeForItems}
                 accountMenu={accountMenu}
@@ -1096,11 +1107,18 @@ function WorkspaceShellWithItems({
       ? { ...item, onAddPointerDown: undefined }
       : item,
   );
-  const enterpriseModulesOn = webEnterpriseModulesActive();
+  const capsuleApprovalOn = webEnterpriseSurfaceEnabled(
+    currentWorkspace,
+    "capsuleAccessSettings",
+  );
+  const deviceRecoveryOn = webEnterpriseSurfaceEnabled(currentWorkspace, "accountRecovery");
+  const trustedContactsOn = webEnterpriseSurfaceEnabled(currentWorkspace, "trustedContacts");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   return (
     <WorkspaceItemTemplatesProvider workspaceId={resolvedWorkspaceId}>
       <ItemCategoryPreferencesProvider workspaceId={resolvedWorkspaceId}>
+        <ProductTourProvider>
         <WorkspaceVaultProfilesProvider value={workspaceVaultProfilesState}>
         <WorkspaceItemsProvider value={workspaceItemsState}>
           <NewItemPopup
@@ -1115,16 +1133,16 @@ function WorkspaceShellWithItems({
             workspaceId={resolvedWorkspaceId}
             workspace={currentWorkspace}
           />
-          {CapsuleApprovalController && enterpriseModulesOn ? (
+          {CapsuleApprovalController && capsuleApprovalOn ? (
             <CapsuleApprovalController />
           ) : null}
           <DeviceApprovalController />
-          {enterpriseModulesOn ? <DeviceRecoveryApprovalController /> : null}
-          {TrustedContactInviteController && enterpriseModulesOn ? (
+          {deviceRecoveryOn ? <DeviceRecoveryApprovalController /> : null}
+          {TrustedContactInviteController && trustedContactsOn ? (
             <TrustedContactInviteController />
           ) : null}
-          {enterpriseModulesOn ? <ContactsShareReleaseController /> : null}
-          {ContactsShareAutoEnrollController && enterpriseModulesOn ? (
+          {trustedContactsOn ? <ContactsShareReleaseController /> : null}
+          {ContactsShareAutoEnrollController && trustedContactsOn ? (
             <ContactsShareAutoEnrollController />
           ) : null}
           <EditItemPopup
@@ -1138,6 +1156,13 @@ function WorkspaceShellWithItems({
             workspaceId={resolvedWorkspaceId}
             vaults={vaults}
             vaultsListReady={vaultsListReady}
+          />
+          <ProductTourController
+            workspaceId={resolvedWorkspaceId}
+            vaults={vaults}
+            vaultsListReady={vaultsListReady}
+            accountMenuOpen={accountMenuOpen}
+            onAccountMenuOpenChange={setAccountMenuOpen}
           />
           <FoldersSettingsPopup t={t} />
           <NewVaultPopup
@@ -1174,6 +1199,8 @@ function WorkspaceShellWithItems({
             folderSectionTitle={t("web.nav.foldersSection")}
             folderEmptyLabel={t("web.nav.foldersEmpty")}
             accountMenu={accountMenu}
+            accountMenuOpen={accountMenuOpen}
+            onAccountMenuOpenChange={setAccountMenuOpen}
             footerPlainLinkLabels={footerPlainLinkLabels}
             vaultHeaderPlusAriaLabel={t("web.nav.createVault")}
             folderHeaderPlusAriaLabel={t("web.nav.folderSettings")}
@@ -1192,6 +1219,10 @@ function WorkspaceShellWithItems({
               ),
             )}
             itemsListRecordsLoaded={workspaceItemsState.bootstrapped}
+            tipsWorkspaceId={resolvedWorkspaceId}
+            tipsIsWorkspaceOwner={Boolean(
+              currentWorkspace && userId && currentWorkspace.ownerId === userId,
+            )}
           >
             {core ? (
               <WorkspaceKeyNoticeBoundary>
@@ -1230,6 +1261,7 @@ function WorkspaceShellWithItems({
           </WorkspaceSidebarLayout>
         </WorkspaceItemsProvider>
         </WorkspaceVaultProfilesProvider>
+        </ProductTourProvider>
       </ItemCategoryPreferencesProvider>
     </WorkspaceItemTemplatesProvider>
   );

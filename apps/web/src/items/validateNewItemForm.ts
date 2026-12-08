@@ -2,9 +2,12 @@ import type { KeyFormEditorField, KeyFormEditorSection } from "../components/key
 import {
   BANK_ACCOUNT_SECTION_ID,
   CRYPTO_WALLET_SECTION_ID,
+  LOYALTY_CARD_SECTION_ID,
   PASSPORT_SECTION_ID,
   SECURE_FILES_SECTION_ID,
   SECURE_NOTE_SECTION_ID,
+  TRAVEL_BOOKING_SECTION_ID,
+  VEHICLE_SECTION_ID,
   WIFI_ROUTER_SECTION_ID,
   isCreditCardRequiredFieldId,
 } from "../components/items/itemCategoryDefaultSections";
@@ -33,8 +36,34 @@ function isFieldValueEmpty(field: KeyFormEditorField): boolean {
 export function isConfiguredNewItemForm(
   categoryId: string | undefined,
   sections: readonly KeyFormEditorSection[] | null,
+  options?: { linkedAccountItemId?: string; linkedAccountItemIds?: readonly string[] },
 ): boolean {
-  if (categoryId === "database" || categoryId === "server" || categoryId === "wifi_router" || categoryId === "credit_card" || categoryId === "bank_account" || categoryId === "crypto_wallet" || categoryId === "personal_data" || categoryId === "passport" || categoryId === "secure_files" || categoryId === "secure_note") {
+  if (
+    categoryId === "database" ||
+    categoryId === "server" ||
+    categoryId === "wifi_router" ||
+    categoryId === "credit_card" ||
+    categoryId === "bank_account" ||
+    categoryId === "crypto_wallet" ||
+    categoryId === "personal_data" ||
+    categoryId === "passport" ||
+    categoryId === "loyalty_card" ||
+    categoryId === "vehicle" ||
+    categoryId === "travel_booking" ||
+    categoryId === "secure_files" ||
+    categoryId === "secure_note"
+  ) {
+    return true;
+  }
+
+  const linkedAccountItemIds = [
+    ...(Array.isArray(options?.linkedAccountItemIds) ? options.linkedAccountItemIds : []),
+    ...(typeof options?.linkedAccountItemId === "string" ? [options.linkedAccountItemId] : []),
+  ]
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+
+  if (categoryId === "login" && linkedAccountItemIds.length > 0) {
     return true;
   }
 
@@ -47,6 +76,10 @@ export function isConfiguredNewItemForm(
   }
 
   return false;
+}
+
+function isLoginCredentialFieldId(fieldId: string): boolean {
+  return fieldId === "login" || fieldId === "password";
 }
 
 function appendUnconfiguredFormIssues(
@@ -85,8 +118,18 @@ export function validateNewItemForm(input: {
   vaultId: string;
   sections: readonly KeyFormEditorSection[] | null;
   categoryId?: string;
+  /** When set on a login item, username/password are not required (relation-only allowed). */
+  linkedAccountItemId?: string;
+  linkedAccountItemIds?: readonly string[];
 }): NewItemFormValidationResult {
   const issues: NewItemFormValidationIssue[] = [];
+  const linkedAccountItemIds = [
+    ...(Array.isArray(input.linkedAccountItemIds) ? input.linkedAccountItemIds : []),
+    ...(typeof input.linkedAccountItemId === "string" ? [input.linkedAccountItemId] : []),
+  ]
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+  const relaxLoginCredentials = input.categoryId === "login" && linkedAccountItemIds.length > 0;
 
   if (!input.recordName.trim()) {
     issues.push({ kind: "recordName" });
@@ -97,17 +140,16 @@ export function validateNewItemForm(input: {
   }
 
   for (const section of input.sections ?? []) {
-    let seenWebsiteUrl = false;
     for (const field of section.fields) {
-      if (section.id === "websites" && field.type === "url") {
-        const isPrimaryWebsiteUrl = !seenWebsiteUrl;
-        seenWebsiteUrl = true;
-        const blank = isFieldValueEmpty(field);
-        if (!isPrimaryWebsiteUrl && blank) {
-          continue;
-        }
+      // Website URLs are optional: blank rows (primary or extra) never block Save.
+      // Non-blank URL fields still honor `required` and other field checks as before.
+      if (section.id === "websites" && field.type === "url" && isFieldValueEmpty(field)) {
+        continue;
       }
       if (!field.required) {
+        continue;
+      }
+      if (relaxLoginCredentials && section.id === "credentials" && isLoginCredentialFieldId(field.id)) {
         continue;
       }
       const isEmpty =
@@ -134,11 +176,21 @@ export function validateNewItemForm(input: {
     appendPersonalDataNameIssues(input.sections ?? [], (issue) => issues.push(issue));
   } else if (input.categoryId === "passport") {
     appendFlexiblePresetSectionIssues(PASSPORT_SECTION_ID, input.sections ?? [], issues);
+  } else if (input.categoryId === "loyalty_card") {
+    appendFlexiblePresetSectionIssues(LOYALTY_CARD_SECTION_ID, input.sections ?? [], issues);
+  } else if (input.categoryId === "vehicle") {
+    appendFlexiblePresetSectionIssues(VEHICLE_SECTION_ID, input.sections ?? [], issues);
+  } else if (input.categoryId === "travel_booking") {
+    appendFlexiblePresetSectionIssues(TRAVEL_BOOKING_SECTION_ID, input.sections ?? [], issues);
   } else if (input.categoryId === "secure_files") {
     appendFlexiblePresetSectionIssues(SECURE_FILES_SECTION_ID, input.sections ?? [], issues, isKeyFormFieldFilled);
   } else if (input.categoryId === "secure_note") {
     appendFlexiblePresetSectionIssues(SECURE_NOTE_SECTION_ID, input.sections ?? [], issues, isKeyFormFieldFilled);
-  } else if (!isConfiguredNewItemForm(input.categoryId, input.sections)) {
+  } else if (
+    !isConfiguredNewItemForm(input.categoryId, input.sections, {
+      linkedAccountItemIds,
+    })
+  ) {
     appendUnconfiguredFormIssues(input.sections ?? [], issues);
   }
 

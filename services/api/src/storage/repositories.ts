@@ -171,6 +171,8 @@ export class UsersRepository {
     billingRegion: string | null;
     vaultIdleLockSeconds: number;
     masterPasswordChangedAt: string;
+    productTourCompleted: boolean;
+    productTourStep: number;
   } | null> {
     const rows = await this.db.query<{
       email: string;
@@ -180,10 +182,12 @@ export class UsersRepository {
       billing_region: string | null;
       vault_idle_lock_seconds: number;
       master_password_changed_at: Date;
+      product_tour_completed: boolean;
+      product_tour_step: number;
     }>(
       `
         SELECT email, first_name, last_name, locale, billing_region, vault_idle_lock_seconds,
-               master_password_changed_at
+               master_password_changed_at, product_tour_completed, product_tour_step
         FROM users
         WHERE id = $1::bigint
       `,
@@ -201,6 +205,8 @@ export class UsersRepository {
       billingRegion: row.billing_region,
       vaultIdleLockSeconds: row.vault_idle_lock_seconds,
       masterPasswordChangedAt: row.master_password_changed_at.toISOString(),
+      productTourCompleted: Boolean(row.product_tour_completed),
+      productTourStep: Number(row.product_tour_step) || 1,
     };
   }
 
@@ -224,6 +230,8 @@ export class UsersRepository {
     locale?: string | null;
     billingRegion?: string | null;
     vaultIdleLockSeconds?: number;
+    productTourCompleted?: boolean;
+    productTourStep?: number;
   }): Promise<{
     email: string;
     firstName: string | null;
@@ -232,6 +240,8 @@ export class UsersRepository {
     billingRegion: string | null;
     vaultIdleLockSeconds: number;
     masterPasswordChangedAt: string;
+    productTourCompleted: boolean;
+    productTourStep: number;
   } | null> {
     const rows = await this.db.query<{
       email: string;
@@ -241,6 +251,8 @@ export class UsersRepository {
       billing_region: string | null;
       vault_idle_lock_seconds: number;
       master_password_changed_at: Date;
+      product_tour_completed: boolean;
+      product_tour_step: number;
     }>(
       `
         UPDATE users
@@ -250,10 +262,12 @@ export class UsersRepository {
           locale = CASE WHEN $6::boolean THEN $7::text ELSE locale END,
           billing_region = CASE WHEN $8::boolean THEN $9::text ELSE billing_region END,
           vault_idle_lock_seconds = CASE WHEN $10::boolean THEN $11::integer ELSE vault_idle_lock_seconds END,
+          product_tour_completed = CASE WHEN $12::boolean THEN $13::boolean ELSE product_tour_completed END,
+          product_tour_step = CASE WHEN $14::boolean THEN $15::smallint ELSE product_tour_step END,
           updated_at = now()
         WHERE id = $1::bigint
         RETURNING email, first_name, last_name, locale, billing_region, vault_idle_lock_seconds,
-                  master_password_changed_at
+                  master_password_changed_at, product_tour_completed, product_tour_step
       `,
       [
         userId,
@@ -267,6 +281,10 @@ export class UsersRepository {
         patch.billingRegion ?? null,
         Object.prototype.hasOwnProperty.call(patch, "vaultIdleLockSeconds"),
         patch.vaultIdleLockSeconds ?? null,
+        Object.prototype.hasOwnProperty.call(patch, "productTourCompleted"),
+        patch.productTourCompleted ?? false,
+        Object.prototype.hasOwnProperty.call(patch, "productTourStep"),
+        patch.productTourStep ?? 1,
       ],
     );
     const row = rows[0];
@@ -281,6 +299,8 @@ export class UsersRepository {
       billingRegion: row.billing_region,
       vaultIdleLockSeconds: row.vault_idle_lock_seconds,
       masterPasswordChangedAt: row.master_password_changed_at.toISOString(),
+      productTourCompleted: Boolean(row.product_tour_completed),
+      productTourStep: Number(row.product_tour_step) || 1,
     };
   }
 
@@ -2790,7 +2810,7 @@ export class DevicesRepository {
   }
 
   /**
-   * Replace only the signing public key after a device-share proof.
+   * Replace only the signing public key after a share-wrap proof.
    * The vault device share stays on the row. Status stays trusted or pending.
    */
   async rotateActiveDevicePublicKey(input: {
@@ -3632,6 +3652,7 @@ export class DevicesRepository {
     | { kind: "not_found" }
     | { kind: "expired" }
     | { kind: "not_pending" }
+    | { kind: "already_trusted" }
     | { kind: "missing_one_time_key" }
   > {
     return this.db.transaction(async (tx) => {
@@ -3640,6 +3661,7 @@ export class DevicesRepository {
         status: string;
         created_at: string | Date;
         has_one_time_key: boolean;
+        has_share_delivery: boolean;
       }>(
         `
           SELECT
@@ -3649,7 +3671,8 @@ export class DevicesRepository {
             (
               one_time_x25519_public IS NOT NULL
               AND one_time_mlkem_public IS NOT NULL
-            ) AS has_one_time_key
+            ) AS has_one_time_key,
+            (share_delivery_envelope IS NOT NULL) AS has_share_delivery
           FROM devices
           WHERE id = $1::bigint
             AND user_id = $2::bigint
@@ -3660,6 +3683,9 @@ export class DevicesRepository {
       const row = rows[0];
       if (!row) {
         return { kind: "not_found" };
+      }
+      if (row.status === "trusted") {
+        return { kind: "already_trusted" };
       }
       if (row.status !== "pending") {
         return { kind: "not_pending" };
@@ -3686,6 +3712,10 @@ export class DevicesRepository {
         await deleteSessionsForDevices(tx, [input.deviceId]);
         return { kind: "expired" };
       }
+      // Idempotent re-approve: envelope already waiting for the pending device to claim.
+      if (row.has_share_delivery) {
+        return { kind: "stored" };
+      }
       if (!row.has_one_time_key) {
         return { kind: "missing_one_time_key" };
       }
@@ -3700,6 +3730,7 @@ export class DevicesRepository {
           WHERE id = $1::bigint
             AND user_id = $2::bigint
             AND status = 'pending'
+            AND share_delivery_envelope IS NULL
         `,
         [
           input.deviceId,
@@ -3949,10 +3980,13 @@ export class EventsRepository {
     itemSoftDeleted?: boolean | null;
   }): Promise<EventRecord> {
     return this.db.transaction(async (tx) => {
-      const vaultRows = await tx.query<{ id: string; crypto_version: number }>(
-        "SELECT id, crypto_version FROM vaults WHERE id = $1 FOR UPDATE",
-        [input.vaultId],
-      );
+      const vaultRows = await tx.query<{
+        id: string;
+        crypto_version: number;
+        event_version: number;
+      }>("SELECT id, crypto_version, event_version FROM vaults WHERE id = $1 FOR UPDATE", [
+        input.vaultId,
+      ]);
       if (!vaultRows[0]) {
         throw new EntityNotFoundError("vault", input.vaultId);
       }
@@ -3988,11 +4022,7 @@ export class EventsRepository {
         }
       }
 
-      const versionRows = await tx.query<{ current_version: number }>(
-        "SELECT COALESCE(MAX(version), 0) AS current_version FROM events WHERE vault_id = $1",
-        [input.vaultId],
-      );
-      const currentVersion = Number(versionRows[0]?.current_version ?? 0);
+      const currentVersion = Number(vaultRows[0].event_version ?? 0);
       if (input.baseVersion !== currentVersion) {
         throw new VersionConflictError(input.baseVersion, currentVersion);
       }
@@ -4087,10 +4117,11 @@ export class EventsRepository {
         `
           UPDATE vaults
           SET crypto_version = GREATEST(crypto_version, $2),
+              event_version = $3,
               updated_at = now()
           WHERE id = $1
         `,
-        [input.vaultId, payloadSchemaVersion],
+        [input.vaultId, payloadSchemaVersion, nextVersion],
       );
 
       return mapEvent(rows[0]);
@@ -4129,20 +4160,17 @@ export class EventsRepository {
     }
 
     return this.db.transaction(async (tx) => {
-      const vaultRows = await tx.query<{ id: string; crypto_version: number }>(
-        "SELECT id, crypto_version FROM vaults WHERE id = $1 FOR UPDATE",
-        [vaultId],
-      );
+      const vaultRows = await tx.query<{
+        id: string;
+        crypto_version: number;
+        event_version: number;
+      }>("SELECT id, crypto_version, event_version FROM vaults WHERE id = $1 FOR UPDATE", [vaultId]);
       if (!vaultRows[0]) {
         throw new EntityNotFoundError("vault", vaultId);
       }
       let vaultCryptoVersion = vaultRows[0].crypto_version;
 
-      const versionRows = await tx.query<{ current_version: number }>(
-        "SELECT COALESCE(MAX(version), 0) AS current_version FROM events WHERE vault_id = $1",
-        [vaultId],
-      );
-      let currentVersion = Number(versionRows[0]?.current_version ?? 0);
+      let currentVersion = Number(vaultRows[0].event_version ?? 0);
       // A conflict rolls the whole batch back, so callers must rebase against the
       // tip that is actually committed. Using the in-transaction cursor would
       // advertise a version this batch inserted and then aborted.
@@ -4266,10 +4294,11 @@ export class EventsRepository {
           `
             UPDATE vaults
             SET crypto_version = GREATEST(crypto_version, $2),
+                event_version = $3,
                 updated_at = now()
             WHERE id = $1
           `,
-          [vaultId, maxPayloadSchemaWritten],
+          [vaultId, maxPayloadSchemaWritten, currentVersion],
         );
       }
 
@@ -4281,12 +4310,72 @@ export class EventsRepository {
     const rows = await this.db.query<{ id: string }>(
       `
         DELETE FROM events
-        WHERE vault_id = $1 AND referenced_item_id = $2::bigint
+        WHERE vault_id = $1
+          AND referenced_item_id = $2::bigint
+          AND event_type <> 'ITEM_PURGE'
         RETURNING id
       `,
       [vaultId, referencedItemId],
     );
     return rows.length;
+  }
+
+  /**
+   * Hard-purge item history while keeping ITEM_PURGE tombstones for sync.
+   * Never deletes `ITEM_PURGE` rows (including siblings from a raced duplicate).
+   */
+  async deleteByVaultAndReferencedItemIdExcept(
+    vaultId: string,
+    referencedItemId: string,
+    keepEventId: string,
+  ): Promise<number> {
+    const rows = await this.db.query<{ id: string }>(
+      `
+        DELETE FROM events
+        WHERE vault_id = $1
+          AND referenced_item_id = $2::bigint
+          AND id <> $3::bigint
+          AND event_type <> 'ITEM_PURGE'
+        RETURNING id
+      `,
+      [vaultId, referencedItemId, keepEventId],
+    );
+    return rows.length;
+  }
+
+  /** Earliest ITEM_PURGE tombstone for this vault + item id, if any. */
+  async findItemPurgeEvent(
+    vaultId: string,
+    referencedItemId: string,
+  ): Promise<EventRecord | null> {
+    const rows = await this.db.query<{
+      id: string;
+      vault_id: string;
+      actor_id: string | null;
+      event_type: string;
+      encrypted_payload: Buffer;
+      payload_schema_version: number;
+      idempotency_key: string | null;
+      client_created_at: string | null;
+      referenced_item_id: string | null;
+      item_soft_deleted: boolean | null;
+      version: number;
+      created_at: string;
+    }>(
+      `
+        SELECT id, vault_id, actor_id, event_type, encrypted_payload,
+               payload_schema_version, idempotency_key, client_created_at,
+               referenced_item_id::text AS referenced_item_id, item_soft_deleted, version, created_at
+        FROM events
+        WHERE vault_id = $1
+          AND referenced_item_id = $2::bigint
+          AND event_type = 'ITEM_PURGE'
+        ORDER BY version ASC
+        LIMIT 1
+      `,
+      [vaultId, referencedItemId],
+    );
+    return rows[0] ? mapEvent(rows[0]) : null;
   }
 
   /** True when the vault event log has referenced this client item id (create/update/delete). */
@@ -4722,6 +4811,19 @@ export class SessionsRepository {
         RETURNING id
       `,
       [input.userId, input.deviceId],
+    );
+    return rows.length;
+  }
+
+  /** Delete every session for a user (bound and unbound). */
+  async deleteByUserId(userId: string): Promise<number> {
+    const rows = await this.db.query<{ id: string }>(
+      `
+        DELETE FROM sessions
+        WHERE user_id = $1
+        RETURNING id
+      `,
+      [userId],
     );
     return rows.length;
   }

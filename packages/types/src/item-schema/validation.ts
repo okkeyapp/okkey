@@ -72,8 +72,13 @@ export function normalizeFieldValue(type: string, value: unknown): FieldValueV2 
         kind: "note",
         note: typeof value.note === "string" ? value.note : "",
       };
-      if (value.disableClickCopy === true) {
+      if (value.disableClickCopy === false) {
+        noteValue.disableClickCopy = false;
+      } else if (value.disableClickCopy === true) {
         noteValue.disableClickCopy = true;
+      }
+      if (value.richTextEditor === false) {
+        noteValue.richTextEditor = false;
       }
       return noteValue;
     }
@@ -86,6 +91,24 @@ export function normalizeFieldValue(type: string, value: unknown): FieldValueV2 
         sizeBytes: typeof value.sizeBytes === "number" ? value.sizeBytes : undefined,
         url: typeof value.url === "string" ? value.url : undefined,
       };
+    case "item": {
+      const itemId =
+        typeof value.itemId === "string" && value.itemId.trim() ? value.itemId.trim() : undefined;
+      const categoryIdsRaw = Array.isArray(value.categoryIds) ? value.categoryIds : [];
+      const categoryIds = Array.from(
+        new Set(
+          categoryIdsRaw
+            .filter((id): id is string => typeof id === "string")
+            .map((id) => id.trim())
+            .filter((id) => id.length > 0),
+        ),
+      );
+      return {
+        kind: "item",
+        ...(itemId ? { itemId } : {}),
+        ...(categoryIds.length > 0 ? { categoryIds } : {}),
+      };
+    }
     case "unknown":
       return {
         kind: "unknown",
@@ -182,6 +205,19 @@ export function normalizeItemPlaintextV2(raw: unknown): ItemPlaintextV2 | undefi
   const faviconSourceRaw = raw.faviconSource;
   const faviconSource =
     faviconSourceRaw === "manual" || faviconSourceRaw === "website" ? faviconSourceRaw : undefined;
+  const linkedAccountItemId =
+    typeof raw.linkedAccountItemId === "string" && raw.linkedAccountItemId.trim()
+      ? raw.linkedAccountItemId.trim()
+      : undefined;
+  const linkedAccountItemIdsRaw = Array.isArray(raw.linkedAccountItemIds) ? raw.linkedAccountItemIds : [];
+  const linkedAccountItemIds = Array.from(
+    new Set(
+      linkedAccountItemIdsRaw
+        .filter((id): id is string => typeof id === "string")
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    ),
+  );
   return {
     schemaVersion: ITEM_PLAINTEXT_SCHEMA_VERSION_V2,
     itemId,
@@ -198,6 +234,8 @@ export function normalizeItemPlaintextV2(raw: unknown): ItemPlaintextV2 | undefi
     ...(tags.length > 0 ? { tags } : {}),
     ...(faviconId ? { faviconId } : {}),
     ...(faviconSource ? { faviconSource } : {}),
+    ...(linkedAccountItemId ? { linkedAccountItemId } : {}),
+    ...(linkedAccountItemIds.length > 0 ? { linkedAccountItemIds } : {}),
   };
 }
 

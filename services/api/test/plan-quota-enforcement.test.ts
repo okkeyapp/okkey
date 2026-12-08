@@ -5,6 +5,7 @@
  * Occupied seats = active members excluding the owner + live pending invitations.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import { getPlanQuotaLimits, type PlanTier } from "@okkey/types";
@@ -65,6 +66,7 @@ function membersService(options: {
   let memberInserts = 0;
   const seatSql: string[] = [];
   const service = new WorkspaceMembersService({
+    deploymentMode: "saas",
     db: {
       query: async (sql: string) => {
         if (isMemberSeatQuery(sql)) {
@@ -101,6 +103,8 @@ function membersService(options: {
               id: "1000000000000000200",
               workspace_id: workspaceId,
               email: "invitee@example.com",
+              delivery_method: "email",
+              token_hash: createHash("sha256").update("raw-token", "utf8").digest("hex"),
               role_id: roleId,
               status: "pending",
               expires_at: new Date(Date.now() + 86_400_000),
@@ -108,6 +112,9 @@ function membersService(options: {
               accepted_user_id: null,
             },
           ];
+        }
+        if (sql.includes("UPDATE workspace_invitations") && sql.includes("RETURNING id")) {
+          return [{ id: "1000000000000000200" }];
         }
         if (sql.includes("SELECT EXISTS")) {
           return [{ ok: false }];
@@ -218,11 +225,13 @@ for (const planTier of ["FREE", "PREMIUM", "TEAM"] as const satisfies readonly N
     const created = await harness.service.createInvitations(workspaceId, actorId, inviteBatch(cap));
     assert.equal(created.created.length, cap);
     assert.equal(harness.invitationInserts(), cap);
-    assert.equal(harness.seatSql.length, 2);
+    // Fast-path check plus locked re-check inside the insert transaction.
+    assert.equal(harness.seatSql.length, 4);
     assert.match(harness.seatSql[0] ?? "", /user_id\s*<>/);
     assert.match(harness.seatSql[0] ?? "", /owner_id/);
     assert.match(harness.seatSql[1] ?? "", /status = 'pending'/);
     assert.match(harness.seatSql[1] ?? "", /expires_at/);
+    assert.deepEqual(harness.seatSql.slice(0, 2), harness.seatSql.slice(2, 4));
   });
 
   test(`${planTier} rejects the invite past maxAdditionalMembers`, async () => {
@@ -285,8 +294,11 @@ test("invite create and accept use the same seat count", async () => {
   await invite.service.createInvitations(workspaceId, actorId, inviteBatch(1));
   const accept = membersService({ planTier: "FREE", additionalMembers: 0, livePending: 1 });
   await accept.service.acceptInvitation("raw-token", inviteeId);
-  assert.deepEqual(invite.seatSql, accept.seatSql);
-  assert.equal(invite.seatSql.length, 2);
+  // create: fast-path + locked re-check; accept: one check under the invitation lock.
+  assert.equal(invite.seatSql.length, 4);
+  assert.equal(accept.seatSql.length, 2);
+  assert.deepEqual(invite.seatSql.slice(0, 2), accept.seatSql);
+  assert.deepEqual(invite.seatSql.slice(2, 4), accept.seatSql);
 });
 
 test("SaaS ENTERPRISE does not apply a numeric member cap", async () => {
@@ -301,6 +313,7 @@ test("FREE rejects the invite that would exceed maxAdditionalMembers", async () 
   assert.equal(familyLimit, 3);
   let inserts = 0;
   const service = new WorkspaceMembersService({
+    deploymentMode: "saas",
     db: {
       query: async (sql: string) => {
         if (sql.includes("SELECT owner_id FROM workspaces")) {

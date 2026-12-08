@@ -1,3 +1,5 @@
+import { intlLocaleTag } from "@okkey/i18n";
+
 const SENT_AT_STORAGE_PREFIX = "okkey.licenseRequest.sentAt:";
 
 /** Client-side sent_at for logger/mailto path (API does not persist when not deliverable). */
@@ -31,13 +33,23 @@ export function writeLicenseRequestSentAt(workspaceId: string, iso: string): voi
   }
 }
 
+/**
+ * BCP-47 tag for the compact sent-at stamp.
+ * English keeps `en-GB` (day-first, historical); every other app locale uses {@link intlLocaleTag}.
+ */
+export function licenseRequestSentAtIntlTag(locale: string): string {
+  if (locale === "en") {
+    return "en-GB";
+  }
+  return intlLocaleTag(locale);
+}
+
 export function formatLicenseRequestSentAt(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) {
     return iso;
   }
-  // e.g. RU `22.10.2026, 16:13` / EN-GB `22/10/2026, 16:13`
-  return new Intl.DateTimeFormat(locale === "ru" ? "ru-RU" : "en-GB", {
+  return new Intl.DateTimeFormat(licenseRequestSentAtIntlTag(locale), {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",

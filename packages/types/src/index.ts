@@ -269,10 +269,14 @@ export type WorkspaceMemberStatus = "active" | "pending" | "pending_delivery";
 /** Whether the invitation email has been handed to outbound mail. */
 export type WorkspaceInvitationDeliveryStatus = "pending" | "sent";
 
+/** How the invitee receives the invitation. */
+export type WorkspaceInvitationDeliveryMethod = "email" | "link";
+
 /** `GET /workspaces/:workspaceId/members` member or pending-invite row. */
 export interface WorkspaceMemberDto {
   /** Null for pending invitations (no user yet). */
   userId: EntityId | null;
+  /** Empty string for link-only pending invitations (no email bound). */
   email: string;
   firstName: string | null;
   lastName: string | null;
@@ -285,6 +289,8 @@ export interface WorkspaceMemberDto {
   roleName: string | null;
   status: WorkspaceMemberStatus;
   invitationId: EntityId | null;
+  /** Present for pending invitations; null for active members. */
+  deliveryMethod?: WorkspaceInvitationDeliveryMethod | null;
   invitedAt: string | null;
   invitedBy: WorkspaceMemberActorRefDto | null;
   roleChangedAt: string | null;
@@ -467,7 +473,9 @@ export function normalizeWorkspacePermissionsMatrix(
 /** `GET /invitations/:token` success body (public). */
 export interface InvitationPreviewDto {
   status: "pending" | "expired" | "revoked" | "accepted";
-  email: string;
+  /** Null for link-only invitations (no email bound). */
+  email: string | null;
+  deliveryMethod: WorkspaceInvitationDeliveryMethod;
   workspaceName: string;
   inviterDisplayName: string;
   expiresAt: string;
@@ -509,8 +517,14 @@ export interface PendingVaultWrapsResponseDto {
 /** `POST /workspaces/:workspaceId/invitations` body. */
 export interface WorkspaceInvitationsCreateRequestDto {
   invitations: Array<{
-    email: string;
+    /**
+     * Required when `deliveryMethod` is `email` (default).
+     * Must be omitted for `deliveryMethod: "link"`.
+     */
+    email?: string;
     roleId: EntityId;
+    /** Defaults to `email`. Link invites return `inviteUrl` once and do not require mail. */
+    deliveryMethod?: WorkspaceInvitationDeliveryMethod;
   }>;
 }
 
@@ -519,10 +533,15 @@ export interface WorkspaceInvitationsCreateResponseDto {
   workspaceId: EntityId;
   created: Array<{
     invitationId: EntityId;
-    email: string;
+    email: string | null;
     roleId: EntityId;
+    deliveryMethod: WorkspaceInvitationDeliveryMethod;
+    /** Present for link invites; returned once (token is stored hashed only). */
+    inviteUrl?: string;
+    /** Present for link invites. */
+    expiresAt?: string;
   }>;
-  /** `pending` when outbound mail is inactive; emails will send after mail is activated. */
+  /** `pending` when outbound mail is inactive for any email invite; otherwise `sent`. */
   deliveryStatus: WorkspaceInvitationDeliveryStatus;
 }
 
@@ -619,7 +638,9 @@ export interface VaultAccessMemberDto {
 /** Staged access for a pending workspace invitation on a vault. */
 export interface VaultAccessInvitationDto {
   invitationId: EntityId;
+  /** Empty string for link-only invitations. */
   email: string;
+  deliveryMethod?: WorkspaceInvitationDeliveryMethod;
   role: string | null;
   profileId: EntityId | null;
 }
@@ -706,8 +727,10 @@ export {
   migrateItemPlaintextV1ToV2,
   validateItemPlaintextV2,
   normalizeItemPlaintextV2,
+  normalizeFieldValue,
   parseUrlAutofillScope,
   createItemDeleteTombstoneV2,
+  createItemPurgeTombstoneV2,
   listCategoryIds,
   getCategoryDefinition,
   getFieldTypeDefinition,
@@ -773,6 +796,7 @@ export const EVENT_TYPES = [
   "ITEM_CREATE",
   "ITEM_UPDATE",
   "ITEM_DELETE",
+  "ITEM_PURGE",
   "FOLDER_CREATE",
   "FOLDER_UPDATE",
   "FOLDER_DELETE",
@@ -941,6 +965,11 @@ export interface EmailAuthStartResponse {
    * another first-run claim is already held (normal email OTP).
    */
   bootstrapRequired?: boolean;
+  /**
+   * When true, a valid one-time workspace invite authorized registration without
+   * an emailed code. The invite is consumed during `register/complete`.
+   */
+  inviteRegistration?: boolean;
   authStateId?: string;
   nextStep?: "registration";
   /**
@@ -949,6 +978,14 @@ export interface EmailAuthStartResponse {
    * SaaS and whenever mail can be delivered. No other mail configuration is exposed.
    */
   emailDeliverable?: boolean;
+}
+
+/** Optional fields on `POST /auth/email/start` for invite-link registration. */
+export interface EmailAuthStartRequestDto {
+  email: string;
+  locale?: string;
+  /** Raw workspace invite token from `/invite/:token`. Never log this value. */
+  inviteToken?: string;
 }
 
 /** `POST /auth/login/master-password` request. The master password is not sent. */
@@ -1804,14 +1841,14 @@ export interface DeviceBindChallengeResponseDto {
 export interface DeviceBindSessionRequestDto {
   challenge_id: string;
   /**
-   * Base64 Ed25519 signature of `challenge` by the device private key.
+   * Base64 Ed25519 signature of `challenge` by the registered device signing key.
    * Required unless `share_proof` and `new_device_public_key` are both set.
    */
   signature?: string;
   /**
-   * Base64 SHA-256 of `okkey-device-bind-share-v1\\n || device_share || challenge`.
-   * Browsers that never stored a signing seed prove the local vault share and
-   * install a new signing key. Does not replace `device_share` and does not register.
+   * Base64 Ed25519 signature of `challenge` by the device share-wrap private key.
+   * Used when a signing key is missing: proves wrap-key possession and installs
+   * `new_device_public_key`. Not a digest of stored `device_share` bytes.
    */
   share_proof?: string;
   /** Base64 32-byte Ed25519 public key installed when `share_proof` succeeds. */
@@ -2035,6 +2072,11 @@ export interface RegisterCompleteRequestDto {
   first_name?: string;
   last_name?: string;
   /**
+   * Optional UI locale preference (`users.locale`).
+   * Server stores only supported AppLocale tags; unknown/absent → NULL.
+   */
+  locale?: string;
+  /**
    * Standard base64 of the 32-byte login key derived from the new master password.
    * Not the password and not password share C. Omitted by older clients.
    */
@@ -2049,6 +2091,12 @@ export interface RegisterCompleteResponseDto {
   device_id: EntityId;
   device_status: "trusted";
   /**
+   * When registration consumed a one-time invite, the workspace that was joined.
+   * Distinct from personal `workspace_id`. Clients should prefer this as the
+   * current workspace after invite-link registration.
+   */
+  accepted_workspace_id?: EntityId;
+  /**
    * Short-lived bootstrap Bearer for recovery key enroll + export ack only.
    * Present on the first successful completion; omitted on idempotent replay.
    */
@@ -2058,6 +2106,9 @@ export interface RegisterCompleteResponseDto {
   /** When `access_token` is present: `registration_recovery`. */
   scope?: "registration_recovery";
 }
+
+/** First-sign-in product tour step index (web). */
+export type ProductTourStep = 1 | 2 | 3 | 4;
 
 /** `GET /account/profile` (Bearer) — non-sensitive display fields for UI. */
 export interface AccountProfileResponseDto {
@@ -2070,6 +2121,10 @@ export interface AccountProfileResponseDto {
   vault_idle_lock_seconds: number;
   /** ISO timestamp of last master-password set/change; null if unknown (legacy). */
   master_password_changed_at: string | null;
+  /** When true, the first-sign-in product tour will not be shown again. */
+  product_tour_completed: boolean;
+  /** Current product tour step (1–4) while `product_tour_completed` is false. */
+  product_tour_step: ProductTourStep;
 }
 
 /** `PATCH /account/profile` (Bearer) — non-sensitive account preferences. */
@@ -2080,6 +2135,10 @@ export interface AccountProfileUpdateRequestDto {
   billing_region?: string | null;
   /** Inactivity timeout before vault locks on device (seconds); 60…86400. */
   vault_idle_lock_seconds?: number;
+  /** Mark the first-sign-in product tour finished or skipped. */
+  product_tour_completed?: boolean;
+  /** Persist the current product tour step (1–4). */
+  product_tour_step?: ProductTourStep;
 }
 
 /** `POST /account/master-password/change` (Bearer) — opaque split-key rebalance only. */

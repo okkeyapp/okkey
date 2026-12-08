@@ -629,20 +629,37 @@ export default function VaultCardPopup({
     );
 
   const footer = readOnly ? (
-    <div className="flex w-full items-center justify-between gap-2">
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
       {deleteActions}
-      <Button type="button" variant="outline" onClick={handleClose} disabled={deleting}>
+      <Button
+        type="button"
+        variant="outline"
+        className="max-sm:w-full"
+        onClick={handleClose}
+        disabled={deleting}
+      >
         {t("web.settingsPopup.close")}
       </Button>
     </div>
   ) : (
-    <div className="flex w-full items-center justify-between gap-2">
+    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
       {deleteActions}
-      <div className="flex items-center gap-2">
-        <Button type="button" variant="outline" onClick={handleClose} disabled={saving}>
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+        <Button
+          type="button"
+          variant="outline"
+          className="max-sm:w-full"
+          onClick={handleClose}
+          disabled={saving}
+        >
           {t("web.newItemPopup.cancel")}
         </Button>
-        <Button type="button" onClick={() => void handleSave()} disabled={!canSave}>
+        <Button
+          type="button"
+          className="max-sm:w-full"
+          onClick={() => void handleSave()}
+          disabled={!canSave}
+        >
           {t("web.workspaceSettings.save")}
         </Button>
       </div>
@@ -730,8 +747,8 @@ export default function VaultCardPopup({
                     "flex items-center gap-1 rounded-t-lg bg-secondary px-1 py-1 pe-2",
                     "border border-transparent",
                     "transition-[color,box-shadow,border-color]",
-                    "focus-within:z-10 focus-within:border-accent focus-within:rounded-t-lg",
-                    "focus-within:shadow-[0_0_0_2px_hsl(var(--accent)_/_0.4)]",
+                    "focus-within:z-10 focus-within:border-[color:var(--accent-active)] focus-within:rounded-t-lg",
+                    "focus-within:shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
                   )}
                 >
                   <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3">

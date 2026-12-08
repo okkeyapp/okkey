@@ -1,4 +1,5 @@
 import { testEntityId } from "./test-entity-id.ts";
+import { hostedTestConfig } from "./test-api-config.ts";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -675,13 +676,16 @@ export async function registerUser(
     sessions: storage.repositories.sessions,
     config,
   });
+  // Fixtures register several accounts into one database. Self-hosted invite gating is
+  // covered by self-hosted-instance-workspace.test.ts, so this helper uses the multi-account
+  // registration path while keeping the rest of the config unchanged.
   const registrationService = new RegistrationService({
     authService,
     users: storage.repositories.users,
     postgres: storage.postgres,
     redis: storage.redis,
     sessionService,
-    config,
+    config: hostedTestConfig(config),
   });
 
   await storage.redis.setWithTtl(

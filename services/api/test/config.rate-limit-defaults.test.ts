@@ -45,6 +45,43 @@ test("loadConfig keeps production register-complete rate-limit defaults", () => 
   );
 });
 
+test("loadConfig applies plugin outbound mail rate-limit and allowlist defaults", () => {
+  withEnv(
+    {
+      PLUGIN_OUTBOUND_MAIL_RATE_LIMIT_PER_MINUTE: undefined,
+      PLUGIN_OUTBOUND_MAIL_RATE_LIMIT_PER_DAY: undefined,
+      PLUGIN_OUTBOUND_MAIL_RECIPIENT_ALLOWLIST: undefined,
+      OKKEY_SALES_EMAIL: "sales@okkey.test",
+    },
+    () => {
+      const cfg = loadConfig();
+      assert.equal(cfg.pluginOutboundMailRateLimitPerMinute, 10);
+      assert.equal(cfg.pluginOutboundMailRateLimitPerDay, 200);
+      assert.deepEqual(cfg.pluginOutboundMailRecipientAllowlist, []);
+    },
+  );
+});
+
+test("loadConfig parses plugin outbound mail rate-limit and allowlist env", () => {
+  withEnv(
+    {
+      PLUGIN_OUTBOUND_MAIL_RATE_LIMIT_PER_MINUTE: "3",
+      PLUGIN_OUTBOUND_MAIL_RATE_LIMIT_PER_DAY: "50",
+      PLUGIN_OUTBOUND_MAIL_RECIPIENT_ALLOWLIST: "Admin@Example.com, other@example.com",
+      OKKEY_SALES_EMAIL: "sales@okkey.test",
+    },
+    () => {
+      const cfg = loadConfig();
+      assert.equal(cfg.pluginOutboundMailRateLimitPerMinute, 3);
+      assert.equal(cfg.pluginOutboundMailRateLimitPerDay, 50);
+      assert.deepEqual(cfg.pluginOutboundMailRecipientAllowlist, [
+        "admin@example.com",
+        "other@example.com",
+      ]);
+    },
+  );
+});
+
 test("applyApiTestRateLimitDefaults fills only unset register-complete budgets", () => {
   const env: NodeJS.ProcessEnv = {
     AUTH_RATE_LIMIT_REGISTER_COMPLETE_PER_IP: "3",

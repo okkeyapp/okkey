@@ -69,6 +69,7 @@ export const keyFieldTypeOptions: readonly KeyFieldTypeOption[] = [
   { id: "totp", label: "Totp", group: "secret" },
   { id: "recovery-codes", label: "Recovery codes", group: "secret" },
   { id: "file", label: "File", group: "file" },
+  { id: "item", label: "Item", group: "file" },
 ];
 
 function PencilIcon(props: React.SVGProps<SVGSVGElement>) {
@@ -138,7 +139,7 @@ export function KeyFieldCopyIcon(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
-function CopySuccessIcon(props: React.SVGProps<SVGSVGElement>) {
+export function KeyFieldCopySuccessIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg
       width="16"
@@ -207,7 +208,7 @@ const keyFieldOverlayTriggerClassName =
   "pointer-events-none absolute inset-0 z-10 invisible group-hover/key-field:visible group-hover/key-field:pointer-events-auto focus-visible:outline-none";
 
 const keyFieldSingleLineControlClassName =
-  "m-0 block w-full min-w-0 border-0 bg-transparent p-0 text-sm leading-5 text-foreground outline-none";
+  "m-0 block w-full min-w-0 border-0 bg-transparent p-0 text-base leading-5 text-foreground outline-none md:text-sm";
 
 /** Matches Tailwind `h-5` / `leading-5` for a single-line control. */
 const KEY_FIELD_SINGLE_LINE_HEIGHT_PX = 20;
@@ -465,7 +466,9 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
       !(recoveryCodesValue && recoveryCodesRevealed);
     const canOpenFileValue =
       mode === "view" && fileValue && parsedFileValue !== null;
-    const copyText = copyValue ?? stringValue;
+    // Explicit copyValue (including "") wins — never fall back to stringValue when
+    // the caller disabled click-to-copy for rich/multiline fields.
+    const copyText = copyValue !== undefined ? copyValue : stringValue;
     const canCopyValue =
       mode === "view" &&
       typeof copyText === "string" &&
@@ -488,7 +491,7 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
     > | null>(null);
     const showCopySuccess = isCopied && copySuccessLabel != null;
     const currentCopyIcon = showCopySuccess
-      ? (copySuccessIcon ?? <CopySuccessIcon className="size-4" />)
+      ? (copySuccessIcon ?? <KeyFieldCopySuccessIcon className="size-4" />)
       : (copyIcon ?? <KeyFieldCopyIcon className="size-4" />);
 
     const multilineScrollMaxHeightPx =
@@ -1013,7 +1016,7 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
           }}
           onBlur={() => setIsValueFocused(false)}
           className={cn(
-            "min-h-10 w-full min-w-0 resize-none overflow-hidden bg-transparent p-0 text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground",
+            "min-h-10 w-full min-w-0 resize-none overflow-hidden bg-transparent p-0 text-base leading-5 text-foreground outline-none placeholder:text-muted-foreground md:text-sm",
             multilineScrollMaxHeightPx != null && "pr-4",
           )}
         />
@@ -1052,10 +1055,21 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
           className,
           hasOpenOverlay && "relative z-20",
           Boolean(floatingActions) && "relative",
+          // Skip field focus ring when focus is inside nested chrome (markdown preview /
+          // code-block copy / ScrollArea viewport), including :focus-within descendants.
           !hasValidationError && [
             "focus-within:relative focus-within:z-10",
-            "focus-within:border-x-accent focus-within:!border-y-accent",
-            "focus-within:shadow-[0_0_0_2px_hsl(var(--accent)_/_0.4)]",
+            "focus-within:border-x-[color:var(--accent-active)] focus-within:!border-y-[color:var(--accent-active)]",
+            "focus-within:shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
+            "has-[[data-key-field-no-focus-ring]:focus]:!border-x-transparent",
+            "has-[[data-key-field-no-focus-ring]:focus]:!border-y-border",
+            "has-[[data-key-field-no-focus-ring]:focus]:!shadow-none",
+            "has-[[data-key-field-no-focus-ring]:focus-visible]:!border-x-transparent",
+            "has-[[data-key-field-no-focus-ring]:focus-visible]:!border-y-border",
+            "has-[[data-key-field-no-focus-ring]:focus-visible]:!shadow-none",
+            "has-[[data-key-field-no-focus-ring]:focus-within]:!border-x-transparent",
+            "has-[[data-key-field-no-focus-ring]:focus-within]:!border-y-border",
+            "has-[[data-key-field-no-focus-ring]:focus-within]:!shadow-none",
           ],
           hasValidationError && [
             "relative z-[1]",
@@ -1379,7 +1393,7 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
                     {...(passwordGeneratorTrigger
                       ? { "data-password-generator-trigger": true }
                       : {})}
-                    className="h-5 w-full min-w-0 bg-transparent p-0 text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground"
+                    className="h-5 w-full min-w-0 bg-transparent p-0 text-base leading-5 text-foreground outline-none placeholder:text-muted-foreground md:text-sm"
                   />
                 )
               ) : recoveryCodesValue ? (

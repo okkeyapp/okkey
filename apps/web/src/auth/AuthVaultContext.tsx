@@ -1,3 +1,4 @@
+import { isWebLocale } from "@okkey/i18n";
 import {
   MASTER_PASSWORD_POLICY_VERSION,
   masterPasswordMeetsNewPasswordPolicy,
@@ -15,7 +16,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -53,6 +53,7 @@ import { getOrCreateDeviceFingerprint } from "./deviceFingerprint";
 import { clearDeviceSigningKey } from "./deviceSigningKey";
 import {
   clearDeviceApprovalStatus,
+  clearDeviceApprovalStatusIfCurrent,
   fetchDeviceApprovalStatus,
   readDeviceApprovalStatus,
   rememberDeviceApprovalStatus,
@@ -96,11 +97,8 @@ import { scheduleClipboardClearAfterCopy } from "./vaultClipboardClear";
 import { DEFAULT_VAULT_IDLE_LOCK_MS, vaultIdleLockMsFromServerSeconds } from "./vaultIdleLockMs";
 import {
   clearVaultUnlockSession,
-  persistVaultUnlockSession,
   readInitialTabVaultSession,
-  readVaultUnlockSessionIfFresh,
-  touchVaultUnlockSession,
-  vaultUnlockSessionExceededIdle,
+  vaultIdleExceeded,
 } from "./vaultUnlockSessionStorage";
 import { useLocale } from "../locale/LocaleContext";
 
@@ -318,7 +316,7 @@ function IdleLockWatcher({
       return;
     }
     const id = window.setInterval(() => {
-      if (Date.now() - lastActivityRef.current >= idleMs) {
+      if (vaultIdleExceeded(lastActivityRef.current, idleMs)) {
         onIdle();
       }
     }, 3000);
@@ -433,6 +431,8 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
 
   const userIdRef = useRef<string | null>(readStoredSession()?.user_id ?? null);
   userIdRef.current = userId;
+  const accessTokenRef = useRef<string | null>(readStoredSession()?.access_token ?? null);
+  accessTokenRef.current = accessToken;
 
   const [vaultUnlockBootstrapLoading, setVaultUnlockBootstrapLoading] = useState(false);
   const [deviceTrustStatus, setDeviceTrustStatus] = useState<DeviceTrustStatus | "idle">("idle");
@@ -471,32 +471,6 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
     }
     setVaultKey(null);
   }, []);
-
-  useLayoutEffect(() => {
-    if (!accessToken || !userId) {
-      return;
-    }
-    if (vaultUnlockedRef.current && vaultKeyRef.current) {
-      return;
-    }
-    const restored = readVaultUnlockSessionIfFresh(userId, vaultIdleLockMs);
-    if (!restored) {
-      return;
-    }
-    if (vaultKeyRef.current) {
-      wipeBytes(vaultKeyRef.current);
-    }
-    vaultKeyRef.current = restored.vaultKey;
-    setVaultKey(restored.vaultKey);
-    if (passwordShareCRef.current) {
-      wipeBytes(passwordShareCRef.current);
-    }
-    passwordShareCRef.current = restored.passwordShareC;
-    setPasswordShareC(restored.passwordShareC);
-    lastActivityRef.current = restored.lastActivityAt;
-    vaultUnlockedRef.current = true;
-    setVaultUnlocked(true);
-  }, [accessToken, userId, vaultIdleLockMs]);
 
   useEffect(() => {
     if (!accessToken || !userId) {
@@ -684,7 +658,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
           return;
         }
         // Locale from account profile must apply before Settings opens (clear-cache → login).
-        if (dto.locale === "en" || dto.locale === "ru") {
+        if (isWebLocale(dto.locale)) {
           setLocale(dto.locale);
         }
         // Idle lock is device-local; migrate former server value once if unset on this device.
@@ -751,6 +725,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
 
   const applyAccessTokenResponse = useCallback((dto: AccessTokenResponseDto) => {
     userIdRef.current = dto.user_id;
+    accessTokenRef.current = dto.access_token;
     writeStoredSession({
       access_token: dto.access_token,
       user_id: dto.user_id,
@@ -781,6 +756,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       clearStoredCurrentWorkspaceId(workspaceUserId);
     }
     userIdRef.current = null;
+    accessTokenRef.current = null;
     clearRememberedServerKeyShares();
     clearVaultUnlockSession();
     clearStoredSession();
@@ -831,16 +807,13 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
 
   const touchActivity = useCallback(() => {
     lastActivityRef.current = Date.now();
-    if (userIdRef.current && vaultUnlockedRef.current) {
-      touchVaultUnlockSession(userIdRef.current);
-    }
   }, []);
 
   useEffect(() => {
     if (!accessToken || !userId || !vaultUnlocked) {
       return;
     }
-    if (vaultUnlockSessionExceededIdle(userId, vaultIdleLockMs)) {
+    if (vaultIdleExceeded(lastActivityRef.current, vaultIdleLockMs)) {
       lockVault();
     }
   }, [accessToken, userId, vaultUnlocked, vaultIdleLockMs, lockVault]);
@@ -927,19 +900,23 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
   );
 
   const tryUnlockWithMasterPassword = useCallback(async (masterPassword: string): Promise<MasterPasswordUnlockResult> => {
-    const bundle = readVaultBundle(userId);
-    if (!bundle || !userId) {
+    // Prefer refs so callers that applyAccessTokenResponse then unlock in the same turn
+    // see the new session immediately (userId / accessToken state may lag one paint).
+    const unlockUserId = userIdRef.current;
+    const unlockAccessToken = accessTokenRef.current;
+    const bundle = readVaultBundle(unlockUserId);
+    if (!bundle || !unlockUserId) {
       return { ok: false, reason: "no_bundle" };
     }
     const acquired = await resolveUnlockServerShare({
-      userId,
-      accessToken,
+      userId: unlockUserId,
+      accessToken: unlockAccessToken,
       bundle,
     });
     if (!acquired) {
       return { ok: false, reason: "server_share_unavailable" };
     }
-    const material = readVaultBundle(userId) ?? bundle;
+    const material = readVaultBundle(unlockUserId) ?? bundle;
     const pwd = new TextEncoder().encode(masterPassword);
     let serverA: Uint8Array | null = null;
     let deviceB: Uint8Array | null = null;
@@ -947,7 +924,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
     try {
       serverA = base64ToBytes(acquired.shareB64);
       try {
-        deviceB = await openBundleDeviceShare(userId, material.device_share_b64);
+        deviceB = await openBundleDeviceShare(unlockUserId, material.device_share_b64);
       } catch {
         // Hybrid envelope that this browser cannot open (missing/mismatched
         // wrap keys) is not a wrong master password.
@@ -980,20 +957,20 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       vaultUnlockedRef.current = true;
       setVaultUnlocked(true);
       lastActivityRef.current = Date.now();
-      persistVaultUnlockSession(userId, vaultKey, shareC);
+      clearVaultUnlockSession();
       setSuggestLongerMasterPassword(
         shouldSuggestLongerMasterPassword({
           passwordLength: masterPassword.length,
-          dismissed: readShortMasterPasswordHintDismissed(localStorage, userId),
+          dismissed: readShortMasterPasswordHintDismissed(localStorage, unlockUserId),
         }),
       );
       await upgradeMlDsaIdentity(vaultKey);
-      const token = accessToken;
+      const token = unlockAccessToken;
       if (token) {
         const enrollPassword = pwd.slice();
         void enrollLoginVerifierIfMissing({
           accessToken: token,
-          userId,
+          userId: unlockUserId,
           masterPasswordUtf8: enrollPassword,
         })
           .catch(() => {
@@ -1003,7 +980,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
             wipeBytes(enrollPassword);
           });
         void buildVaultUnlockAttestation({
-          userId,
+          userId: unlockUserId,
           vaultKey,
           encryptedPrivateKeyPayloadB64: material.encrypted_private_key.payload,
         })
@@ -1027,7 +1004,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       if (deviceB) wipeBytes(deviceB);
       if (salt) wipeBytes(salt);
     }
-  }, [userId, accessToken, upgradeMlDsaIdentity]);
+  }, [upgradeMlDsaIdentity]);
 
   const applyUnlockedSecrets = useCallback(
     (nextVaultKey: Uint8Array, nextShareC: Uint8Array) => {
@@ -1044,9 +1021,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       vaultUnlockedRef.current = true;
       setVaultUnlocked(true);
       lastActivityRef.current = Date.now();
-      if (userId) {
-        persistVaultUnlockSession(userId, nextVaultKey, nextShareC);
-      }
+      clearVaultUnlockSession();
       void upgradeMlDsaIdentity(nextVaultKey);
       const token = accessToken;
       const bundle = userId ? readVaultBundle(userId) : null;
@@ -1083,8 +1058,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
           passwordKdfSalt: salt,
           passwordKdfParamsVersion: bundle.password_kdf_params_version,
         });
-        // Unlocked session already holds C. Comparing it avoids another fetch of A
-        // and still works after a reload that restored C from this tab's session.
+        // Unlocked session already holds C in memory. Comparing it avoids another fetch of A.
         if (passwordShareCRef.current && bytesEqual(derived, passwordShareCRef.current)) {
           if (vaultKeyRef.current) {
             await decryptUserIdentityFromEncryptedBlob(
@@ -1241,7 +1215,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
         }
         passwordShareCRef.current = rebalanced.passwordShareC;
         setPasswordShareC(rebalanced.passwordShareC);
-        persistVaultUnlockSession(userId, vaultKeyRef.current, rebalanced.passwordShareC);
+        clearVaultUnlockSession();
         setMasterPasswordChangedAt(response.master_password_changed_at);
         setSuggestLongerMasterPassword(false);
         clearDeviceUnlockSecrets(userId);
@@ -1321,9 +1295,13 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       return readDeviceApprovalStatus() !== null;
     } catch (error: unknown) {
       if (error instanceof ApiRequestError && error.status === 401) {
-        clearDeviceApprovalStatus();
-        setDeviceApprovalWatch(false);
-        return false;
+        // Retry/register may have rotated the token while this request was in flight.
+        // Only drop storage when the failed token is still the current one.
+        if (clearDeviceApprovalStatusIfCurrent(credential.token)) {
+          setDeviceApprovalWatch(false);
+          return false;
+        }
+        return readDeviceApprovalStatus() !== null;
       }
       return true;
     }
@@ -1364,7 +1342,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
           }
         } catch (error: unknown) {
           if (error instanceof ApiRequestError && error.status === 401) {
-            clearDeviceApprovalStatus();
+            clearDeviceApprovalStatusIfCurrent(credential.token);
           }
         }
       }

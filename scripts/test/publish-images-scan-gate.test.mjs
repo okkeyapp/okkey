@@ -9,6 +9,14 @@ const workflow = readFileSync(
   join(root, ".github/workflows/publish-images.yml"),
   "utf8",
 );
+const prWorkflow = readFileSync(
+  join(root, ".github/workflows/pr-image-scan.yml"),
+  "utf8",
+);
+const trivyAction = readFileSync(
+  join(root, ".github/actions/trivy-scan-image/action.yml"),
+  "utf8",
+);
 
 function jobBlock(name) {
   const marker = `\n  ${name}:`;
@@ -65,28 +73,171 @@ test("scan jobs sit between digest builds and manifest tags / cosign", () => {
   assert.doesNotMatch(workflow, /continue-on-error/);
 });
 
-test("Trivy fails the job on CRITICAL and HIGH and loads generated ignores", () => {
+test("shared Trivy action fails on CRITICAL and HIGH and loads generated ignores", () => {
+  assert.match(
+    trivyAction,
+    /aquasecurity\/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0\.36\.0/,
+  );
+  assert.match(trivyAction, /severity: CRITICAL,HIGH/);
+  assert.match(trivyAction, /exit-code: "1"/);
+  assert.match(trivyAction, /ignore-unfixed: "false"/);
+  assert.match(trivyAction, /scanners: vuln/);
+  assert.match(trivyAction, /trivyignores: \.trivyignore/);
+  assert.match(trivyAction, /inputs\.render-script/);
+  assert.match(trivyAction, /cve-exceptions\.yaml/);
+
   for (const name of ["scan-amd64", "scan-arm64"]) {
     const job = jobBlock(name);
-    assert.match(
-      job,
-      /aquasecurity\/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0\.36\.0/,
-    );
-    assert.match(job, /severity: CRITICAL,HIGH/);
-    assert.match(job, /exit-code: "1"/);
-    assert.match(job, /ignore-unfixed: "false"/);
-    assert.match(job, /scanners: vuln/);
-    assert.match(job, /trivyignores: \.trivyignore/);
+    assert.match(job, /\.\/\.github\/actions\/trivy-scan-image/);
     assert.match(job, /scripts\/render-trivy-ignore\.mjs/);
     assert.match(job, /\.github\/security\/cve-exceptions\.yaml/);
+    assert.match(job, /\.github\/actions\/trivy-scan-image/);
     assert.equal(job.split("image: [api, worker, web]").length - 1, 1);
   }
 
   // buildx digests are OCI indexes; trivy-action v0.36.0 has no platform
   // input, so each arch scan must set TRIVY_PLATFORM for that arch.
-  assert.match(jobBlock("scan-amd64"), /TRIVY_PLATFORM:\s*linux\/amd64/);
-  assert.match(jobBlock("scan-arm64"), /TRIVY_PLATFORM:\s*linux\/arm64/);
+  assert.match(jobBlock("scan-amd64"), /platform:\s*linux\/amd64/);
+  assert.match(jobBlock("scan-arm64"), /platform:\s*linux\/arm64/);
 });
+
+function prJobBlock(name) {
+  const marker = `\n  ${name}:`;
+  const start = prWorkflow.indexOf(marker);
+  assert.ok(start > 0, `PR workflow job ${name} not found`);
+  const rest = prWorkflow.slice(start + 1);
+  const next = rest.search(/\n  [a-z0-9-]+:\n/);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+test("PR image scan builds local amd64 tars and reuses the shared Trivy action", () => {
+  assert.match(prWorkflow, /name: PR image scan/);
+  assert.match(prWorkflow, /pull_request:/);
+  assert.match(prWorkflow, /merge_group:/);
+  assert.match(prWorkflow, /branches:\s*\n\s*- dev\n\s*- "release\/\*\*"/);
+  // No trigger-level paths filter: required checks must not stay Pending on
+  // docs-only PRs. Relevance is detected inside the workflow instead.
+  {
+    const onBlock = prWorkflow.match(/^on:\n([\s\S]*?)(?=^permissions:)/m);
+    assert.ok(onBlock, "expected on: block before permissions");
+    assert.doesNotMatch(onBlock[1], /^\s+paths:\s*$/m);
+  }
+  assert.match(
+    prWorkflow,
+    /dorny\/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3\.0\.2/,
+  );
+  assert.match(prWorkflow, /name: detect-image-paths/);
+  assert.match(prWorkflow, /outputs:\s*\n\s*images:/);
+  assert.match(prWorkflow, /\.dockerignore/);
+  assert.match(prWorkflow, /apps\/extension\/package\.json/);
+  assert.match(prWorkflow, /build-and-scan \(\$\{\{ matrix\.image \}\}\)/);
+  assert.match(prWorkflow, /needs: changes/);
+  assert.match(prWorkflow, /platforms: linux\/amd64/);
+  assert.match(prWorkflow, /push:\s*false/);
+  assert.match(prWorkflow, /type=docker,dest=\/tmp\/okkey-\$\{\{ matrix\.image \}\}\.tar/);
+  assert.doesNotMatch(prWorkflow, /docker\/login-action/);
+  assert.match(
+    prWorkflow,
+    /permissions:\s*\n\s*contents: read\s*\n\s*actions: write/,
+  );
+  assert.doesNotMatch(prWorkflow, /^\s*packages:\s*write\s*$/m);
+  assert.doesNotMatch(prWorkflow, /push:\s*true/);
+  assert.match(prWorkflow, /\.\/\.github\/actions\/trivy-scan-image/);
+  assert.match(prWorkflow, /input:\s*\/tmp\/okkey-\$\{\{ matrix\.image \}\}\.tar/);
+  assert.match(prWorkflow, /table-output:/);
+  assert.match(prWorkflow, /sarif-output:/);
+  assert.match(prWorkflow, /Upload Trivy reports/);
+  assert.match(
+    prWorkflow,
+    /OKKEY_GIT_SHA=\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.event\.merge_group\.head_sha \}\}/,
+  );
+  assert.match(
+    prWorkflow,
+    /NODE_VERSION=25\n\s*RUST_TOOLCHAIN=1\.86\.0\n\s*WASM_PACK_VERSION=0\.13\.1/,
+  );
+  // Same GHA cache scopes as publish amd64 builds.
+  assert.match(prWorkflow, /scope=\$\{\{ matrix\.cache_scope \}\}-linux-amd64/);
+  assert.match(prWorkflow, /cache_scope: services-api/);
+  assert.match(prWorkflow, /cache_scope: web/);
+});
+
+test("PR image scan is fail-closed and never soft-passes on a failed path filter", () => {
+  const build = prJobBlock("build-and-scan");
+
+  // Skipped dependents of a failed needs job count as passing for required
+  // checks — build-and-scan must still run and then fail explicitly.
+  assert.match(build, /^  build-and-scan:\n(?:    .*\n)*?    if: always\(\)/m);
+  assert.match(build, /name: Require path detection success/);
+  assert.match(build, /if: needs\.changes\.result != 'success'/);
+  assert.match(
+    build,
+    /refusing to soft-pass the image scan gate/,
+  );
+
+  // Skip heavy work only on an explicit images=false; empty/missing must scan.
+  assert.match(
+    build,
+    /needs\.changes\.result == 'success' && needs\.changes\.outputs\.images == 'false'/,
+  );
+  assert.match(
+    build,
+    /needs\.changes\.result == 'success' && needs\.changes\.outputs\.images != 'false'/,
+  );
+  assert.doesNotMatch(build, /outputs\.images == 'true'/);
+  assert.doesNotMatch(build, /outputs\.images != 'true'/);
+});
+
+/** Packages allowed for a temporary targeted apk refresh in web runtime only. */
+const WEB_RUNTIME_APK_UPGRADE_ALLOWLIST = Object.freeze([
+  "libssl3",
+  "libcrypto3",
+  "busybox",
+  "busybox-binsh",
+  "ssl_client",
+]);
+
+/**
+ * Parse apk upgrade package lists from Dockerfile text.
+ * Returns null for a bare `apk upgrade` (no package args).
+ * Ignores `apk add --upgrade` style lines that are not `apk upgrade`.
+ */
+function parseApkUpgradePackages(dockerfileText) {
+  const results = [];
+  // Match RUN lines that invoke `apk upgrade` (possibly with --no-cache etc.).
+  const runRe = /^\s*RUN\s+(.+)$/gm;
+  let match;
+  while ((match = runRe.exec(dockerfileText)) !== null) {
+    const cmd = match[1];
+    // Split chained commands; only inspect apk upgrade segments.
+    for (const segment of cmd.split(/\s*(?:&&|;)\s*/)) {
+      const apk = segment.match(/\bapk\s+upgrade\b(.*)$/);
+      if (!apk) continue;
+      const args = apk[1]
+        .trim()
+        .split(/\s+/)
+        .filter((token) => token.length > 0 && !token.startsWith("-"));
+      results.push(args.length === 0 ? null : args);
+    }
+  }
+  return results;
+}
+
+function assertWebRuntimeApkUpgradeAllowlist(dockerfileText, allowlist) {
+  const upgrades = parseApkUpgradePackages(dockerfileText);
+  for (const packages of upgrades) {
+    assert.ok(
+      packages !== null,
+      "bare apk upgrade is forbidden; list allow-listed packages explicitly",
+    );
+    const allowed = new Set(allowlist);
+    for (const pkg of packages) {
+      assert.ok(
+        allowed.has(pkg),
+        `package ${pkg} is not on the web runtime apk upgrade allow-list`,
+      );
+    }
+  }
+}
 
 test("web runtime pins nginx alpine-slim at or above 1.30.7 for Trivy (TSK-293)", () => {
   const text = readFileSync(join(root, "apps/web/Dockerfile"), "utf8");
@@ -100,7 +251,64 @@ test("web runtime pins nginx alpine-slim at or above 1.30.7 for Trivy (TSK-293)"
     runtimeFrom[0],
     /^nginx:1\.30\.(?:[7-9]|[1-9][0-9]+)-alpine-slim@sha256:[a-f0-9]{64}$/,
   );
-  assert.doesNotMatch(text, /^\s*RUN\s+.*\bapk\s+upgrade\b/m);
+  assertWebRuntimeApkUpgradeAllowlist(text, WEB_RUNTIME_APK_UPGRADE_ALLOWLIST);
+  // Exactly one targeted upgrade line with the full allow-list (order-flexible).
+  const upgrades = parseApkUpgradePackages(text);
+  assert.equal(upgrades.length, 1, "expected one apk upgrade in web Dockerfile");
+  assert.deepEqual(
+    [...upgrades[0]].sort(),
+    [...WEB_RUNTIME_APK_UPGRADE_ALLOWLIST].sort(),
+  );
+});
+
+test("web runtime apk upgrade allow-list accepts the five packages (TSK-453)", () => {
+  const snippet = [
+    "FROM nginx:1.30.8-alpine-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS runtime",
+    "RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client",
+  ].join("\n");
+  assert.doesNotThrow(() =>
+    assertWebRuntimeApkUpgradeAllowlist(snippet, WEB_RUNTIME_APK_UPGRADE_ALLOWLIST),
+  );
+  assert.deepEqual(parseApkUpgradePackages(snippet), [
+    ["libssl3", "libcrypto3", "busybox", "busybox-binsh", "ssl_client"],
+  ]);
+});
+
+test("web runtime apk upgrade allow-list rejects bare apk upgrade (TSK-453)", () => {
+  const snippet =
+    "RUN apk upgrade --no-cache\nRUN apk update && apk upgrade --no-cache";
+  assert.throws(
+    () =>
+      assertWebRuntimeApkUpgradeAllowlist(snippet, WEB_RUNTIME_APK_UPGRADE_ALLOWLIST),
+    /bare apk upgrade is forbidden/,
+  );
+  assert.deepEqual(parseApkUpgradePackages(snippet), [null, null]);
+});
+
+test("web runtime apk upgrade allow-list rejects extra packages (TSK-453)", () => {
+  const snippet =
+    "RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client curl";
+  assert.throws(
+    () =>
+      assertWebRuntimeApkUpgradeAllowlist(snippet, WEB_RUNTIME_APK_UPGRADE_ALLOWLIST),
+    /curl is not on the web runtime apk upgrade allow-list/,
+  );
+});
+
+test("non-web Dockerfiles must not use apk upgrade (TSK-453)", () => {
+  const dockerfiles = [
+    "services/api/Dockerfile",
+    "services/geoip-updater/Dockerfile",
+    "deploy/docker/proxy/nginx/Dockerfile",
+  ];
+  for (const file of dockerfiles) {
+    const text = readFileSync(join(root, file), "utf8");
+    assert.equal(
+      parseApkUpgradePackages(text).length,
+      0,
+      `${file} must not contain apk upgrade`,
+    );
+  }
 });
 
 test("third-party Dockerfile and compose images are digest pinned", () => {

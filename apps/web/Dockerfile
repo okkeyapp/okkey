@@ -33,7 +33,9 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
 ENV PATH="/root/.cargo/bin:${PATH}"
 
 # Build-time placeholders; runtime config.js overrides API URL for self-host.
-ARG VITE_API_BASE_URL=http://localhost:4000
+# Production image must not bake localhost — empty means same-origin until
+# OKKEY_API_PUBLIC_URL is set at container start (see docker-entrypoint.sh).
+ARG VITE_API_BASE_URL=
 ARG VITE_APP_ENV=production
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_APP_ENV=${VITE_APP_ENV}
@@ -58,13 +60,16 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
   && yarn build:i18n \
   && yarn --cwd apps/web vite build
 
-# nginx:1.30.7-alpine-slim (stable channel on Alpine 3.24).
+# nginx:1.30.8-alpine-slim (stable channel on Alpine 3.24).
 # alpine-slim keeps the SPA entrypoint/modules we need and drops unused XSLT
-# libs. Pin a digest that already ships nginx >= 1.30.7-r0 so the publish
-# Trivy CRITICAL/HIGH gate stays clean without apk upgrades or CVE exceptions.
-# (Official alpine-slim world pins an exact nginx version, so an apk package
-# refresh of nginx alone is a no-op — bump the base digest instead.)
-FROM nginx:1.30.7-alpine-slim@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55 AS runtime
+# libs. Pin a digest that already ships nginx >= 1.30.7-r0. Official alpine-slim
+# world pins an exact nginx version, so bump the base digest to change nginx —
+# do not apk-upgrade nginx itself.
+# Temporary targeted refresh of Alpine packages flagged by the image scan until
+# the official image ships fixed packages. Keep this digest; upgrade only the
+# allow-listed packages below (no bare apk upgrade).
+FROM nginx:1.30.8-alpine-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900 AS runtime
+RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client
 COPY apps/web/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY apps/web/docker/docker-entrypoint.sh /docker-entrypoint.d/40-okkey-runtime-config.sh
 COPY --from=builder /src/apps/web/dist /usr/share/nginx/html

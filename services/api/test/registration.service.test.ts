@@ -51,6 +51,7 @@ function createService() {
     } as unknown as AuthService,
     users: {
       findByEmail: async () => null,
+      hasAnyUsers: async () => false,
     },
     postgres: {
       transaction: async () => {
@@ -61,7 +62,9 @@ function createService() {
       get: async () => null,
       setWithTtl: async () => {},
       del: async () => 0,
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     sessionService: createMockSessionService(),
@@ -134,6 +137,7 @@ test("completeRegistration rejects kdf profile blocked by policy", async () => {
     } as unknown as AuthService,
     users: {
       findByEmail: async () => null,
+      hasAnyUsers: async () => false,
     },
     postgres: {
       transaction: async () => {
@@ -144,7 +148,9 @@ test("completeRegistration rejects kdf profile blocked by policy", async () => {
       get: async () => null,
       setWithTtl: async () => {},
       del: async () => 0,
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     sessionService: createMockSessionService(),
@@ -176,6 +182,7 @@ test("completeRegistration strict mode rejects non PQ-capable device metadata", 
     } as unknown as AuthService,
     users: {
       findByEmail: async () => null,
+      hasAnyUsers: async () => false,
     },
     postgres: {
       transaction: async () => {
@@ -186,7 +193,9 @@ test("completeRegistration strict mode rejects non PQ-capable device metadata", 
       get: async () => null,
       setWithTtl: async () => {},
       del: async () => 0,
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     sessionService: createMockSessionService(),
@@ -216,6 +225,7 @@ test("completeRegistration compat mode allows missing device capability hint", a
     } as unknown as AuthService,
     users: {
       findByEmail: async () => null,
+      hasAnyUsers: async () => false,
     },
     postgres: {
       transaction: async () => {
@@ -226,7 +236,9 @@ test("completeRegistration compat mode allows missing device capability hint", a
       get: async () => null,
       setWithTtl: async () => {},
       del: async () => 0,
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     sessionService: createMockSessionService(),
@@ -263,6 +275,7 @@ test("completeRegistration returns Redis registration:result without Postgres", 
       findByEmail: async () => {
         throw new Error("findByEmail must not run when registration result is cached");
       },
+      hasAnyUsers: async () => false,
     },
     postgres: {
       transaction: async () => {
@@ -278,7 +291,9 @@ test("completeRegistration returns Redis registration:result without Postgres", 
         throw new Error("setWithTtl must not run on cache hit");
       },
       del: async () => 0,
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     sessionService: createMockSessionService(),
@@ -312,6 +327,7 @@ test("completeRegistration cache hit emits success operation metric", async () =
       findByEmail: async () => {
         throw new Error("findByEmail must not run when registration result is cached");
       },
+      hasAnyUsers: async () => false,
     },
     postgres: {
       transaction: async () => {
@@ -324,7 +340,9 @@ test("completeRegistration cache hit emits success operation metric", async () =
         throw new Error("setWithTtl must not run on cache hit");
       },
       del: async () => 0,
+      setIfNotExistsWithTtl: async () => true,
       incr: async () => 1,
+      ttl: async () => 60,
       expire: async () => true,
     },
     sessionService: createMockSessionService(),

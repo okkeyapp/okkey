@@ -2,23 +2,48 @@ import type { IncomingMessage } from "node:http";
 
 import type { PlanFeature, PlanFeatureWriteDecision } from "@okkey/types";
 
-import type { ApiConfig } from "../config.ts";
 import type { WorkspacePlanEntitlementSource } from "../plan-entitlements.ts";
 import type { EmailTemplateService } from "../email/service.ts";
 import type { HttpApp } from "../http.ts";
 import type { QueryExecutor } from "../storage/postgres.ts";
 import type { VaultsRepository, WorkspacesRepository } from "../storage/repositories.ts";
 import type { CapsuleAccessSettingsProvider } from "../capsule/access-settings-provider.ts";
+import type { FixedWindowCounterRedis } from "../storage/fixed-window-counter.ts";
 import type { VaultSharingService } from "../vault-sharing/service.ts";
+import type {
+  PluginOutboundEmailMessage,
+  PluginOutboundMailDeadLetteredEvent,
+} from "./outbound-mail.ts";
+import type { PluginConfig } from "./plugin-config.ts";
+import type { CapsuleCrypto } from "../capsule/access-crypto.ts";
+import type { ApiEnterprisePluginWorkerContext } from "./plugin-worker-context.ts";
 
-export type ApiEnterprisePluginRedis = {
-  incr(key: string): Promise<number>;
-  expire(key: string, seconds: number): Promise<boolean>;
+/** Redis surface for fixed-window counters (and related enterprise rate limits). */
+export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
+
+export type {
+  PluginOutboundEmailMessage,
+  PluginOutboundMailDeadLetteredEvent,
+  PluginConfig,
+  CapsuleCrypto,
+  ApiEnterprisePluginWorkerContext,
 };
+export { buildPluginConfig } from "./plugin-config.ts";
+export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
 
 export type ApiEnterprisePluginContext = {
   app: HttpApp;
-  config: ApiConfig;
+  /**
+   * Allowlisted non-secret config for plugins.
+   * Does not include credentials, session secrets, or sealing keys.
+   * Mutable license / deployment flags stay in sync via the setters below.
+   */
+  config: PluginConfig;
+  /**
+   * Bound capsule-access crypto (password / recipient / approval hashing).
+   * Same algorithms historically keyed by `sessionSecret`; the secret is not exposed.
+   */
+  capsuleCrypto: CapsuleCrypto;
   /**
    * User id for a trusted device session.
    * An unbound or not-yet-trusted device does not resolve.
@@ -90,10 +115,53 @@ export type ApiEnterprisePluginContext = {
     feature: PlanFeature,
   ): PlanFeatureWriteDecision;
   /**
-   * Record the enterprise feed's license decision.
-   * Expired sets the lapse flag (plan writes return 402). A later accepted feed clears it.
+   * Confirm or clear a verified enterprise license.
+   * Default state is not licensed: optional modules stay off until the plugin
+   * calls this with `verified: true` (at register/startup after verification,
+   * and again whenever license state changes). `verified: false` turns modules
+   * off again (invalid / missing license) without clearing the lapse flag.
+   * Confirming `true` clears lapse. Does not log license contents.
+   * On confirmed hosted mode, billing `plan_tier` drives entitlements instead;
+   * still call this so probes and self-host fallback stay accurate.
+   */
+  setEnterpriseLicenseVerified(verified: boolean): void;
+  /**
+   * Record a license lapse (soft-lock). Independent of verification:
+   * enterprise requested + plugin loaded + `lapsed: true` → enterprise-module
+   * reads stay allowed and writes return 402 `PLAN_LICENSE_LAPSED`, even when
+   * `setEnterpriseLicenseVerified(false)` was also called for an expired license.
+   * Default `false` (fail-closed when an older plugin never calls this).
+   * A later accepted check clears it via `lapsed: false` (or via verify `true`).
+   * For never-verified / invalid licenses without a lapse report, leave this
+   * false so modules stay fully off (403), not soft-locked.
+   * Applies on self-host (including unconfirmed hosted env); ignored for
+   * entitlement soft-lock when hosted mode is confirmed.
    */
   setEnterpriseLicenseLapsed(lapsed: boolean): void;
+  /**
+   * Whether Core outbound mail is active (OTP / invites).
+   * Uses verified database mail settings when present; otherwise env deliverability.
+   * `EMAIL_PROVIDER=logger` is not deliverable unless DB SMTP was verified.
+   * Does not expose SMTP credentials.
+   */
+  isOutboundMailActive(): Promise<boolean>;
+  /**
+   * Send mail through the same outbound sender and effective From as Core OTP / invite mail.
+   * Bounded connect/send timeout; never accepts or returns SMTP credentials.
+   * Per-plugin rate limits and recipient allowlist apply (instance users/admins
+   * plus optional env allowlist). Policy failures throw `PluginOutboundMailError`.
+   */
+  sendOutboundEmail(message: PluginOutboundEmailMessage): Promise<void>;
+  /**
+   * Confirm or clear hosted (SaaS) deployment from a signed token issued by the
+   * license server (one token for our hosting). Default `false`.
+   * Hosted mode is effective only when `OKKEY_DEPLOYMENT_MODE` requests hosted
+   * **and** this is `true`. Without confirmation the instance runs as
+   * self-hosted (`plan_tier` ignored; license verify/lapse gates apply).
+   * Call `true` after verifying the hosted token; call `false` when it lapses
+   * or is absent so the instance falls back to self-hosted immediately.
+   */
+  setHostedDeploymentConfirmed(confirmed: boolean): void;
 };
 
 export interface ApiEnterprisePlugin {
@@ -104,4 +172,22 @@ export interface ApiEnterprisePlugin {
    * Core calls this during create, update, and open.
    */
   capsuleAccessSettings?: CapsuleAccessSettingsProvider;
+  /**
+   * Optional. Fired after SMTP is enabled/tested successfully — the same moment
+   * pending invitations are resent — so the plugin can flush pending outbound mail.
+   * Backwards compatible: omit when unused.
+   */
+  onOutboundMailActivated?(): void | Promise<void>;
+  /**
+   * Optional. Fired by the email worker after a job enqueued via this plugin's
+   * `sendOutboundEmail` is moved to the dead-letter list.
+   * The worker does **not** call `register()`; use `ctx` (DB / logger / scoped
+   * non-secret config) to react. Second arg is optional for older plugins.
+   * Event never includes message body, SMTP passwords, or secret-bearing errors.
+   * Hook errors must not crash the worker.
+   */
+  onOutboundMailDeadLettered?(
+    event: PluginOutboundMailDeadLetteredEvent,
+    ctx?: ApiEnterprisePluginWorkerContext,
+  ): void | Promise<void>;
 }

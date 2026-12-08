@@ -22,10 +22,15 @@ import { downloadSignedPackage, fetchUpdateFeed } from "../src/system-updates/fe
 import { SystemUpdateError } from "../src/system-updates/errors.ts";
 import {
   generateUpdateKeyPair,
+  normalizePublicKey,
   parseUpdateFeed,
   verifyOfflinePackage,
 } from "../src/system-updates/package-format.ts";
 import { createSystemUpdateService } from "../src/system-updates/service.ts";
+import {
+  DEFAULT_CORE_UPDATE_TRUSTED_PUBLIC_KEY,
+  resolveTrustedCorePublicKey,
+} from "../src/system-updates/trusted-key.ts";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const builderPath = fileURLToPath(
@@ -90,10 +95,19 @@ test("core feed URL resolution uses the GitHub Releases default, then env overri
 });
 
 test("loadConfig resolves default, override, legacy alias, and isolated mode", () => {
-  withEnv(configEnv(), () => {
+  withEnv(configEnv({ OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: "" }), () => {
     const cfg = loadConfig();
     assert.equal(cfg.updateCoreFeedUrl, DEFAULT_CORE_UPDATE_FEED_URL);
     assert.equal(cfg.updateIsolated, false);
+    assert.equal(
+      cfg.updateTrustedPublicKey,
+      normalizePublicKey(DEFAULT_CORE_UPDATE_TRUSTED_PUBLIC_KEY),
+    );
+    assert.equal(cfg.updateTrustedPublicKey, resolveTrustedCorePublicKey(""));
+  });
+  const overrideKey = generateUpdateKeyPair().publicKeyPem;
+  withEnv(configEnv({ OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: overrideKey }), () => {
+    assert.equal(loadConfig().updateTrustedPublicKey, normalizePublicKey(overrideKey));
   });
   withEnv(configEnv({ OKKEY_UPDATE_CORE_FEED_URL: "https://core.example/feed.json" }), () => {
     assert.equal(loadConfig().updateCoreFeedUrl, "https://core.example/feed.json");
@@ -244,7 +258,7 @@ test("GitHub release redirects are followed and other cross-host redirects are r
       }),
     (error: unknown) => {
       assert.ok(error instanceof SystemUpdateError);
-      assert.equal(error.code, "FEED_FETCH_FAILED");
+      assert.equal(error.code, "FEED_REDIRECT_FORBIDDEN");
       return true;
     },
   );
@@ -260,7 +274,7 @@ test("GitHub release redirects are followed and other cross-host redirects are r
       }),
     (error: unknown) => {
       assert.ok(error instanceof SystemUpdateError);
-      assert.equal(error.code, "FEED_FETCH_FAILED");
+      assert.equal(error.code, "FEED_REDIRECT_FORBIDDEN");
       return true;
     },
   );

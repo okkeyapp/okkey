@@ -37,17 +37,21 @@ export function useRadixScrollAreaScrolled(
 
 export function useRadixScrollAreaScrollEdges(
   scrollAreaRef: RefObject<HTMLElement | null>,
+  /** Re-bind when scroll content mounts/changes (e.g. wizard step). */
+  rebindKey?: string | number | boolean,
 ): PopupScrollEdges {
   const [edges, setEdges] = useState<PopupScrollEdges>({ fromTop: false, fromBottom: false });
 
   useEffect(() => {
     const root = scrollAreaRef.current;
     if (!root) {
+      setEdges({ fromTop: false, fromBottom: false });
       return;
     }
 
     const viewport = getRadixScrollAreaViewport(root);
     if (!viewport) {
+      setEdges({ fromTop: false, fromBottom: false });
       return;
     }
 
@@ -60,12 +64,16 @@ export function useRadixScrollAreaScrollEdges(
 
     const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
     resizeObserver?.observe(viewport);
+    const content = viewport.firstElementChild;
+    if (content instanceof HTMLElement) {
+      resizeObserver?.observe(content);
+    }
 
     return () => {
       viewport.removeEventListener("scroll", update);
       resizeObserver?.disconnect();
     };
-  }, [scrollAreaRef]);
+  }, [scrollAreaRef, rebindKey]);
 
   return edges;
 }

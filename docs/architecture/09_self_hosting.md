@@ -11,8 +11,8 @@ Client-side encryption is unchanged: the server administrator **cannot read vaul
 Preferred path — **no monorepo clone**. Pin the release. Cosign signature verification stays on (the installer default):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.2/deploy/docker/install.sh \
-  | OKKEY_REF=v1.0.0-beta.2 OKKEY_IMAGE_TAG=1.0.0-beta.2 bash
+curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.4/deploy/docker/install.sh \
+  | OKKEY_REF=v1.0.0-beta.4 OKKEY_IMAGE_TAG=1.0.0-beta.4 bash
 ```
 
 Full guide, manual compose, TLS notes, and image tags:
@@ -184,9 +184,9 @@ Tag scheme (see [`deploy/docker/README.md`](../../deploy/docker/README.md) and `
 
 - `workflow_dispatch` → floating `:dev` (published only by that manual run; not on push to `dev`)
 - push to `release/<version>` or `hotfix/<version>` → `:<version>-candidate`, `:<version>-<sha7>` (no `:latest`, no final SemVer pin)
-- pre-release tag e.g. `v1.0.0-beta.2` → `:1.0.0-beta.2` only (first image-backed release pin)
+- pre-release tag e.g. `v1.0.0-beta.4` → `:1.0.0-beta.4` only (current image-backed release pin)
 - clean SemVer tag `vX.Y.Z` on `main` → `:X.Y.Z`, `:X.Y`, `:X` (`:latest` only via manual `workflow_dispatch` + `push_latest=true`)
-- installs pin `OKKEY_REF=v1.0.0-beta.2` and `OKKEY_IMAGE_TAG=1.0.0-beta.2` (never an unpinned ref or floating `:latest`)
+- installs pin `OKKEY_REF=v1.0.0-beta.4` and `OKKEY_IMAGE_TAG=1.0.0-beta.4` (never an unpinned ref or floating `:latest`)
 - Core images only (`api` / `web` / `worker`); browser extension is not part of this publish path
 - Cosign keyless GitHub OIDC on non-PR publishes; GHCR Core packages are public for pull
 

@@ -183,7 +183,7 @@ function folderDropdownLeafLinkClassName(isActive?: boolean) {
 }
 
 const folderTreeChevronHoverClassName =
-  "border border-transparent hover:border-input hover:bg-background hover:shadow-[0_1px_2px_rgba(0,0,0,0.05)] dark:hover:bg-background dark:hover:shadow-[0_1px_2px_rgba(255,255,255,0.05)]";
+  "border border-transparent hover:border-input hover:bg-background hover:shadow-[0_1px_2px_hsl(var(--shadow)/0.05)] dark:hover:bg-background dark:hover:shadow-none";
 
 const folderTreeChevronButtonClassName = cn(
   "group inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-transparent text-sidebar-foreground outline-none ring-sidebar-ring transition-[background-color,color,box-shadow,border-color] focus-visible:ring-2",
@@ -354,6 +354,7 @@ export type OkkeyWorkspaceNavLinkComponent = React.ForwardRefExoticComponent<
     children: React.ReactNode;
     "aria-current"?: React.ComponentProps<"a">["aria-current"];
     onClick?: React.MouseEventHandler<HTMLAnchorElement>;
+    "data-tour-anchor"?: string;
   }> &
     React.RefAttributes<HTMLAnchorElement>
 >;
@@ -408,14 +409,17 @@ export function OkkeySidebarWorkspaceMenu({ labelText, items, linkComponent }: O
             );
           }
 
+          const tourAnchor = item.id === "set" ? ("workspace-settings" as const) : undefined;
           return (
-            <SidebarMenuItem key={item.id}>
+            <SidebarMenuItem key={item.id} data-tour-anchor={tourAnchor}>
               {LinkC && href ? (
                 <SidebarMenuButton asChild isActive={item.isActive}>
-                  <LinkC to={href}>{rowBody}</LinkC>
+                  <LinkC to={href} data-tour-anchor={tourAnchor}>
+                    {rowBody}
+                  </LinkC>
                 </SidebarMenuButton>
               ) : (
-                <SidebarMenuButton type="button" isActive={item.isActive}>
+                <SidebarMenuButton type="button" isActive={item.isActive} data-tour-anchor={tourAnchor}>
                   {rowBody}
                 </SidebarMenuButton>
               )}
