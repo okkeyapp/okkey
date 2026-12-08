@@ -38,7 +38,7 @@ Self-host system updates: the Compose stack includes an `update-agent` service. 
 Names below are the English labels in the web app.
 
 - **All items** in a **Personal vault**, organized with **Folders**
-- Item types: **Login / Password**, **Secure note**, **Credit card**, **Personal data**, **Passport**, **Secure files**, **API credentials**, **Database**, **Server**, **Wi-Fi router**, **Bank account**, **Crypto wallet**
+- Item types: **Login / Password**, **Secure note**, **Credit card**, **Personal data**, **Passport**, **Loyalty card**, **Vehicle**, **Travel booking**, **Secure files**, **API credentials**, **Database**, **Server**, **Wi-Fi router**, **Bank account**, **Crypto wallet**
 - **Capsules** are encrypted records for secure sharing via email or chat. On a default self-hosted server, **Advanced settings** (**Views**, **Time**, **Access**, **Password**, **Approval**) show "Not available on your current plan"
 - **Monitoring** calculates a security score from records you can access in the current workspace. Analysis runs locally
 - **Tools**: **Generator** (**Password**, **Passphrase**, **Username**), **Import**, **Export**
