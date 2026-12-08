@@ -1,7 +1,9 @@
 import type { VaultsRepository, WorkspacesRepository } from "../storage/repositories.ts";
 import type { QueryExecutor } from "../storage/postgres.ts";
 import type { ApiConfig } from "../config.ts";
+import { effectiveDeploymentMode } from "../deployment-mode.ts";
 import { workspacePlanFeatureWriteDecision } from "../plan-entitlements.ts";
+import { readInstanceSettings } from "../setup/instance-access.ts";
 import {
   assertWorkspacePermission,
   resolveWorkspacePermissions,
@@ -75,7 +77,15 @@ export interface WorkspaceSettingsServiceDeps {
   >;
   vaults: Pick<VaultsRepository, "findById">;
   db: QueryExecutor;
-  config: Pick<ApiConfig, "deploymentMode" | "enterpriseModulesEnabled">;
+  config: Pick<
+    ApiConfig,
+    | "deploymentMode"
+    | "deploymentModeRequested"
+    | "hostedDeploymentConfirmed"
+    | "enterpriseModulesEnabled"
+    | "enterpriseLicenseVerified"
+    | "enterpriseLicenseLapsed"
+  >;
   storageQuota?: WorkspaceStorageQuotaService;
 }
 
@@ -174,6 +184,16 @@ export class WorkspaceSettingsService {
         400,
         "confirmation name does not match workspace name",
       );
+    }
+    if (effectiveDeploymentMode(this.config) === "self_hosted") {
+      const settings = await readInstanceSettings(this.db);
+      if (settings.workspaceId != null && settings.workspaceId === workspaceId) {
+        throw new WorkspaceSettingsServiceError(
+          "INSTANCE_WORKSPACE_PROTECTED",
+          403,
+          "the instance workspace cannot be deleted",
+        );
+      }
     }
     const deleted = await this.workspaces.deleteOwnedWorkspace(workspaceId, userId);
     if (!deleted) {

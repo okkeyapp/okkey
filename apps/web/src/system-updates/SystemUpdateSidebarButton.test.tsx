@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import SystemUpdateSidebarButton from "./SystemUpdateSidebarButton";
 import { SYSTEM_UPDATE_POPUP_ID } from "../routes/popupQuery";
+import { setBackendDeploymentMode } from "../workspace/planEntitlements";
 
 const fetchMock = vi.fn();
 const FULL_SHA = "6e6ee86fac86b6fb1a6cc05da1f71d7e99d70560";
@@ -23,6 +24,7 @@ const status = {
   deploymentMode: "self_hosted",
   currentVersion: "1.0.0-beta.3",
   commitSha: null as string | null,
+  enterpriseCommitSha: null as string | null,
   releaseTag: "v1.0.0-beta.3" as string | null,
   enterpriseInstalled: true,
   enterpriseVersion: "1.0.0",
@@ -114,12 +116,34 @@ describe("system update version button", () => {
     installMemoryStorage();
     status.currentVersion = "1.0.0-beta.3";
     status.commitSha = null;
+    status.enterpriseCommitSha = null;
+    status.enterpriseInstalled = true;
+    status.enterpriseVersion = "1.0.0";
     status.releaseTag = "v1.0.0-beta.3";
+    status.updates = [
+      {
+        component: "okkey",
+        fromVersion: "1.0.0-beta.3",
+        toVersion: "1.1.0",
+        summary: "Security fixes",
+        releasedAt: "2026-11-01T00:00:00.000Z",
+        source: "feed",
+      },
+      {
+        component: "enterprise",
+        fromVersion: "1.0.0",
+        toVersion: "2.0.0",
+        summary: "Enterprise module",
+        releasedAt: "2026-11-01T00:00:00.000Z",
+        source: "feed",
+      },
+    ];
     status.updates[0].toVersion = "1.1.0";
     status.seen = {};
     status.enterpriseLicenseLapsed = false;
     status.components = undefined;
     vi.stubEnv("VITE_DEPLOYMENT_MODE", "self_hosted");
+    setBackendDeploymentMode("self_hosted");
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const target = String(url);
@@ -221,11 +245,46 @@ describe("system update version button", () => {
   it("shows the short commit SHA in the sidebar button when the API reports one", async () => {
     status.releaseTag = null;
     status.commitSha = FULL_SHA;
+    status.enterpriseCommitSha = null;
     renderButton();
     const button = await screen.findByTestId("system-update-version");
     expect(button).toHaveTextContent(`v1.0.0-beta.3 (${FULL_SHA.slice(0, 8)})`);
     expect(button).toHaveAttribute("data-commit-sha", FULL_SHA);
+    expect(button).toHaveAttribute("data-enterprise-commit-sha", "");
     expect(button).not.toHaveAttribute("title");
+  });
+
+  it("shows only the core short SHA when an enterprise SHA is also present", async () => {
+    const enterpriseSha = "abcdef0123456789abcdef0123456789abcdef01";
+    status.releaseTag = null;
+    status.currentVersion = "0.0.0-dev";
+    status.commitSha = FULL_SHA;
+    status.enterpriseInstalled = true;
+    status.enterpriseCommitSha = enterpriseSha;
+    renderButton();
+    const button = await screen.findByTestId("system-update-version");
+    expect(button).toHaveTextContent(`v0.0.0-dev (${FULL_SHA.slice(0, 8)})`);
+    expect(button).not.toHaveTextContent("enterprise");
+    expect(button).not.toHaveTextContent(enterpriseSha.slice(0, 8));
+    expect(button).toHaveAttribute("data-commit-sha", FULL_SHA);
+    expect(button).toHaveAttribute("data-enterprise-commit-sha", enterpriseSha);
+  });
+
+  it("hides a leftover enterprise SHA when enterprise modules are not installed", async () => {
+    const enterpriseSha = "abcdef0123456789abcdef0123456789abcdef01";
+    status.releaseTag = null;
+    status.currentVersion = "0.0.0-dev";
+    status.commitSha = FULL_SHA;
+    status.enterpriseInstalled = false;
+    status.enterpriseVersion = null;
+    status.enterpriseCommitSha = enterpriseSha;
+    status.updates = [status.updates[0]];
+    renderButton();
+    const button = await screen.findByTestId("system-update-version");
+    expect(button).toHaveTextContent(`v0.0.0-dev (${FULL_SHA.slice(0, 8)})`);
+    expect(button).not.toHaveTextContent("enterprise");
+    expect(button).toHaveAttribute("data-commit-sha", FULL_SHA);
+    expect(button).toHaveAttribute("data-enterprise-commit-sha", "");
   });
 
   it("shows an expired enterprise license on the sidebar instead of a generic feed error", async () => {
@@ -256,6 +315,7 @@ describe("system update version button", () => {
 
   it("stays hidden in SaaS mode", () => {
     vi.stubEnv("VITE_DEPLOYMENT_MODE", "saas");
+    setBackendDeploymentMode("saas");
     renderButton();
     expect(screen.queryByTestId("system-update-version")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();

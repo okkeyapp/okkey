@@ -132,7 +132,12 @@ function memoryStorage() {
 }
 
 describe("useAccountSecurityScore devices + vault plumbing", () => {
+  /** Match services/api account-security-score fixtures so Sep-2026 exports stay fresh. */
+  const FIXED_NOW = new Date("2026-09-22T12:00:00.000Z");
+
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(FIXED_NOW);
     vi.stubGlobal("localStorage", memoryStorage());
     clearSettingsPopupCache();
     authVaultState.userId = "user-1";
@@ -143,6 +148,7 @@ describe("useAccountSecurityScore devices + vault plumbing", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("waits for devices slice before scoring when recovery+2FA are ready", () => {

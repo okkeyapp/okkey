@@ -1,5 +1,6 @@
 import type { AuthService } from "../auth/service.ts";
 import type { ApiConfig } from "../config.ts";
+import { effectiveDeploymentMode } from "../deployment-mode.ts";
 import {
   CRYPTO_CAPABILITY_REQUIRED,
   CRYPTO_CAPABILITY_REQUIRED_STATUS_CODE,
@@ -21,10 +22,20 @@ import {
 import type { SessionService } from "../session/service.ts";
 import { createLoginVerifier, LOGIN_KEY_LEN } from "../crypto/login-verifier.ts";
 import { SESSION_SCOPE_REGISTRATION_RECOVERY } from "../session/scopes.ts";
-import type { PostgresDatabase } from "../storage/postgres.ts";
+import { readInstanceSettings } from "../setup/instance-access.ts";
+import { incrementFixedWindow } from "../storage/fixed-window-counter.ts";
+import type { PostgresDatabase, QueryExecutor } from "../storage/postgres.ts";
 import type { UsersRepository } from "../storage/repositories.ts";
+import {
+  WorkspaceMembersServiceError,
+} from "../workspace-members/service.ts";
 import { insertRegistrationBundle } from "./repository.ts";
 import { assertOpaqueSplitKeyShare, assertSplitKeyShareB } from "./split-key-transport-policy.ts";
+
+export type ConsumeInviteDuringRegistration = (
+  tx: QueryExecutor,
+  input: { tokenHash: string; userId: string; email: string },
+) => Promise<{ workspaceId: string; vaultId: string }>;
 
 const KDF_SALT_LEN = 16;
 const ED25519_PK_LEN = 32;
@@ -81,6 +92,11 @@ export interface RegisterCompleteInput {
   personalVaultName?: string;
   firstName?: string | null;
   lastName?: string | null;
+  /**
+   * Preferred UI/email locale. Caller must pass a normalized supported tag or null.
+   * Unknown/absent values are stored as NULL.
+   */
+  locale?: string | null;
   /** 32-byte client login key. Hashed before storage. Never the master password. */
   loginKey?: Uint8Array | null;
 }
@@ -92,6 +108,13 @@ export interface RegisterCompleteResult {
   vaultId: string;
   deviceId: string;
   deviceStatus: "trusted";
+  /**
+   * Workspace joined via invite during registration.
+   * On SaaS this is distinct from the personal `workspaceId`.
+   * On self-hosted invite registration, `workspaceId` is the instance workspace
+   * and this field is omitted (same id).
+   */
+  acceptedWorkspaceId?: string;
   accessToken?: string;
   expiresAt?: string;
   tokenType?: "Bearer";
@@ -106,26 +129,34 @@ interface RegisterCompleteCachedIds {
   vaultId: string;
   deviceId: string;
   deviceStatus: "trusted";
+  acceptedWorkspaceId?: string;
 }
 
 export interface RegistrationServiceDeps {
   authService: AuthService;
-  users: Pick<UsersRepository, "findByEmail">;
+  users: Pick<UsersRepository, "findByEmail" | "hasAnyUsers">;
   postgres: PostgresDatabase;
   redis: {
     get(key: string): Promise<string | null>;
     setWithTtl(key: string, value: string, ttlSeconds: number): Promise<void>;
+    setIfNotExistsWithTtl(key: string, value: string, ttlSeconds: number): Promise<boolean>;
     del(key: string): Promise<number>;
     incr(key: string): Promise<number>;
     expire(key: string, seconds: number): Promise<boolean>;
+    ttl(key: string): Promise<number>;
   };
   sessionService: Pick<SessionService, "createSession">;
   config: ApiConfig;
+  /**
+   * When auth state carries `inviteTokenHash`, consume the invite in the same
+   * transaction as account creation. Bound after WorkspaceMembersService exists.
+   */
+  consumeInviteDuringRegistration?: ConsumeInviteDuringRegistration;
   now?: () => Date;
   log?: Logger;
 }
 
-function registrationResultRedisKey(authStateId: string): string {
+export function registrationResultRedisKey(authStateId: string): string {
   return `registration:result:${authStateId}`;
 }
 
@@ -136,6 +167,7 @@ export class RegistrationService {
   private readonly redis: RegistrationServiceDeps["redis"];
   private readonly sessionService: Pick<SessionService, "createSession">;
   private readonly config: ApiConfig;
+  private consumeInviteDuringRegistration: ConsumeInviteDuringRegistration | undefined;
   private readonly now: () => Date;
   private readonly log: Logger | undefined;
 
@@ -146,8 +178,14 @@ export class RegistrationService {
     this.redis = deps.redis;
     this.sessionService = deps.sessionService;
     this.config = deps.config;
+    this.consumeInviteDuringRegistration = deps.consumeInviteDuringRegistration;
     this.now = deps.now ?? (() => new Date());
     this.log = deps.log;
+  }
+
+  /** Late-bind invite consumption after WorkspaceMembersService is constructed. */
+  setConsumeInviteDuringRegistration(fn: ConsumeInviteDuringRegistration): void {
+    this.consumeInviteDuringRegistration = fn;
   }
 
   private async consumeRateLimit(
@@ -155,10 +193,7 @@ export class RegistrationService {
     limit: number,
     windowSeconds: number,
   ): Promise<void> {
-    const count = await this.redis.incr(key);
-    if (count === 1) {
-      await this.redis.expire(key, windowSeconds);
-    }
+    const count = await incrementFixedWindow(this.redis, key, windowSeconds);
     if (count > limit) {
       throw new RegistrationError("AUTH_RATE_LIMITED", 429, "rate limited");
     }
@@ -200,6 +235,9 @@ export class RegistrationService {
           vaultId: parsed.vaultId,
           deviceId: parsed.deviceId,
           deviceStatus: "trusted",
+          ...(typeof parsed.acceptedWorkspaceId === "string" && parsed.acceptedWorkspaceId
+            ? { acceptedWorkspaceId: parsed.acceptedWorkspaceId }
+            : {}),
         };
       }
     } catch {
@@ -284,8 +322,35 @@ export class RegistrationService {
 
     try {
       const encryptedPrivateKey = this.validateEncryptedPrivateKey(input.encryptedPrivateKey);
+      const inviteTokenHash = authState.inviteTokenHash?.trim() || null;
+      const selfHosted = effectiveDeploymentMode(this.config) === "self_hosted";
+      const catalogHasUsers = await this.users.hasAnyUsers();
+
+      // Self-hosted: only the first owner (empty catalog / setup wizard) may create a workspace.
+      // Every later registration requires a valid invite to the instance workspace.
+      if (selfHosted && catalogHasUsers && !inviteTokenHash) {
+        throw new RegistrationError(
+          "REGISTRATION_INVITE_REQUIRED",
+          403,
+          "registration requires a valid invitation to the instance workspace",
+        );
+      }
+      if (inviteTokenHash && !this.consumeInviteDuringRegistration) {
+        throw new RegistrationError(
+          "INVITE_ACCEPT_UNAVAILABLE",
+          503,
+          "invite registration is temporarily unavailable",
+        );
+      }
+
+      const skipPersonalWorkspace = selfHosted && Boolean(inviteTokenHash);
+
       const bundle = await this.postgres.transaction(async (tx) => {
-        return insertRegistrationBundle(tx, {
+        if (selfHosted && inviteTokenHash) {
+          await this.assertInviteTargetsInstanceWorkspace(tx, inviteTokenHash);
+        }
+
+        const created = await insertRegistrationBundle(tx, {
           email: authState.email,
           publicKey: input.userPublicKey.trim(),
           publicPqKey: input.userPublicPqKey.trim(),
@@ -310,11 +375,40 @@ export class RegistrationService {
           personalVaultName: input.personalVaultName,
           firstName: input.firstName ?? null,
           lastName: input.lastName ?? null,
+          locale: input.locale ?? null,
           planTier: this.config.defaultWorkspacePlanTier,
           loginVerifier: loginVerifier?.verifier ?? null,
           loginVerifierSalt: loginVerifier?.salt ?? null,
           loginVerifierParamsVersion: loginVerifier?.paramsVersion ?? null,
+          skipPersonalWorkspace,
         });
+        let acceptedWorkspaceId: string | undefined;
+        let workspaceId = created.workspaceId;
+        let vaultId = created.vaultId;
+        if (inviteTokenHash) {
+          try {
+            const accepted = await this.consumeInviteDuringRegistration!(tx, {
+              tokenHash: inviteTokenHash,
+              userId: created.userId,
+              email: authState.email,
+            });
+            acceptedWorkspaceId = accepted.workspaceId;
+            if (skipPersonalWorkspace) {
+              // Self-hosted: the instance workspace is the only workspace.
+              workspaceId = accepted.workspaceId;
+              vaultId = accepted.vaultId;
+            }
+          } catch (error) {
+            throw this.mapInviteRegistrationError(error);
+          }
+        }
+        return {
+          userId: created.userId,
+          workspaceId,
+          vaultId,
+          deviceId: created.deviceId,
+          acceptedWorkspaceId,
+        };
       });
 
       const session = await this.sessionService.createSession(bundle.userId, {
@@ -329,6 +423,9 @@ export class RegistrationService {
         vaultId: bundle.vaultId,
         deviceId: bundle.deviceId,
         deviceStatus: "trusted",
+        ...(bundle.acceptedWorkspaceId
+          ? { acceptedWorkspaceId: bundle.acceptedWorkspaceId }
+          : {}),
       };
 
       // Persist public ids only — never cache the bootstrap bearer.
@@ -380,6 +477,55 @@ export class RegistrationService {
       throw error;
     } finally {
       stopTimer();
+    }
+  }
+
+  private mapInviteRegistrationError(error: unknown): RegistrationError {
+    if (error instanceof RegistrationError) {
+      return error;
+    }
+    if (error instanceof WorkspaceMembersServiceError) {
+      return new RegistrationError(error.code, error.statusCode, error.message);
+    }
+    return new RegistrationError(
+      "INVITE_ACCEPT_FAILED",
+      500,
+      "could not accept invitation during registration",
+    );
+  }
+
+  /**
+   * Self-hosted invites must target the instance workspace only.
+   * Before setup finish writes workspace_id, reject all invites (fail-closed).
+   */
+  private async assertInviteTargetsInstanceWorkspace(
+    tx: QueryExecutor,
+    tokenHash: string,
+  ): Promise<void> {
+    const settings = await readInstanceSettings(tx);
+    if (!settings.workspaceId) {
+      throw new RegistrationError(
+        "INSTANCE_WORKSPACE_NOT_READY",
+        409,
+        "instance workspace is not ready for invitations",
+      );
+    }
+    const inviteRows = await tx.query<{ workspace_id: string }>(
+      `
+        SELECT workspace_id
+        FROM workspace_invitations
+        WHERE token_hash = $1
+        LIMIT 1
+      `,
+      [tokenHash],
+    );
+    const inviteWorkspaceId = inviteRows[0]?.workspace_id;
+    if (!inviteWorkspaceId || String(inviteWorkspaceId) !== settings.workspaceId) {
+      throw new RegistrationError(
+        "INVITE_WORKSPACE_NOT_INSTANCE",
+        403,
+        "invitation does not target the instance workspace",
+      );
     }
   }
 

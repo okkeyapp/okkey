@@ -1,6 +1,7 @@
 import type { WorkspaceCapsulePolicies } from "@okkey/types";
 
 import type { QueryExecutor } from "../storage/postgres.ts";
+import type { CapsuleCrypto } from "./access-crypto.ts";
 
 /** Fields of a capsule create/update that belong to access settings. */
 export type CapsuleAccessWriteBody = {
@@ -41,7 +42,11 @@ export type CapsuleAccessPrepareWriteInput = {
   mode: "create" | "update";
   actorId: string;
   policies: WorkspaceCapsulePolicies;
-  sessionSecret: string;
+  /**
+   * Bound capsule-access crypto (same algorithms as historical sessionSecret hashing).
+   * Never includes the session secret or other credentials.
+   */
+  crypto: CapsuleCrypto;
   input: CapsuleAccessWriteBody;
   /** Present on update. Includes the stored access_policy JSON. */
   existing?: {
@@ -65,10 +70,16 @@ export type CapsuleAccessAssertOpenInput = {
   requesterUserId?: string;
   guestSessionId?: string;
   requestIp: string;
-  sessionSecret: string;
+  /**
+   * Bound capsule-access crypto (same algorithms as historical sessionSecret hashing).
+   * Never includes the session secret or other credentials.
+   */
+  crypto: CapsuleCrypto;
   redis: {
+    setIfNotExistsWithTtl(key: string, value: string, ttlSeconds: number): Promise<boolean>;
     incr(key: string): Promise<number>;
     expire(key: string, seconds: number): Promise<boolean>;
+    ttl(key: string): Promise<number>;
   };
   passwordAttemptWindowSeconds: number;
 };

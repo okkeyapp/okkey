@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import {
@@ -39,8 +40,18 @@ test("WorkspaceSharedVaultsService.createSharedVault rejects FREE once the share
     },
     db: {
       query: async () => [{ count: "1" }],
-      transaction: async <T>(fn: (tx: { query: () => Promise<unknown[]> }) => Promise<T>) =>
-        fn({ query: async () => [] }),
+      transaction: async <T>(fn: (tx: { query: (sql: string) => Promise<unknown[]> }) => Promise<T>) =>
+        fn({
+          query: async (sql: string) => {
+            if (sql.includes("COUNT") && sql.includes("is_personal")) {
+              return [{ count: "1" }];
+            }
+            if (sql.includes("FOR UPDATE") && sql.includes("workspaces")) {
+              return [{ id: "w1" }];
+            }
+            return [];
+          },
+        }),
     },
     config: entitlementConfig(),
   });
@@ -273,6 +284,7 @@ test("WorkspaceSharedVaultsService.deleteVault rejects personal vault", async ()
 
 function freeMembersService(): WorkspaceMembersService {
   return new WorkspaceMembersService({
+    deploymentMode: "saas",
     db: {
       query: async (sql: string) => {
         if (sql.includes("COUNT") && sql.includes("workspace_members")) {
@@ -417,6 +429,7 @@ test("self_hosted: modules active unlocks shared vaults even when plan_tier is F
     config: entitlementConfig({
       deploymentMode: "self_hosted",
       enterpriseModulesEnabled: true,
+      enterpriseLicenseVerified: true,
     }),
   });
 
@@ -467,6 +480,7 @@ test("self_hosted: modules active unlocks invitations even when plan_tier is FRE
     config: entitlementConfig({
       deploymentMode: "self_hosted",
       enterpriseModulesEnabled: true,
+      enterpriseLicenseVerified: true,
     }),
   });
 
@@ -492,6 +506,7 @@ function paidMembersService(overrides: {
   resolvePublicAppBaseUrl?: () => Promise<string>;
 }): WorkspaceMembersService {
   return new WorkspaceMembersService({
+    deploymentMode: "saas",
     db: overrides.db ?? ({ query: async () => [] } as never),
     workspaces: {
       findById: async () => ({
@@ -571,8 +586,9 @@ test("WorkspaceMembersService.createInvitations requires PUBLIC_APP_URL", async 
   );
 });
 
-test("WorkspaceMembersService.createInvitations rolls back when send fails", async () => {
-  const deleted: string[] = [];
+test("WorkspaceMembersService.createInvitations deletes all unsent invites when the first email fails", async () => {
+  const deletedBatches: string[][] = [];
+  const insertedIds: string[] = [];
   const service = paidMembersService({
     publicAppBaseUrl: "http://localhost:5173",
     emailTemplates: {
@@ -582,8 +598,13 @@ test("WorkspaceMembersService.createInvitations rolls back when send fails", asy
     },
     db: {
       query: ownerAwareQuery((sql, params) => {
+        if (sql.includes("INSERT INTO workspace_invitations")) {
+          insertedIds.push(String(params?.[0] ?? ""));
+          return [];
+        }
         if (sql.includes("DELETE FROM workspace_invitations")) {
-          deleted.push(String(params?.[0] ?? ""));
+          const ids = params?.[0];
+          deletedBatches.push(Array.isArray(ids) ? ids.map(String) : [String(ids ?? "")]);
           return [];
         }
         return undefined;
@@ -595,6 +616,8 @@ test("WorkspaceMembersService.createInvitations rolls back when send fails", asy
     () =>
       service.createInvitations("1000000000000000100", "u1", [
         { email: "a@example.com", roleId: "1000000000000000001" },
+        { email: "b@example.com", roleId: "1000000000000000001" },
+        { email: "c@example.com", roleId: "1000000000000000001" },
       ]),
     (error: unknown) => {
       assert.ok(error instanceof WorkspaceMembersServiceError);
@@ -603,8 +626,60 @@ test("WorkspaceMembersService.createInvitations rolls back when send fails", asy
       return true;
     },
   );
-  assert.equal(deleted.length, 1);
-  assert.ok(deleted[0]);
+  assert.equal(insertedIds.length, 3);
+  assert.equal(deletedBatches.length, 1);
+  assert.deepEqual(deletedBatches[0], insertedIds);
+});
+
+test("WorkspaceMembersService.createInvitations keeps emailed invites and drops the rest on a middle send failure", async () => {
+  const deletedBatches: string[][] = [];
+  const insertedIds: string[] = [];
+  let sendAttempts = 0;
+  const service = paidMembersService({
+    publicAppBaseUrl: "http://localhost:5173",
+    emailTemplates: {
+      sendWorkspaceInvite: async () => {
+        sendAttempts += 1;
+        if (sendAttempts === 2) {
+          throw new Error("smtp down");
+        }
+      },
+    },
+    db: {
+      query: ownerAwareQuery((sql, params) => {
+        if (sql.includes("INSERT INTO workspace_invitations")) {
+          insertedIds.push(String(params?.[0] ?? ""));
+          return [];
+        }
+        if (sql.includes("DELETE FROM workspace_invitations")) {
+          const ids = params?.[0];
+          deletedBatches.push(Array.isArray(ids) ? ids.map(String) : [String(ids ?? "")]);
+          return [];
+        }
+        return undefined;
+      }),
+    } as never,
+  });
+
+  await assert.rejects(
+    () =>
+      service.createInvitations("1000000000000000100", "u1", [
+        { email: "a@example.com", roleId: "1000000000000000001" },
+        { email: "b@example.com", roleId: "1000000000000000001" },
+        { email: "c@example.com", roleId: "1000000000000000001" },
+      ]),
+    (error: unknown) => {
+      assert.ok(error instanceof WorkspaceMembersServiceError);
+      assert.equal(error.code, "EMAIL_SEND_FAILED");
+      assert.equal(error.statusCode, 503);
+      return true;
+    },
+  );
+  assert.equal(sendAttempts, 2);
+  assert.equal(insertedIds.length, 3);
+  assert.equal(deletedBatches.length, 1);
+  // First invite was emailed successfully and must remain; failing + later ones go.
+  assert.deepEqual(deletedBatches[0], insertedIds.slice(1));
 });
 
 test("WorkspaceMembersService.createInvitations uses the effective public app URL", async () => {
@@ -702,12 +777,19 @@ test("WorkspaceMembersService.createInvitations prefers recipient users.locale o
   assert.equal(acceptLanguage, "en");
 });
 
+function inviteTokenHash(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+
 test("WorkspaceMembersService.previewInvitation maps expired pending to expired", async () => {
+  const token = "raw-token";
   const service = paidMembersService({
     db: {
       query: async () => [
         {
           email: "invitee@example.com",
+          delivery_method: "email",
+          token_hash: inviteTokenHash(token),
           status: "pending",
           expires_at: new Date("2020-01-01T00:00:00.000Z"),
           workspace_name: "Acme",
@@ -719,14 +801,16 @@ test("WorkspaceMembersService.previewInvitation maps expired pending to expired"
     } as never,
   });
 
-  const preview = await service.previewInvitation("raw-token");
+  const preview = await service.previewInvitation(token);
   assert.equal(preview.status, "expired");
   assert.equal(preview.email, "invitee@example.com");
+  assert.equal(preview.deliveryMethod, "email");
   assert.equal(preview.workspaceName, "Acme");
   assert.equal(preview.inviterDisplayName, "Ada");
 });
 
 test("WorkspaceMembersService.acceptInvitation rejects email mismatch", async () => {
+  const token = "raw-token";
   const service = paidMembersService({
     db: {
       query: async (sql: string) => {
@@ -736,6 +820,8 @@ test("WorkspaceMembersService.acceptInvitation rejects email mismatch", async ()
               id: "inv1",
               workspace_id: "w1",
               email: "invitee@example.com",
+              delivery_method: "email",
+              token_hash: inviteTokenHash(token),
               role_id: "r1",
               status: "pending",
               expires_at: new Date(Date.now() + 86_400_000),
@@ -753,7 +839,7 @@ test("WorkspaceMembersService.acceptInvitation rejects email mismatch", async ()
   });
 
   await assert.rejects(
-    () => service.acceptInvitation("raw-token", "other-user"),
+    () => service.acceptInvitation(token, "other-user"),
     (error: unknown) => {
       assert.ok(error instanceof WorkspaceMembersServiceError);
       assert.equal(error.code, "INVITE_EMAIL_MISMATCH");
@@ -764,6 +850,7 @@ test("WorkspaceMembersService.acceptInvitation rejects email mismatch", async ()
 });
 
 test("WorkspaceMembersService.acceptInvitation rejects expired invites", async () => {
+  const token = "raw-token";
   const service = paidMembersService({
     db: {
       query: async (sql: string) => {
@@ -773,6 +860,8 @@ test("WorkspaceMembersService.acceptInvitation rejects expired invites", async (
               id: "inv1",
               workspace_id: "w1",
               email: "invitee@example.com",
+              delivery_method: "email",
+              token_hash: inviteTokenHash(token),
               role_id: "r1",
               status: "pending",
               expires_at: new Date("2020-01-01T00:00:00.000Z"),
@@ -790,7 +879,7 @@ test("WorkspaceMembersService.acceptInvitation rejects expired invites", async (
   });
 
   await assert.rejects(
-    () => service.acceptInvitation("raw-token", "u2"),
+    () => service.acceptInvitation(token, "u2"),
     (error: unknown) => {
       assert.ok(error instanceof WorkspaceMembersServiceError);
       assert.equal(error.code, "INVITE_EXPIRED");
@@ -801,6 +890,7 @@ test("WorkspaceMembersService.acceptInvitation rejects expired invites", async (
 });
 
 test("WorkspaceMembersService.acceptInvitation creates member and personal vault", async () => {
+  const token = "raw-token";
   const inserts: string[] = [];
   const service = paidMembersService({
     db: {
@@ -814,6 +904,8 @@ test("WorkspaceMembersService.acceptInvitation creates member and personal vault
               id: "inv1",
               workspace_id: "w1",
               email: "invitee@example.com",
+              delivery_method: "email",
+              token_hash: inviteTokenHash(token),
               role_id: "1000000000000000001",
               status: "pending",
               expires_at: new Date(Date.now() + 86_400_000),
@@ -831,12 +923,18 @@ test("WorkspaceMembersService.acceptInvitation creates member and personal vault
         if (sql.includes("SELECT id FROM vaults")) {
           return [];
         }
+        if (sql.includes("UPDATE workspace_invitations") && sql.includes("RETURNING id")) {
+          return [{ id: "inv1" }];
+        }
+        if (sql.includes("COUNT(*)")) {
+          return [{ count: "0" }];
+        }
         return [];
       },
     } as never,
   });
 
-  const result = await service.acceptInvitation("raw-token", "u2");
+  const result = await service.acceptInvitation(token, "u2");
   assert.equal(result.workspaceId, "w1");
   assert.ok(result.vaultId);
   assert.equal(inserts.filter((sql) => sql.includes("workspace_members")).length, 1);

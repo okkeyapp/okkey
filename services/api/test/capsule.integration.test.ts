@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { hostedTestConfig } from "./test-api-config.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { testEntityId } from "./test-entity-id.ts";
 import test from "node:test";
@@ -52,7 +52,7 @@ function mkBlob(input: string) {
 }
 
 test("integration: capsule create/open with password and view limit", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -154,7 +154,7 @@ test("integration: capsule create/open with password and view limit", async (t) 
 });
 
 test("integration: file capsule persists encrypted blob in object storage", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -197,7 +197,7 @@ test("integration: file capsule persists encrypted blob in object storage", asyn
 });
 
 test("integration: capsule open returns CAPSULE_EXPIRED after expiry", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -250,7 +250,7 @@ test("integration: capsule open returns CAPSULE_EXPIRED after expiry", async (t)
 });
 
 test("integration: capsule open returns CAPSULE_REVOKED after revoke", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -296,7 +296,7 @@ test("integration: capsule open returns CAPSULE_REVOKED after revoke", async (t)
 });
 
 test("integration: capsule open is rate-limited per IP", async (t) => {
-  const base = { ...loadConfig(), deploymentMode: "saas" as const };
+  const base = hostedTestConfig(loadConfig());
   const config = {
     ...base,
     capsuleOpenRateLimitPerIp: 1,
@@ -350,7 +350,7 @@ test("integration: capsule open is rate-limited per IP", async (t) => {
 });
 
 test("integration: file capsule open tolerates missing object storage blob", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -402,7 +402,7 @@ test("integration: file capsule open tolerates missing object storage blob", asy
 });
 
 test("integration: capsule create works on FREE without access settings", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -454,7 +454,7 @@ test("integration: capsule create works on FREE without access settings", async 
 });
 
 test("integration: update resets view count; activate clears past schedule and views", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -543,7 +543,7 @@ test("integration: update resets view count; activate clears past schedule and v
 });
 
 test("integration: deactivate then activate restores public access after view limit", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -607,16 +607,6 @@ test("integration: deactivate then activate restores public access after view li
   assert.equal(secondOpen.viewCount, 1);
 });
 
-function hashCapsulePassword(password: string, saltBase64: string, secret: string): string {
-  const salt = Buffer.from(saltBase64, "base64");
-  const derived = scryptSync(
-    password,
-    Buffer.concat([salt, createHash("sha256").update(secret).digest()]),
-    32,
-  );
-  return Buffer.from(derived).toString("base64");
-}
-
 class CapsuleHttpResponse {
   statusCode = 200;
   body = "";
@@ -629,7 +619,7 @@ class CapsuleHttpResponse {
 }
 
 test("integration: password capsule stays usable after downgrade and paid edits are rejected", async (t) => {
-  const config = { ...loadConfig(), deploymentMode: "saas" as const };
+  const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);
   if (!storage) {
     return;
@@ -656,15 +646,14 @@ test("integration: password capsule stays usable after downgrade and paid edits 
   await storage.postgres.query("UPDATE workspaces SET plan_tier = 'TEAM' WHERE id = $1", [workspaceId]);
 
   registerCapsuleAccessSettingsProvider({
-    prepareWrite: async ({ input, sessionSecret }) => {
+    prepareWrite: async ({ input, crypto }) => {
       const password = input.password ?? "";
       if (password.length < 4) {
         throw new CapsuleServiceError("CAPSULE_BAD_REQUEST", 400, "password must be at least 4 characters");
       }
-      const salt = randomBytes(16).toString("base64");
       return {
         accessPolicy: {
-          password: { kdf: "scrypt-v1", salt, hash: hashCapsulePassword(password, salt, sessionSecret) },
+          password: crypto.buildPasswordPolicy(password),
         },
         activateAt: null,
         deactivateAt: null,
@@ -676,7 +665,7 @@ test("integration: password capsule stays usable after downgrade and paid edits 
         approvalRequired: undefined as unknown as boolean,
       };
     },
-    assertOpen: async ({ capsule, password, sessionSecret }) => {
+    assertOpen: async ({ capsule, password, crypto }) => {
       const policy = capsule.accessPolicy as { password?: { salt?: string; hash?: string } } | null;
       const stored = policy?.password;
       if (!stored?.hash || !stored.salt) {
@@ -685,9 +674,7 @@ test("integration: password capsule stays usable after downgrade and paid edits 
       if (!password) {
         throw new CapsuleServiceError("CAPSULE_PASSWORD_REQUIRED", 401, "password required");
       }
-      const actual = Buffer.from(hashCapsulePassword(password, stored.salt, sessionSecret), "base64");
-      const expected = Buffer.from(stored.hash, "base64");
-      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      if (!crypto.passwordsMatch(stored.hash, crypto.hashPassword(password, stored.salt))) {
         throw new CapsuleServiceError("CAPSULE_PASSWORD_INVALID", 403, "password invalid");
       }
       return { approvalRequestId: null };
@@ -780,4 +767,120 @@ test("integration: password capsule stays usable after downgrade and paid edits 
   const deleted = await dispatch(routes.DELETE, `/capsules/${capsuleId}`, { capsuleId: String(capsuleId) });
   assert.equal(deleted.status, 200);
   assert.equal(deleted.json.deleted, true);
+});
+
+/**
+ * Recipients-only and approval capsules after EE access-settings / provider are gone.
+ * Hosted TEAM unlocks capsuleAccessSettings (plan_tier); core hashAccessWrite stores
+ * recipient hashes when no provider is bound. After FREE downgrade + provider reset,
+ * open still enforces those hashes. approval_required without a provider returns
+ * FEATURE_NOT_AVAILABLE on open.
+ */
+test("integration: recipients-only capsule stays usable after modules off; approval_required is denied", async (t) => {
+  const config = hostedTestConfig(loadConfig());
+  const storage = await createIntegrationStorage(t, config);
+  if (!storage) {
+    return;
+  }
+  await applyMigrations(storage);
+
+  const email = `capsule-modules-off-${testEntityId()}@okkey.local`;
+  t.after(async () => {
+    resetCapsuleAccessSettingsProviderForTests();
+    try {
+      await cleanupUserData(storage, email);
+    } finally {
+      await storage.close();
+    }
+  });
+
+  const { userId } = await registerUser(storage, config, email);
+  const workspaceRows = await storage.postgres.query<{ id: string }>(
+    "SELECT id FROM workspaces WHERE owner_id = $1 LIMIT 1",
+    [userId],
+  );
+  const workspaceId = workspaceRows[0]?.id;
+  assert.ok(workspaceId);
+  await storage.postgres.query("UPDATE workspaces SET plan_tier = 'TEAM' WHERE id = $1", [workspaceId]);
+
+  // No provider: hosted TEAM has capsuleAccessSettings, so create uses core hashAccessWrite.
+  resetCapsuleAccessSettingsProviderForTests();
+
+  const capsules = new CapsuleService({
+    db: storage.postgres,
+    redis: storage.redis,
+    objectStorage: storage.objectStorage,
+    config,
+  });
+
+  const recipientsOnly = await capsules.createCapsule(workspaceId, userId, {
+    type: "text",
+    encryptedPayload: mkBlob("recipient-secret"),
+    encryptedMetadata: mkBlob("recipient-meta"),
+    ownerKeyWrap: mkBlob("recipient-wrap"),
+    keyTransportMode: "fragment",
+    allowedRecipientEmails: ["allowed@okkey.local"],
+  });
+  assert.ok(recipientsOnly.capsuleId);
+
+  // Create approval_required while a provider is present, then remove it (modules off).
+  registerCapsuleAccessSettingsProvider({
+    prepareWrite: async ({ input }) => ({
+      accessPolicy: {},
+      activateAt: null,
+      deactivateAt: null,
+      deleteAt: null,
+      maxViews: null,
+      viewLimitAction: "deactivate",
+      passwordAttemptLimit: null,
+      approvalRequired: Boolean(input.approvalRequired),
+    }),
+    assertOpen: async () => ({ approvalRequestId: null }),
+  });
+  const approvalCapsule = await capsules.createCapsule(workspaceId, userId, {
+    type: "text",
+    encryptedPayload: mkBlob("approval-secret"),
+    encryptedMetadata: mkBlob("approval-meta"),
+    ownerKeyWrap: mkBlob("approval-wrap"),
+    keyTransportMode: "fragment",
+    approvalRequired: true,
+  });
+  assert.ok(approvalCapsule.capsuleId);
+  assert.equal(approvalCapsule.approvalRequired, true);
+
+  resetCapsuleAccessSettingsProviderForTests();
+  await storage.postgres.query("UPDATE workspaces SET plan_tier = 'FREE' WHERE id = $1", [workspaceId]);
+
+  const opened = await capsules.openCapsule(
+    recipientsOnly.capsuleId,
+    "127.0.0.1",
+    undefined,
+    "allowed@okkey.local",
+    "fragment",
+  );
+  assert.equal(
+    Buffer.from(opened.encryptedPayload.payload, "base64").toString("utf8"),
+    "recipient-secret",
+  );
+
+  await assert.rejects(
+    () =>
+      capsules.openCapsule(
+        recipientsOnly.capsuleId,
+        "127.0.0.1",
+        undefined,
+        "stranger@okkey.local",
+        "fragment",
+      ),
+    (err: unknown) =>
+      err instanceof CapsuleServiceError && err.code === "CAPSULE_RECIPIENT_FORBIDDEN",
+  );
+
+  await assert.rejects(
+    () => capsules.openCapsule(approvalCapsule.capsuleId, "127.0.0.1", undefined, undefined, "fragment"),
+    (err: unknown) =>
+      err instanceof CapsuleServiceError &&
+      err.code === "FEATURE_NOT_AVAILABLE" &&
+      err.statusCode === 403,
+  );
 });

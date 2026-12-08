@@ -44,6 +44,8 @@ import { ensureDeviceSigningPublicKey } from "../../auth/deviceSigningKey";
 import { useLocale } from "../../locale/LocaleContext";
 import { AUTH_EMAIL_PATH } from "../../routes/paths";
 import { writeLastLoginMethodHint } from "../../auth/loginMethodStorage";
+import { clearPendingInviteToken } from "../../auth/pendingInviteStorage";
+import { writeStoredCurrentWorkspaceId } from "../../auth/workspaceStorage";
 import { completeExtensionAuthHandoffIfPending } from "../../auth/completeExtensionAuthHandoff";
 import { registrationErrorI18nKey } from "./registrationErrors";
 import {
@@ -73,7 +75,7 @@ function RequirementCrossIcon(props: SVGProps<SVGSVGElement>) {
 }
 
 export default function AuthRegistrationPage() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const navigate = useNavigate();
   const {
     authClient,
@@ -218,6 +220,7 @@ export default function AuthRegistrationPage() {
         personal_vault_name: personalVaultName,
         first_name: trimmedFirst,
         last_name: trimmedLast,
+        locale,
         ...(loginKeyB64 ? { login_key: loginKeyB64 } : {}),
         platform: browserEnv.platform,
         os_name: browserEnv.osName,
@@ -243,13 +246,21 @@ export default function AuthRegistrationPage() {
       await clearSplitKeyShareWrapKey("pending");
       clearEmailLoginFlow();
 
+      // Invite consumed during register/complete: prefer that workspace and skip
+      // the /invite/:token "already accepted" detour after the next sign-in.
+      const acceptedWorkspaceId = reg.accepted_workspace_id?.trim();
+      if (acceptedWorkspaceId) {
+        writeStoredCurrentWorkspaceId(reg.user_id, acceptedWorkspaceId);
+        clearPendingInviteToken();
+      }
+
       updateLocalProfile({
         email,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
       });
       writeLastLoginMethodHint({ email, primary: "email" });
-      // After recovery export, sign in again for a full session (invite handoff survives in storage).
+      // After recovery export, sign in again for a full session.
       setPostRegRedirect(
         email.trim()
           ? `${AUTH_EMAIL_PATH}?email=${encodeURIComponent(email.trim())}`
@@ -511,7 +522,7 @@ export default function AuthRegistrationPage() {
       description={
         <>
           {t("auth.registration.descriptionBeforeEmail")}{" "}
-          <span className="font-semibold">{email}</span>
+          <span className="break-all font-semibold">{email}</span>
         </>
       }
       logo={<OkkeyLogoMark className="h-[60px] w-[61px]" />}

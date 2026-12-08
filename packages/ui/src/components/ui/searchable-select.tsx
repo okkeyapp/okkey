@@ -185,7 +185,11 @@ const SearchableSelectTrigger = React.forwardRef<HTMLDivElement, React.HTMLAttri
               : cn(
                   inputLikeControlClassName,
                   "cursor-pointer !px-0 flex w-full items-center justify-between gap-2 text-left normal-case",
-                  "data-[state=open]:border-accent data-[state=open]:bg-background data-[state=open]:outline-none data-[state=open]:shadow-[0_0_0_2px_hsl(var(--accent)_/_0.4)] dark:data-[state=open]:shadow-[0_0_0_2px_hsl(var(--accent)_/_0.4)]",
+                  "data-[state=open]:!border-[color:var(--accent-active)] data-[state=open]:bg-background data-[state=open]:outline-none " +
+                    "data-[state=open]:!shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))] " +
+                    "data-[state=open]:hover:!border-[color:var(--accent-active)] data-[state=open]:hover:!shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))] " +
+                    "dark:data-[state=open]:!shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))] " +
+                    "dark:data-[state=open]:hover:!border-[color:var(--accent-active)] dark:data-[state=open]:hover:!shadow-[0_0_0_2px_hsl(var(--accent)_/_var(--accent-ring-alpha))]",
                 ),
             className,
           )}
@@ -241,7 +245,9 @@ const SearchableSelectContent = React.forwardRef<
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "relative z-floating flex max-h-[min(380px,var(--radix-popover-content-available-height,100dvh))] flex-col overflow-hidden rounded-md border border-input bg-popover text-popover-foreground shadow-md",
+          "relative z-floating flex max-h-[min(380px,var(--radix-popover-content-available-height,100dvh))] flex-col overflow-hidden rounded-md bg-popover text-popover-foreground",
+          "shadow-[0_4px_16px_hsl(var(--shadow)/0.1),0_0_0_1px_hsl(var(--shadow)/0.05)]",
+          "dark:shadow-[0_8px_28px_rgba(0,0,0,0.45),0_0_0_3px_rgba(255,255,255,0.1)]",
           ctx.variant === "inline"
             ? "min-w-[180px] w-max"
             : "w-[var(--radix-popover-trigger-width)] min-w-[max(var(--radix-popover-trigger-width),180px)]",

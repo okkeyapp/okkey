@@ -1,9 +1,11 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { formatWebMessage, type WebLocale } from "@okkey/i18n";
+import { deriveFaviconMonogram, faviconMonogramBackgroundColor } from "@okkey/ui";
 
 import {
   AUTOFILL_MSG,
   type AutofillFillResponse,
+  type AutofillLoginLinkTarget,
   type AutofillPendingSaveGetResponse,
   type AutofillQueryResponse,
   type AutofillSaveContextResponse,
@@ -14,6 +16,16 @@ import {
   type AutofillSuggestion,
   type AutofillUpdateFieldKey,
 } from "../lib/autofillMessages";
+import {
+  detectOauthFromControl,
+  detectOauthSignInCues,
+  isOauthIdpHost,
+  isOauthSignInControl,
+} from "../lib/oauthLoginDetect";
+import {
+  preselectLinkedAccountItemId,
+  shouldLoadLoginLinkTargets,
+} from "../lib/linkedAccountSave";
 import {
   getSavePromptKeyFormHandle,
   mountSavePromptKeyForm,
@@ -35,6 +47,7 @@ import {
   detectFormTypeForInput,
   detectFormTypeForRoot,
   isAuthCredentialSubmitControl,
+  isCurrentPasswordField,
   isSaveOfferFormType,
   isUsernameGeneratorField,
   shouldOpenPasswordGenerator,
@@ -54,13 +67,13 @@ import {
   updateUsernameGeneratorSettings,
   type GeneratorOverlayState,
 } from "../lib/autofillGeneratorOverlay";
-import { resolveFocusedAutofillKind } from "../lib/autofillFieldClassify";
 import {
   captureFormPageUrl,
   websiteUrlForSaveOffer,
 } from "../lib/autofillSaveUrls";
 import {
   applyPageLocaleAddressFormat,
+  assertSameOriginFillAllowed,
   captureLoginCredentials,
   classifyAutofillInput,
   suggestionFieldKindsForFocus,
@@ -72,6 +85,7 @@ import {
   findLoginFields,
   isVisibleFillableElement,
   resolveAutofillAnchorInput,
+  resolveAutofillKindForElement,
   resolvePageAddressLocale,
   submitLoginFormIfReady,
   watchAndFillAutofillValues,
@@ -126,9 +140,20 @@ type PendingSaveCreds = {
   /** Website to store on the item (login form URL, or origin/ for register). */
   websiteUrl: string;
   formType: AutofillFormType;
+  /** Best-effort OAuth / “Continue with …” detection at capture time. */
+  oauthDetected?: boolean;
+  /** Best-effort IdP label from the OAuth CTA (e.g. "Google") for picker preselection. */
+  oauthProviderHint?: string;
+  /** Optional "Sign in with" target chosen in the save UI. */
+  linkedAccountItemId?: string;
 };
 
-function msg(locale: "ru" | "en", key: string, fallback: string, values?: Record<string, string | number>): string {
+function msg(
+  locale: WebLocale,
+  key: string,
+  fallback: string,
+  values?: Record<string, string | number>,
+): string {
   try {
     return formatWebMessage(locale, key, values);
   } catch {
@@ -136,69 +161,52 @@ function msg(locale: "ru" | "en", key: string, fallback: string, values?: Record
   }
 }
 
+/** Overlay copy via web i18n; English literals are emergency fallbacks only. */
 function overlayStrings(locale: WebLocale) {
-  const ru = locale === "ru";
-  const usernameGeneratorCta = msg(
-    locale,
-    "extension.autofill.usernameGenerator",
-    ru ? "Генератор логина" : "Username generator",
-  );
-  const emptyTooltip = msg(
-    locale,
-    "extension.autofill.noItems",
-    ru ? "Нет элементов для автозаполнения" : "No items to autofill",
-  );
-  return ru
-    ? {
-        unlockCta: msg(locale, "extension.autofill.unlockCta", "Разблокировать Okkey"),
-        unlockTooltip: "Разблокируйте Okkey",
-        saveTitle: msg(locale, "extension.autofill.saveTitle", "Сохранить учётную запись?"),
-        updateTitle: msg(locale, "extension.autofill.updateTitle", "Обновить учётную запись"),
-        saveBody: msg(
-          locale,
-          "extension.autofill.saveBody",
-          "Okkey может сохранить логин и пароль для этого сайта.",
-        ),
-        saveUnlockBody: "Чтобы сохранить учётную запись, сначала нужно разблокировать Okkey.",
-        updateUnlockBody: "Чтобы обновить учётную запись, сначала нужно разблокировать Okkey.",
-        saveConfirm: msg(locale, "extension.autofill.saveConfirm", "Сохранить"),
-        updateConfirm: msg(locale, "extension.autofill.updateConfirm", "Обновить"),
-        saveCancel: msg(locale, "extension.autofill.saveCancel", "Отмена"),
-        closeAria: "Закрыть",
-        updateFieldsTemplate: "Обновить: {fields}",
-        fieldLogin: msg(locale, "web.keyForm.fieldLabels.login", "логин (емейл)"),
-        fieldPassword: msg(locale, "web.keyForm.fieldLabels.password", "пароль"),
-        fieldUrl: msg(locale, "web.keyForm.fieldLabels.url", "URL сайта"),
-        emptyTooltip,
-        workspaceFallback: "Workspace",
-        vaultFallback: "Сейф",
-        usernameGeneratorCta,
-      }
-    : {
-        unlockCta: msg(locale, "extension.autofill.unlockCta", "Unlock Okkey"),
-        unlockTooltip: "Unlock Okkey",
-        saveTitle: msg(locale, "extension.autofill.saveTitle", "Save this login?"),
-        updateTitle: msg(locale, "extension.autofill.updateTitle", "Update account"),
-        saveBody: msg(
-          locale,
-          "extension.autofill.saveBody",
-          "Okkey can save the username and password for this site.",
-        ),
-        saveUnlockBody: "To save this login, unlock Okkey first.",
-        updateUnlockBody: "To update this login, unlock Okkey first.",
-        saveConfirm: msg(locale, "extension.autofill.saveConfirm", "Save"),
-        updateConfirm: msg(locale, "extension.autofill.updateConfirm", "Update"),
-        saveCancel: msg(locale, "extension.autofill.saveCancel", "Cancel"),
-        closeAria: "Close",
-        updateFieldsTemplate: "Update: {fields}",
-        fieldLogin: msg(locale, "web.keyForm.fieldLabels.login", "login"),
-        fieldPassword: msg(locale, "web.keyForm.fieldLabels.password", "password"),
-        fieldUrl: msg(locale, "web.keyForm.fieldLabels.url", "website URL"),
-        emptyTooltip,
-        workspaceFallback: "Workspace",
-        vaultFallback: "Vault",
-        usernameGeneratorCta,
-      };
+  return {
+    unlockCta: msg(locale, "extension.autofill.unlockCta", "Unlock Okkey"),
+    unlockTooltip: msg(locale, "extension.autofill.unlockTooltip", "Unlock Okkey"),
+    saveTitle: msg(locale, "extension.autofill.saveTitle", "Save this login?"),
+    updateTitle: msg(locale, "extension.autofill.updateTitle", "Update account"),
+    saveBody: msg(
+      locale,
+      "extension.autofill.saveBody",
+      "Okkey can save the username and password for this site.",
+    ),
+    saveBodyOauth: msg(
+      locale,
+      "extension.autofill.saveBodyOauth",
+      "This looks like a social sign-in. Link an existing login or save username and password.",
+    ),
+    signInWithLabel: msg(locale, "extension.autofill.signInWith.label", "Sign in with"),
+    signInWithNone: msg(locale, "extension.autofill.signInWith.none", "No linked account"),
+    saveUnlockBody: msg(
+      locale,
+      "extension.autofill.saveUnlockBody",
+      "To save this login, unlock Okkey first.",
+    ),
+    updateUnlockBody: msg(
+      locale,
+      "extension.autofill.updateUnlockBody",
+      "To update this login, unlock Okkey first.",
+    ),
+    saveConfirm: msg(locale, "extension.autofill.saveConfirm", "Save"),
+    updateConfirm: msg(locale, "extension.autofill.updateConfirm", "Update"),
+    saveCancel: msg(locale, "extension.autofill.saveCancel", "Cancel"),
+    closeAria: msg(locale, "extension.autofill.closeAria", "Close"),
+    updateFieldsTemplate: msg(locale, "extension.autofill.updateFields", "Update: {fields}"),
+    fieldLogin: msg(locale, "web.keyForm.fieldLabels.login", "login"),
+    fieldPassword: msg(locale, "web.keyForm.fieldLabels.password", "password"),
+    fieldUrl: msg(locale, "web.keyForm.fieldLabels.url", "website URL"),
+    emptyTooltip: msg(locale, "extension.autofill.noItems", "No items to autofill"),
+    workspaceFallback: msg(locale, "extension.autofill.workspaceFallback", "Workspace"),
+    vaultFallback: msg(locale, "extension.autofill.vaultFallback", "Vault"),
+    usernameGeneratorCta: msg(
+      locale,
+      "extension.autofill.usernameGenerator",
+      "Username generator",
+    ),
+  };
 }
 
 function truncateWithEllipsis(text: string, maxLen: number): string {
@@ -254,7 +262,7 @@ function domainTitle(): string {
 }
 
 function pendingOfferKey(creds: PendingSaveCreds): string {
-  return `${creds.username}\n${creds.password}\n${creds.captureUrl}\n${creds.websiteUrl}`;
+  return `${creds.username}\n${creds.password}\n${creds.captureUrl}\n${creds.websiteUrl}\n${creds.oauthDetected ? "1" : "0"}\n${creds.oauthProviderHint ?? ""}\n${creds.linkedAccountItemId ?? ""}`;
 }
 
 async function queryMatches(
@@ -306,7 +314,7 @@ export default defineContentScript({
     // Playwright / Linux profiles often report en-US while the UI is Russian.
     let overlayLocale: WebLocale = await loadExtensionLocale();
     let strings = overlayStrings(overlayLocale);
-    let genStrings = generatorOverlayStrings(overlayLocale === "ru");
+    let genStrings = generatorOverlayStrings(overlayLocale);
     let host: HTMLDivElement | null = null;
     let shadow: ShadowRoot | null = null;
     let hideTimer = 0;
@@ -330,6 +338,8 @@ export default defineContentScript({
      */
     let savePromptDismissAfterBusy = false;
     let saveFormMounted = false;
+    /** Login items for the compact-card "Sign in with" picker (OAuth save). */
+    let saveLoginLinkTargets: AutofillLoginLinkTarget[] = [];
     let pendingTotpItemId: string | null = null;
     let otpObserver: MutationObserver | null = null;
     let stopCreditCardFillWatch: (() => void) | null = null;
@@ -358,7 +368,7 @@ export default defineContentScript({
       }
       overlayLocale = next;
       strings = overlayStrings(next);
-      genStrings = generatorOverlayStrings(next === "ru");
+      genStrings = generatorOverlayStrings(next);
       if (host && host.style.display !== "none") {
         void paintOverlay();
       }
@@ -385,11 +395,30 @@ export default defineContentScript({
       return "closed";
     }
 
+    /** Connected in document or open shadow tree (document.contains is false inside shadow). */
+    function isPageConnected(el: Element | null | undefined): boolean {
+      return Boolean(el && el.isConnected);
+    }
+
+    /** Real event target for open shadow (focus retargets to host; composedPath keeps the input). */
+    function eventComposedInputTarget(event: Event): HTMLInputElement | null {
+      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+      const first = path[0];
+      if (first instanceof HTMLInputElement) {
+        return first;
+      }
+      return event.target instanceof HTMLInputElement ? event.target : null;
+    }
+
+    function isDeepFocusedInput(input: HTMLInputElement): boolean {
+      return deepActiveElement() === input;
+    }
+
     function keepPageFieldFocused(): void {
-      if (!activeInput || !document.contains(activeInput)) {
+      if (!activeInput || !isPageConnected(activeInput)) {
         return;
       }
-      if (document.activeElement === activeInput) {
+      if (isDeepFocusedInput(activeInput)) {
         return;
       }
       try {
@@ -601,7 +630,12 @@ export default defineContentScript({
       if (!(focused instanceof HTMLInputElement) || !isPageVisibleAutofillInput(focused)) {
         return null;
       }
-      if (!classifyAutofillInput(collectInputHints(focused))) {
+      if (
+        !resolveAutofillKindForElement(
+          focused,
+          `${location.pathname}${location.search}`,
+        )
+      ) {
         return null;
       }
       return focused;
@@ -629,7 +663,10 @@ export default defineContentScript({
       if (!isPageVisibleAutofillInput(input)) {
         return;
       }
-      const kind = classifyAutofillInput(collectInputHints(input));
+      const kind = resolveAutofillKindForElement(
+        input,
+        `${location.pathname}${location.search}`,
+      );
       if (!kind) {
         return;
       }
@@ -671,8 +708,25 @@ export default defineContentScript({
           readonly: input.readOnly,
         });
       }
-      if (kind === "password" || kind === "db-password" || kind === "crypto-pin" || kind === "crypto-passphrase") {
+      const hints = collectInputHints(input);
+      const isCurrentPassword =
+        kind === "password" &&
+        isCurrentPasswordField(
+          hints,
+          findLoginFields(input.ownerDocument).password.map((el) => collectInputHints(el)),
+        );
+      if (isCurrentPassword) {
+        // Keep current-password so generators / heuristics still see the login role.
+        input.setAttribute("autocomplete", "current-password");
+      } else if (
+        kind === "password" ||
+        kind === "db-password" ||
+        kind === "crypto-pin" ||
+        kind === "crypto-passphrase"
+      ) {
         input.setAttribute("autocomplete", "new-password");
+      } else if (kind === "otp") {
+        input.setAttribute("autocomplete", "one-time-code");
       } else {
         input.setAttribute("autocomplete", "off");
       }
@@ -693,7 +747,7 @@ export default defineContentScript({
           if (isOverlayUpdateFrozen()) {
             return;
           }
-          if (document.activeElement !== input) {
+          if (!isDeepFocusedInput(input)) {
             return;
           }
           try {
@@ -1049,6 +1103,30 @@ export default defineContentScript({
             background: hsl(var(--ok-row-muted));
             border-radius: 8px;
             overflow: visible;
+          }
+          .save-sign-in-with {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding: 10px 12px 12px;
+            border-top: 1px solid hsl(var(--ok-border) / 0.6);
+          }
+          .save-sign-in-with-label {
+            font-size: 12px;
+            font-weight: 500;
+            line-height: 16px;
+            color: hsl(var(--ok-muted));
+          }
+          .save-sign-in-with select {
+            width: 100%;
+            height: 36px;
+            border-radius: 8px;
+            border: 1px solid hsl(var(--ok-border));
+            background: hsl(var(--ok-bg));
+            color: hsl(var(--ok-fg));
+            font: inherit;
+            font-size: 14px;
+            padding: 0 10px;
           }
           .panel-save-form {
             max-height: min(720px, calc(100vh - 32px));
@@ -1498,50 +1576,12 @@ export default defineContentScript({
         .replace(/"/g, "&quot;");
     }
 
-    const MONOGRAM_COLORS = [
-      "#ef4444",
-      "#f97316",
-      "#f59e0b",
-      "#eab308",
-      "#84cc16",
-      "#22c55e",
-      "#10b981",
-      "#14b8a6",
-      "#06b6d4",
-      "#0ea5e9",
-      "#3b82f6",
-      "#6366f1",
-      "#8b5cf6",
-      "#a855f7",
-      "#d946ef",
-      "#ec4899",
-      "#f43f5e",
-      "#64748b",
-    ] as const;
-
     function monogram(title: string): string {
-      const trimmed = title.trim();
-      if (!trimmed) {
-        return "?";
-      }
-      const words = trimmed.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      if (words.length >= 2) {
-        const a = words[0]?.[0];
-        const b = words[1]?.[0];
-        if (a && b) {
-          return (a + b).toLocaleUpperCase();
-        }
-      }
-      return trimmed.slice(0, 2).toLocaleUpperCase();
+      return deriveFaviconMonogram(title) || "?";
     }
 
     function monogramBackground(text: string): string {
-      const first = text.trim().charAt(0).toUpperCase();
-      const code = first.charCodeAt(0);
-      if (code >= 65 && code <= 90) {
-        return MONOGRAM_COLORS[(code - 65) % MONOGRAM_COLORS.length] ?? MONOGRAM_COLORS[0];
-      }
-      return MONOGRAM_COLORS[0];
+      return faviconMonogramBackgroundColor(text === "?" ? "" : text);
     }
 
     /**
@@ -1896,9 +1936,15 @@ export default defineContentScript({
         iconUrl: saveIconUrl,
         iconPending: saveIconLoading && !saveIconUrl,
       });
+      const oauthSave = Boolean(pendingSave?.oauthDetected);
+      const bodyText = oauthSave ? strings.saveBodyOauth : strings.saveBody;
       const bodyMarkup = isUpdate
         ? ""
-        : `<div class="save-body">${escapeHtml(strings.saveBody)}</div>`;
+        : `<div class="save-body">${escapeHtml(bodyText)}</div>`;
+      const signInWithBlock =
+        oauthSave || pendingSave?.linkedAccountItemId
+          ? signInWithPickerHtml()
+          : "";
       return `<div class="panel panel-save">
         <div class="save-header">
           <img class="logo" src="${escapeHtml(overlayIconUrl("okkey-logo"))}" alt="" />
@@ -1911,12 +1957,30 @@ export default defineContentScript({
         ${bodyMarkup}
         <div class="save-card">
           ${preview}
+          ${signInWithBlock}
           <div data-save-path>${secondaryBlock}</div>
         </div>
         <div class="save-actions">
           ${saveCancelCtaHtml()}
           ${saveConfirmCtaHtml(confirmText)}
         </div>
+      </div>`;
+    }
+
+    function signInWithPickerHtml(): string {
+      const selected = pendingSave?.linkedAccountItemId ?? "";
+      const options = [
+        `<option value="">${escapeHtml(strings.signInWithNone)}</option>`,
+        ...saveLoginLinkTargets.map(
+          (target) =>
+            `<option value="${escapeHtml(target.itemId)}"${
+              target.itemId === selected ? " selected" : ""
+            }>${escapeHtml(target.title)}</option>`,
+        ),
+      ];
+      return `<div class="save-sign-in-with">
+        <label class="save-sign-in-with-label" for="okkey-sign-in-with">${escapeHtml(strings.signInWithLabel)}</label>
+        <select id="okkey-sign-in-with" data-sign-in-with="1">${options.join("")}</select>
       </div>`;
     }
 
@@ -1938,7 +2002,7 @@ export default defineContentScript({
       input: HTMLElement,
       kind: AutofillToggleKind = resolveToggleKind(),
     ): { left: number; top: number; width: number; height: number } | null {
-      if (!document.contains(input)) {
+      if (!isPageConnected(input)) {
         return null;
       }
       const rect = input.getBoundingClientRect();
@@ -2032,6 +2096,19 @@ export default defineContentScript({
             keepPageFieldFocused();
           }
         }
+      });
+      root.addEventListener("change", (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLSelectElement) || !target.matches("[data-sign-in-with]")) {
+          return;
+        }
+        if (!pendingSave) {
+          return;
+        }
+        const next = target.value.trim();
+        const { linkedAccountItemId: _prev, ...rest } = pendingSave;
+        pendingSave = next ? { ...rest, linkedAccountItemId: next } : rest;
+        void persistPendingSaveOffer(pendingSave);
       });
       root.addEventListener("click", (event) => {
         const target = event.target;
@@ -2358,7 +2435,51 @@ export default defineContentScript({
         ...(savePromptKind === "update" && pendingUpdateItemId
           ? { itemId: pendingUpdateItemId }
           : {}),
+        ...(pendingSave.linkedAccountItemId
+          ? { linkedAccountItemId: pendingSave.linkedAccountItemId }
+          : {}),
+        ...(pendingSave.oauthDetected ? { oauthDetected: true } : {}),
+        ...(pendingSave.oauthProviderHint
+          ? { oauthProviderHint: pendingSave.oauthProviderHint }
+          : {}),
       };
+    }
+
+    async function hydrateSaveLoginLinkTargets(): Promise<void> {
+      if (
+        !shouldLoadLoginLinkTargets({
+          locked: false,
+          oauthDetected: pendingSave?.oauthDetected,
+          linkedAccountItemId: pendingSave?.linkedAccountItemId,
+        })
+      ) {
+        saveLoginLinkTargets = [];
+        return;
+      }
+      try {
+        const response = await browser.runtime.sendMessage({
+          type: AUTOFILL_MSG.loginLinkTargets,
+          excludeItemId: pendingUpdateItemId || undefined,
+        });
+        if (response?.status === "ok" && Array.isArray(response.targets)) {
+          saveLoginLinkTargets = response.targets as AutofillLoginLinkTarget[];
+          if (pendingSave && !pendingSave.linkedAccountItemId) {
+            const preselected = preselectLinkedAccountItemId({
+              providerHint: pendingSave.oauthProviderHint,
+              candidates: saveLoginLinkTargets,
+              identifiedAccountHint: pendingSave.username,
+            });
+            if (preselected) {
+              pendingSave = { ...pendingSave, linkedAccountItemId: preselected };
+              void persistPendingSaveOffer(pendingSave);
+            }
+          }
+        } else {
+          saveLoginLinkTargets = [];
+        }
+      } catch {
+        saveLoginLinkTargets = [];
+      }
     }
 
     function onSaveFormSaved(): void {
@@ -2511,7 +2632,7 @@ export default defineContentScript({
         const showToggleOnly = Boolean(opts?.showToggleOnly) && !generatorOpen;
         const toggleKind = resolveToggleKind();
         const anchorInput =
-          activeInput && document.contains(activeInput) ? toggleAnchorInput(activeInput) : null;
+          activeInput && isPageConnected(activeInput) ? toggleAnchorInput(activeInput) : null;
         const togglePos = anchorInput ? toggleRectForInput(anchorInput, toggleKind) : null;
         // After dialog close, activeInput may still be set but no longer a valid anchor —
         // drop the orphan instead of leaving a floating toggle (often at prior center coords).
@@ -2662,7 +2783,7 @@ export default defineContentScript({
             overlayMode === "save-form"
           ) {
             positionSavePanel(panel);
-          } else if (anchorInput && document.contains(anchorInput)) {
+          } else if (anchorInput && isPageConnected(anchorInput)) {
             positionPanelNearInput(panel, anchorInput);
           }
         }
@@ -2693,9 +2814,14 @@ export default defineContentScript({
 
     function fieldKindsForQuery(focused?: HTMLInputElement | null): string[] {
       const pageKinds = collectPageFieldKinds(document);
+      const loginFields = findLoginFields(document);
+      // Segmented OTP digits may lack per-cell hints — still surface otp for the page.
+      if (loginFields.otp.length > 0 && !pageKinds.includes("otp")) {
+        pageKinds.push("otp");
+      }
       const focusedKind = focused
-        ? resolveFocusedAutofillKind(
-            collectInputHints(focused),
+        ? resolveAutofillKindForElement(
+            focused,
             `${location.pathname}${location.search}`,
           )
         : null;
@@ -2730,7 +2856,14 @@ export default defineContentScript({
      * Returns true when a generator was opened (caller should skip vault query).
      */
     function maybeOpenRegisterGenerator(input: HTMLInputElement, formType: AutofillFormType): boolean {
-      const kind = classifyAutofillInput(collectInputHints(input));
+      const kind = resolveAutofillKindForElement(
+        input,
+        `${location.pathname}${location.search}`,
+      );
+      // OTP must never open the password generator or login password flow.
+      if (kind === "otp") {
+        return false;
+      }
       if (shouldOpenPasswordGenerator(formType, kind, input)) {
         openGeneratorForField("password");
         return true;
@@ -2901,7 +3034,7 @@ export default defineContentScript({
         if (
           queryGen === overlayQueryGeneration &&
           activeInput === input &&
-          document.activeElement === input &&
+          isDeepFocusedInput(input) &&
           !isOverlayUpdateFrozen()
         ) {
           listOpen = false;
@@ -2917,7 +3050,7 @@ export default defineContentScript({
       if (
         queryGen !== overlayQueryGeneration ||
         activeInput !== input ||
-        document.activeElement !== input ||
+        !isDeepFocusedInput(input) ||
         isOverlayUpdateFrozen()
       ) {
         return;
@@ -3006,6 +3139,17 @@ export default defineContentScript({
       if (!locked && savePromptKind === "create") {
         void hydrateSaveContext();
       }
+      if (
+        shouldLoadLoginLinkTargets({
+          locked,
+          oauthDetected: creds.oauthDetected,
+          linkedAccountItemId: creds.linkedAccountItemId,
+        })
+      ) {
+        void hydrateSaveLoginLinkTargets().then(() => paintOverlay());
+      } else {
+        saveLoginLinkTargets = [];
+      }
       if (!opts?.iconUrl) {
         void hydrateSavePromptIcon(creds);
       }
@@ -3037,6 +3181,11 @@ export default defineContentScript({
           captureUrl: creds.captureUrl,
           websiteUrl: creds.websiteUrl,
           formType: creds.formType,
+          ...(creds.oauthDetected ? { oauthDetected: true } : {}),
+          ...(creds.oauthProviderHint ? { oauthProviderHint: creds.oauthProviderHint } : {}),
+          ...(creds.linkedAccountItemId
+            ? { linkedAccountItemId: creds.linkedAccountItemId }
+            : {}),
         });
       } catch {
         /* ignore */
@@ -3052,16 +3201,28 @@ export default defineContentScript({
      */
     function stagePendingSaveFromSnapshot(
       form: HTMLFormElement | null,
-      snapshot: { username: string; password: string; captureUrl: string },
+      snapshot: {
+        username: string;
+        password: string;
+        captureUrl: string;
+        oauthDetected?: boolean;
+        oauthProviderHint?: string;
+      },
     ): PendingSaveCreds | null {
       // Cheap timestamp gate — do not stage autofilled logins (register handled below).
       const filledByOkkey = wasFilledByOkkey();
+      const cues = detectOauthSignInCues(document);
+      const oauthDetected = Boolean(snapshot.oauthDetected) || cues.detected;
+      const oauthProviderHint =
+        snapshot.oauthProviderHint || (oauthDetected ? cues.providerHint : undefined);
       const early: PendingSaveCreds = {
         username: snapshot.username,
         password: snapshot.password,
         captureUrl: snapshot.captureUrl,
         websiteUrl: snapshot.captureUrl,
         formType: "unknown",
+        ...(oauthDetected ? { oauthDetected: true } : {}),
+        ...(oauthProviderHint ? { oauthProviderHint } : {}),
       };
       if (!filledByOkkey) {
         // Stage immediately with capture URL — refine formType/websiteUrl after heuristics.
@@ -3085,7 +3246,7 @@ export default defineContentScript({
       ) {
         return dropStaged();
       }
-      if (!isSaveOfferFormType(formType) && formType !== "unknown") {
+      if (!isSaveOfferFormType(formType) && formType !== "unknown" && !oauthDetected) {
         return dropStaged();
       }
       const isRegister = formType === "register";
@@ -3098,7 +3259,9 @@ export default defineContentScript({
         password: snapshot.password,
         captureUrl: snapshot.captureUrl,
         websiteUrl: websiteUrlForSaveOffer(snapshot.captureUrl, formType),
-        formType,
+        formType: oauthDetected && formType === "unknown" ? "login" : formType,
+        ...(oauthDetected ? { oauthDetected: true } : {}),
+        ...(oauthProviderHint ? { oauthProviderHint } : {}),
       };
       pendingSave = creds;
       // Refine websiteUrl/formType (register → origin/). Same creds → keeps createdAt.
@@ -3110,6 +3273,14 @@ export default defineContentScript({
     async function restorePendingSaveOffer(): Promise<void> {
       if (window !== window.top) {
         return;
+      }
+      // Never restore a relying-party save offer on a known OAuth IdP host.
+      try {
+        if (isOauthIdpHost(location.hostname)) {
+          return;
+        }
+      } catch {
+        /* ignore */
       }
       // Already showing this offer (SPA) — keep it.
       if (
@@ -3140,6 +3311,13 @@ export default defineContentScript({
         captureUrl: response.pending.captureUrl,
         websiteUrl: response.pending.websiteUrl || response.pending.captureUrl,
         formType: (response.pending.formType as AutofillFormType) || "unknown",
+        ...(response.pending.oauthDetected ? { oauthDetected: true } : {}),
+        ...(response.pending.oauthProviderHint
+          ? { oauthProviderHint: response.pending.oauthProviderHint }
+          : {}),
+        ...(response.pending.linkedAccountItemId
+          ? { linkedAccountItemId: response.pending.linkedAccountItemId }
+          : {}),
       };
       pendingSave = pending;
       await maybeOfferSave(pending, { allowAfterOkkeyFill: true });
@@ -3236,6 +3414,10 @@ export default defineContentScript({
       itemId: string,
       fillOverrides?: Record<string, string>,
     ): Promise<void> {
+      // allFrames content script: never write into a foreign-origin iframe.
+      if (!assertSameOriginFillAllowed(window)) {
+        return;
+      }
       const result = await fillItem(itemId, fillOverrides);
       if (result.status !== "ok") {
         if (result.status === "locked") {
@@ -3256,8 +3438,8 @@ export default defineContentScript({
       const isLogin = !result.fill.categoryId || result.fill.categoryId === "login";
       if (isLogin) {
         const focusedKind = activeInput
-          ? resolveFocusedAutofillKind(
-              collectInputHints(activeInput),
+          ? resolveAutofillKindForElement(
+              activeInput,
               `${location.pathname}${location.search}`,
             )
           : null;
@@ -3341,6 +3523,10 @@ export default defineContentScript({
           password: creds.password,
           vaultId: savePromptKind === "create" ? saveVaultId || undefined : undefined,
           itemId: savePromptKind === "update" ? pendingUpdateItemId || undefined : undefined,
+          ...(creds.linkedAccountItemId
+            ? { linkedAccountItemId: creds.linkedAccountItemId }
+            : {}),
+          ...(creds.oauthDetected ? { oauthDetected: true } : {}),
         })) as AutofillSaveResponse;
       } catch (err: unknown) {
         console.error("[okkey] autofill save failed", err);
@@ -3411,6 +3597,7 @@ export default defineContentScript({
           websiteUrl: creds.websiteUrl,
           username: creds.username,
           password: creds.password,
+          ...(creds.oauthDetected ? { oauthDetected: true } : {}),
         })) as AutofillSaveOfferResponse;
       } catch {
         return;
@@ -3458,7 +3645,7 @@ export default defineContentScript({
             formEl: form,
           });
         }
-        if (activeInput && document.contains(activeInput)) {
+        if (activeInput && isPageConnected(activeInput)) {
           return detectFormTypeForInput(activeInput, { urlPath: location.pathname });
         }
         if (activeFormType === "login" || activeFormType === "register") {
@@ -3505,16 +3692,26 @@ export default defineContentScript({
       const scope: ParentNode = form ?? document;
       let username = snapshot?.username ?? "";
       let password = snapshot?.password ?? "";
+      const snapshotOauth = snapshot as
+        | { oauthDetected?: boolean; oauthProviderHint?: string }
+        | null
+        | undefined;
+      const cues = detectOauthSignInCues(document);
+      const oauthDetected = Boolean(snapshotOauth?.oauthDetected) || cues.detected;
+      const oauthProviderHint =
+        snapshotOauth?.oauthProviderHint || (oauthDetected ? cues.providerHint : undefined);
       if (!password) {
         const raw = captureLoginCredentials(scope) ?? (form ? captureLoginCredentials(document) : null);
-        if (!raw) {
+        if (!raw && !oauthDetected) {
           return;
         }
-        username = raw.username;
-        password = raw.password;
+        if (raw) {
+          username = raw.username;
+          password = raw.password;
+        }
       }
       // Prefer offering on explicit login/register; unknown still offers when creds exist.
-      if (!isSaveOfferFormType(formType) && formType !== "unknown") {
+      if (!isSaveOfferFormType(formType) && formType !== "unknown" && !oauthDetected) {
         return;
       }
       // Prefer capture-phase URL; fall back only if snapshot missing (should be rare).
@@ -3524,7 +3721,9 @@ export default defineContentScript({
         password,
         captureUrl,
         websiteUrl: websiteUrlForSaveOffer(captureUrl, formType),
-        formType,
+        formType: oauthDetected && formType === "unknown" ? "login" : formType,
+        ...(oauthDetected ? { oauthDetected: true } : {}),
+        ...(oauthProviderHint ? { oauthProviderHint } : {}),
       };
       // Hold early so focusout hide (180ms) cannot race past async saveOffer.
       pendingSave = creds;
@@ -3562,10 +3761,11 @@ export default defineContentScript({
           clearActiveInputAndHide();
           return;
         }
-        const target = event.target;
-        if (!(target instanceof HTMLInputElement) || !isPageVisibleAutofillInput(target)) {
+        const target = eventComposedInputTarget(event);
+        if (!target || !isPageVisibleAutofillInput(target)) {
           // Focus moved to body/main/non-input (e.g. dialog closed) — drop any orphan toggle.
-          if (target instanceof Element && isNonFieldFocusTarget(target)) {
+          const raw = event.target;
+          if (raw instanceof Element && isNonFieldFocusTarget(raw)) {
             window.clearTimeout(hideTimer);
             clearActiveInputAndHide();
           }
@@ -3593,14 +3793,16 @@ export default defineContentScript({
             clearActiveInputAndHide();
             return;
           }
-          const focused = document.activeElement instanceof Element ? document.activeElement : null;
+          const focused = deepActiveElement();
+          const lightFocused =
+            document.activeElement instanceof Element ? document.activeElement : null;
           // Still on the autofill field (focus moved to another field whose focusin already ran,
           // or focus never left) — keep list / generator panels open.
-          if (focused === activeInput) {
+          if (focused === activeInput || lightFocused === activeInput) {
             return;
           }
           // Interacting with overlay controls (closed shadow → activeElement is the host).
-          if (host && focused && (focused === host || host.contains(focused))) {
+          if (host && lightFocused && (lightFocused === host || host.contains(lightFocused))) {
             if (isGeneratorOverlayOpen()) {
               keepPageFieldFocused();
             }
@@ -3621,14 +3823,14 @@ export default defineContentScript({
             return;
           }
           // Dialog close / save: focus lands on body or main — never keep a floating toggle.
-          if (isNonFieldFocusTarget(focused)) {
+          if (isNonFieldFocusTarget(lightFocused) && isNonFieldFocusTarget(focused)) {
             clearActiveInputAndHide();
             return;
           }
           // Anchor removed with the dialog — hide instead of painting at stale center coords.
           // Use page-visible check (not isVisibleFillableElement) so brief readOnly suppress
           // does not tear down an open password generator.
-          if (!activeInput || !document.contains(activeInput) || !isPageVisibleAutofillInput(activeInput)) {
+          if (!activeInput || !isPageConnected(activeInput) || !isPageVisibleAutofillInput(activeInput)) {
             clearActiveInputAndHide();
             return;
           }
@@ -3638,7 +3840,7 @@ export default defineContentScript({
           if (
             overlayMode === "list" ||
             overlayMode === "unlock-tooltip" ||
-            (activeInput && document.contains(activeInput))
+            (activeInput && isPageConnected(activeInput))
           ) {
             overlayMode = "hidden";
             void paintOverlay({ showToggleOnly: true });
@@ -3651,20 +3853,23 @@ export default defineContentScript({
     );
 
     const onAutofillFieldEdited = (event: Event): void => {
-      const target = event.target;
-      if (!(target instanceof HTMLInputElement)) {
+      const target = eventComposedInputTarget(event);
+      if (!target) {
         return;
       }
-      if (document.activeElement !== target) {
+      if (!isDeepFocusedInput(target)) {
         return;
       }
       if (isOverlayUpdateFrozen()) {
         return;
       }
-      if (!isVisibleFillableElement(target)) {
+      if (!isVisibleFillableElement(target) && !isPageVisibleAutofillInput(target)) {
         return;
       }
-      const kind = classifyAutofillInput(collectInputHints(target));
+      const kind = resolveAutofillKindForElement(
+        target,
+        `${location.pathname}${location.search}`,
+      );
       if (!kind) {
         return;
       }
@@ -3810,14 +4015,38 @@ export default defineContentScript({
           return;
         }
         const control = target.closest(
-          'button, input[type="submit"], input[type="button"], [role="button"]',
+          'a,button,input[type="submit"],input[type="button"],[role="button"]',
         );
-        if (!control || !isAuthCredentialSubmitControl(control)) {
+        if (!control) {
+          return;
+        }
+        // OAuth / “Continue with …” — stage a passwordless save offer for the relying party.
+        if (isOauthSignInControl(control)) {
+          if (isOauthIdpHost(location.hostname)) {
+            return;
+          }
+          const detection = detectOauthFromControl(control);
+          const form =
+            control.closest("form") ??
+            (activeInput?.form && isPageConnected(activeInput) ? activeInput.form : null);
+          const captureUrl = captureFormPageUrl(location);
+          const snapshot = {
+            username: "",
+            password: "",
+            captureUrl,
+            oauthDetected: true as const,
+            ...(detection.providerHint ? { oauthProviderHint: detection.providerHint } : {}),
+          };
+          stagePendingSaveFromSnapshot(form, snapshot);
+          setTimeout(() => onCredentialsSubmitted(form, snapshot), 0);
+          return;
+        }
+        if (!isAuthCredentialSubmitControl(control)) {
           return;
         }
         const form =
           control.closest("form") ??
-          (activeInput?.form && document.contains(activeInput) ? activeInput.form : null);
+          (activeInput?.form && isPageConnected(activeInput) ? activeInput.form : null);
         // Capture + persist NOW (capture phase, before demoqa/AJAX / navigation).
         const snapshot = snapshotCredentialsForOffer(form);
         if (!snapshot) {
@@ -3842,14 +4071,14 @@ export default defineContentScript({
           return undefined;
         }
         if (suggestionsListSuppressed()) {
-          if (activeInput && document.contains(activeInput)) {
+          if (activeInput && isPageConnected(activeInput)) {
             void paintOverlay({ showToggleOnly: true });
           }
           return undefined;
         }
         // Prefer retained field; else whatever is focused now (autofocus before CS ready).
         const unlockTarget =
-          activeInput && document.contains(activeInput)
+          activeInput && isPageConnected(activeInput)
             ? activeInput
             : resolveFocusedAutofillInput();
         if (unlockTarget && !isOverlayUpdateFrozen()) {

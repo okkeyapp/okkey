@@ -153,8 +153,23 @@ export { Input, type InputProps } from "./components/ui/input.js";
 export { Separator, type SeparatorProps } from "./components/ui/separator.js";
 export { Slider, type SliderProps } from "./components/ui/slider.js";
 export { Switch, type SwitchProps } from "./components/ui/switch.js";
+export {
+  MarkdownHtmlPreview,
+  markdownToSafeHtml,
+  preprocessRichMarkdown,
+  type MarkdownHtmlPreviewProps,
+  type MarkdownHtmlPreviewSurface,
+} from "./components/ui/markdown-html-preview.js";
 export { ScrollArea, ScrollBar } from "./components/ui/scroll-area.js";
-export { Popup, PopupMobileMenu, type PopupMenu, type PopupMenuItem, type PopupProps } from "./components/ui/popup.js";
+export {
+  Popup,
+  PopupMobileMenu,
+  POPUP_ANIMATION_MS,
+  popupFooterActionsClassName,
+  type PopupMenu,
+  type PopupMenuItem,
+  type PopupProps,
+} from "./components/ui/popup.js";
 export {
   getScrollAreaViewport,
   popupChromeSurfaceClassName,
@@ -165,6 +180,7 @@ export {
 export {
   KeyField,
   KeyFieldCopyIcon,
+  KeyFieldCopySuccessIcon,
   KeyForm,
   KeySection,
   keyFieldTypeOptions,
@@ -187,7 +203,11 @@ export {
   keyFormAdditionalDividerBorderTClassName,
   keyFormAdditionalDividerBorderYClassName,
   keyFormAdditionalFieldBorderClassName,
+  formControlTextClassName,
   inputLikeControlClassName,
+  segmentedControlTabClassName,
+  formControlRestingShadowClassName,
+  keyFieldAdditionalOverlayBgClassName,
   mutedSurfaceActiveBgClassName,
   mutedSurfaceActiveBgImportantClassName,
   mutedSurfaceHoverBgClassName,
@@ -195,6 +215,14 @@ export {
   mutedSurfaceOpenBgClassName,
   mutedSurfaceOpenBgImportantClassName,
 } from "./lib/input-like-control-classes.js";
+export {
+  authShellCenteredCardClassName,
+  authShellRootClassName,
+  authShellScrollClassName,
+  hAppShellClassName,
+  minHAppClassName,
+  safeAreaPaddingClassName,
+} from "./lib/viewport-height.js";
 export { Spinner, spinnerVariants, type SpinnerProps } from "./components/ui/spinner.js";
 export { Skeleton, type SkeletonProps } from "./components/ui/skeleton.js";
 export {
@@ -290,9 +318,11 @@ export {
 } from "./components/ui/workspace-search-field.js";
 export {
   ACCENT_TINT_STORAGE_KEY,
+  applyAccentRing,
   applySemanticAccentTint,
   accentPrimaryHslTriplet,
   clearSemanticAccentTintInline,
+  parseAccentTintEnabled,
   readAccentTintEnabled,
   writeAccentTintEnabled,
 } from "./theme/accent-semantic-tint.js";
@@ -309,6 +339,36 @@ export { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./component
 export { Calendar, CalendarDayButton } from "./components/ui/calendar.js";
 export { CalendarMonthYearCaption } from "./components/ui/calendar-month-year-caption.js";
 export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.js";
+export {
+  clampDateTimePickerSize,
+  resolveDateTimePickerPlacement,
+  DATE_TIME_PICKER_BODY_LAYOUT_CLASS,
+  DATE_TIME_PICKER_BODY_MAX_HEIGHT_CLASS,
+  DATE_TIME_PICKER_CALENDAR_SCROLL_CLASS,
+  DATE_TIME_PICKER_POPOVER_CONTENT_CLASS,
+  DATE_TIME_PICKER_SIDE_OFFSET_PX,
+  DATE_TIME_PICKER_TIME_COLUMN_CLASS,
+  DATE_TIME_PICKER_TIME_SCROLL_CLASS,
+  DATE_TIME_PICKER_VIEWPORT_MARGIN_PX,
+  POPOVER_VIEWPORT_MAX_HEIGHT_CLASS,
+  POPOVER_VIEWPORT_MAX_WIDTH_CLASS,
+  type DateTimePickerPlacement,
+  type DateTimePickerPlacementSide,
+} from "./lib/popover-positioning.js";
+export { scrollIntoNearestViewport } from "./lib/scroll-into-nearest-viewport.js";
+export {
+  computeKeyFieldPortaledOverlayPosition,
+  getScrollableAncestors,
+  type KeyFieldOverlayPlacement,
+  type KeyFieldPortaledOverlayCoords,
+} from "./lib/key-field-portaled-overlay-position.js";
+export {
+  DateTimePicker,
+  DateTimePickerPanel,
+  type DateTimePickerLabels,
+  type DateTimePickerPanelProps,
+  type DateTimePickerProps,
+} from "./components/ui/date-time-picker.js";
 export { KeyFieldAddressInput, type KeyFieldAddressInputProps } from "./components/ui/key-field-address-input.js";
 export { KeyFieldRecoveryCodesInput, type KeyFieldRecoveryCodesInputProps } from "./components/ui/key-field-recovery-codes-input.js";
 export {
@@ -388,8 +448,11 @@ export {
   type OkkeyWorkspaceNavLinkComponent,
 } from "./components/ui/okkey-sidebar-menus.js";
 export {
+  applyPageBackgroundGradients,
+  pageBackgroundGradient,
   PAGE_BACKGROUND_GRADIENT_DARK,
   PAGE_BACKGROUND_GRADIENT_LIGHT,
+  type PageBackgroundAccentId,
 } from "./lib/page-background-gradients.js";
 export { BodyGradient } from "./components/auth/body-gradient.js";
 export { OkkeyLogoMark } from "./components/auth/okkey-logo-mark.js";
@@ -406,6 +469,10 @@ export {
   type DeviceFormIcon,
   type DeviceIconHints,
 } from "./components/devices/device-type-icon.js";
+export {
+  DeviceClientOsLabel,
+  type DeviceClientOsLabelProps,
+} from "./components/devices/device-client-os-label.js";
 export {
   DevicePendingView,
   type DevicePendingApprover,

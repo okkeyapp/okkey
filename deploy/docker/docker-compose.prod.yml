@@ -80,7 +80,7 @@ services:
 
   api:
     # Prefer OKKEY_ENTERPRISE_IMAGE_TAG when set (enterprise install); else OKKEY_IMAGE_TAG.
-    image: ${OKKEY_API_IMAGE:-ghcr.io/okkeyapp/api}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.2}}
+    image: ${OKKEY_API_IMAGE:-ghcr.io/okkeyapp/api}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.4}}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -111,6 +111,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       SESSION_SECRET: ${SESSION_SECRET}
       EMAIL_DEAD_LETTER_SEAL_KEY: ${EMAIL_DEAD_LETTER_SEAL_KEY:-}
+      OKKEY_SETUP_CODE_HASH: ${OKKEY_SETUP_CODE_HASH:-}
+      OKKEY_SETUP_CODE: ${OKKEY_SETUP_CODE:-}
       CORS_ORIGIN: ${CORS_ORIGIN}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL}
       EMAIL_FROM: ${EMAIL_FROM}
@@ -133,7 +135,7 @@ services:
       WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Okkey}
       WEBAUTHN_ORIGINS: ${WEBAUTHN_ORIGINS}
       OKKEY_DEPLOYMENT_MODE: self_hosted
-      OKKEY_VERSION: ${OKKEY_IMAGE_TAG:-1.0.0-beta.2}
+      OKKEY_VERSION: ${OKKEY_IMAGE_TAG:-1.0.0-beta.4}
       # Do not set OKKEY_GIT_SHA here: an empty compose value would override the
       # okkey-repo commit baked into the api/worker image at build time. Leave
       # it unset so the image ENV is used. Packaging overlays must not replace
@@ -146,13 +148,15 @@ services:
       OKKEY_UPDATE_CORE_FEED_URL: ${OKKEY_UPDATE_CORE_FEED_URL:-${OKKEY_UPDATE_FEED_URL:-}}
       OKKEY_UPDATE_ENTERPRISE_FEED_URL: ${OKKEY_UPDATE_ENTERPRISE_FEED_URL:-}
       OKKEY_UPDATE_ISOLATED: ${OKKEY_UPDATE_ISOLATED:-false}
+      # Empty uses the built-in default core-release public key (same resolver as update-agent).
+      OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_UPDATE_AGENT_URL: http://update-agent:8090
       OKKEY_UPDATE_AGENT_TOKEN: ${OKKEY_UPDATE_AGENT_TOKEN:-}
       # 0 = ignore X-Forwarded-For (TCP peer). Set 1 when api sits behind deploy/docker/proxy nginx.
       # Keep the host publish on 127.0.0.1 so a forged XFF cannot hit the API from the LAN/WAN.
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
       GEOIP_ENABLED: ${GEOIP_ENABLED:-false}
-      FAVICON_PROVIDER: ${FAVICON_PROVIDER:-off}
+      FAVICON_PROVIDER: ${FAVICON_PROVIDER:-direct}
     ports:
       # Loopback only — browsers use OKKEY_API_PUBLIC_URL; proxy overlay reaches api:4000 on the Docker network.
       - "127.0.0.1:${API_PORT:-4000}:4000"
@@ -171,7 +175,7 @@ services:
       start_period: 40s
 
   worker:
-    image: ${OKKEY_WORKER_IMAGE:-ghcr.io/okkeyapp/worker}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.2}}
+    image: ${OKKEY_WORKER_IMAGE:-ghcr.io/okkeyapp/worker}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.4}}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -201,6 +205,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       SESSION_SECRET: ${SESSION_SECRET}
       EMAIL_DEAD_LETTER_SEAL_KEY: ${EMAIL_DEAD_LETTER_SEAL_KEY:-}
+      OKKEY_SETUP_CODE_HASH: ${OKKEY_SETUP_CODE_HASH:-}
+      OKKEY_SETUP_CODE: ${OKKEY_SETUP_CODE:-}
       EMAIL_FROM: ${EMAIL_FROM}
       # Required: same as api (worker loads shared API config).
       OKKEY_SALES_EMAIL: ${OKKEY_SALES_EMAIL}
@@ -222,7 +228,7 @@ services:
       GEOIP_ENABLED: ${GEOIP_ENABLED:-false}
 
   web:
-    image: ${OKKEY_WEB_IMAGE:-ghcr.io/okkeyapp/web}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.2}}
+    image: ${OKKEY_WEB_IMAGE:-ghcr.io/okkeyapp/web}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.4}}
     restart: unless-stopped
     # Do not mount the Docker socket on this service. Package apply runs only in update-agent.
     depends_on:
@@ -241,7 +247,7 @@ services:
     # socket (root:docker 0660). Socket access is already root-equivalent.
     # api/worker stay nonroot.
     # Prefer OKKEY_ENTERPRISE_IMAGE_TAG when set (enterprise install); else OKKEY_IMAGE_TAG.
-    image: ${OKKEY_API_IMAGE:-ghcr.io/okkeyapp/api}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.2}}
+    image: ${OKKEY_API_IMAGE:-ghcr.io/okkeyapp/api}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.4}}
     restart: unless-stopped
     user: "0:0"
     command:
@@ -256,14 +262,27 @@ services:
     environment:
       NODE_ENV: production
       OKKEY_UPDATE_AGENT_TOKEN: ${OKKEY_UPDATE_AGENT_TOKEN:-}
+      # Empty uses the built-in default core-release public key in the agent image.
       OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY:-}
-      OKKEY_VERSION: ${OKKEY_IMAGE_TAG:-1.0.0-beta.2}
+      OKKEY_VERSION: ${OKKEY_IMAGE_TAG:-1.0.0-beta.4}
       OKKEY_UPDATE_ISOLATED: ${OKKEY_UPDATE_ISOLATED:-false}
       OKKEY_COMPOSE_PROJECT: ${OKKEY_COMPOSE_PROJECT:-okkey}
       OKKEY_INSTALL_DIR: /okkey
       DOCKER_SOCKET: /var/run/docker.sock
       OKKEY_UPDATE_AGENT_PORT: "8090"
+      # Air-gap cosign material (TSK-317). Conventional layout under the install
+      # mount: trusted_root.json + cosign/<image-key>/ (from `cosign save`).
+      # Operator-populated or extracted from an air-gap zip at apply time.
+      OKKEY_COSIGN_OFFLINE_DIR: ${OKKEY_COSIGN_OFFLINE_DIR:-/okkey/cosign-offline}
+      # Cosign identity overrides (process env wins over /okkey/.env inside the agent).
+      # Core and Enterprise use distinct vars so an Enterprise-wrapper override does not
+      # reject Core / Core+Enterprise bundle updates. Do not pass OKKEY_ALLOW_CANDIDATE
+      # here: compose would interpolate it from .env and widen identity unintentionally.
+      # Do not pass OKKEY_COSIGN_ALLOW_DEV here (owner decision pending).
+      OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP: ${OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP:-}
+      OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP: ${OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP:-}
+      OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER: ${OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${OKKEY_HOST_INSTALL_DIR:-.}:/okkey

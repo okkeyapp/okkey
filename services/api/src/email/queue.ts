@@ -22,6 +22,16 @@ const DEAD_LETTER_SEAL_LABEL = "okkey:email:dead-letter-seal:v1";
 
 export type EmailDeliveryMode = "sync" | "queue";
 
+/**
+ * Non-secret correlation for jobs enqueued via plugin `sendOutboundEmail`.
+ * Never includes message body, SMTP credentials, or other secrets.
+ */
+export type EmailJobPluginSource = {
+  pluginId: string;
+  /** Optional plugin-supplied correlation tag (reminder id, etc.). */
+  tag?: string;
+};
+
 export type EmailJob = {
   id: string;
   createdAt: string;
@@ -34,6 +44,22 @@ export type EmailJob = {
    * and removes a matching copy from the dead-letter list.
    */
   sealedDelivery?: string;
+  /** Present only for plugin outbound mail jobs. */
+  pluginSource?: EmailJobPluginSource;
+};
+
+/** Payload for plugin outbound-mail dead-letter notification hooks. */
+export type PluginOutboundMailDeadLetteredEvent = {
+  jobId: string;
+  pluginId: string;
+  tag?: string;
+  attempts: number;
+  /** Sanitized failure reason — never secret-bearing. */
+  reason: string;
+};
+
+export type EmailEnqueueOptions = {
+  pluginSource?: EmailJobPluginSource;
 };
 
 export type EmailQueueRedis = {
@@ -112,12 +138,14 @@ export function parseEmailJob(raw: string): EmailJob {
     typeof record.sealedDelivery === "string" && record.sealedDelivery.length > 0
       ? record.sealedDelivery
       : undefined;
+  const pluginSource = parsePluginSource(record.pluginSource);
   return {
     id: typeof record.id === "string" ? record.id : randomUUID(),
     createdAt: typeof record.createdAt === "string" ? record.createdAt : new Date().toISOString(),
     attempts: typeof record.attempts === "number" && Number.isFinite(record.attempts) ? record.attempts : 0,
     lastError: typeof record.lastError === "string" ? record.lastError : undefined,
     ...(sealedDelivery ? { sealedDelivery } : {}),
+    ...(pluginSource ? { pluginSource } : {}),
     message: {
       to: msg.to as string,
       from: msg.from as string,
@@ -128,6 +156,57 @@ export function parseEmailJob(raw: string): EmailJob {
       ...(authCodeLog ? { authCodeLog } : {}),
     },
   };
+}
+
+const PLUGIN_SOURCE_TAG_MAX_LEN = 128;
+const PLUGIN_SOURCE_ID_MAX_LEN = 128;
+const PLUGIN_DEAD_LETTER_REASON_MAX_LEN = 200;
+
+/** Keep only a safe plugin id / correlation tag for queue metadata. */
+export function sanitizeEmailJobPluginSource(
+  source: EmailJobPluginSource | undefined,
+): EmailJobPluginSource | undefined {
+  if (!source) {
+    return undefined;
+  }
+  const pluginId = source.pluginId.trim().slice(0, PLUGIN_SOURCE_ID_MAX_LEN);
+  if (!pluginId || !/^[\w.-]+$/.test(pluginId)) {
+    return undefined;
+  }
+  const tagRaw = typeof source.tag === "string" ? source.tag.trim() : "";
+  const tag =
+    tagRaw && /^[\w.:-]+$/.test(tagRaw) ? tagRaw.slice(0, PLUGIN_SOURCE_TAG_MAX_LEN) : undefined;
+  return tag ? { pluginId, tag } : { pluginId };
+}
+
+/**
+ * Reason string for plugin dead-letter hooks: truncate and strip credential-like fragments.
+ * Never intended to carry SMTP passwords or other secrets.
+ */
+export function sanitizePluginOutboundMailDeadLetterReason(reason: string): string {
+  let sanitized = reason
+    .replace(/pass(?:word)?\s*[=:]\s*\S+/gi, "password=[redacted]")
+    .replace(/\bAUTH\s+\S+/gi, "AUTH [redacted]")
+    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\bapi[_-]?key\s*[=:]\s*\S+/gi, "api_key=[redacted]");
+  if (sanitized.length > PLUGIN_DEAD_LETTER_REASON_MAX_LEN) {
+    sanitized = `${sanitized.slice(0, PLUGIN_DEAD_LETTER_REASON_MAX_LEN)}…`;
+  }
+  return sanitized;
+}
+
+function parsePluginSource(value: unknown): EmailJobPluginSource | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const row = value as Record<string, unknown>;
+  if (typeof row.pluginId !== "string") {
+    return undefined;
+  }
+  return sanitizeEmailJobPluginSource({
+    pluginId: row.pluginId,
+    tag: typeof row.tag === "string" ? row.tag : undefined,
+  });
 }
 
 const SEAL_PREFIX = "v1";
@@ -284,18 +363,26 @@ export class QueuedEmailSender implements EmailSender {
     this.logger = logger;
   }
 
-  async send(message: EmailMessage): Promise<void> {
+  async send(message: EmailMessage, options?: EmailEnqueueOptions): Promise<void> {
+    const pluginSource = sanitizeEmailJobPluginSource(options?.pluginSource);
     const job: EmailJob = {
       id: randomUUID(),
       createdAt: new Date().toISOString(),
       attempts: 0,
       message,
+      ...(pluginSource ? { pluginSource } : {}),
     };
     await this.redis.lPush(EMAIL_QUEUE_KEY, serializeEmailJob(job));
     this.logger?.info("email enqueued", {
       jobId: job.id,
       to: message.to,
       subject: sanitizeEmailSubjectForLogs(message.subject),
+      ...(pluginSource
+        ? {
+            pluginId: pluginSource.pluginId,
+            ...(pluginSource.tag ? { pluginTag: pluginSource.tag } : {}),
+          }
+        : {}),
     });
   }
 }
@@ -313,6 +400,13 @@ export type EmailQueueConsumerDeps = {
   options?: EmailQueueOptions;
   /** BRPOP timeout; also used as delayed-scan cadence when idle (default 2s). */
   pollTimeoutSeconds?: number;
+  /**
+   * Fired after a plugin-sourced job is moved to the dead-letter list.
+   * Must not throw out of the consumer (errors are contained by the caller).
+   */
+  onPluginOutboundMailDeadLettered?: (
+    event: PluginOutboundMailDeadLetteredEvent,
+  ) => void | Promise<void>;
 };
 
 /**
@@ -355,8 +449,32 @@ export function startEmailQueueConsumer(deps: EmailQueueConsumerDeps): EmailQueu
         attempts: nextAttempts,
         to: job.message.to,
         error: message,
+        ...(job.pluginSource
+          ? {
+              pluginId: job.pluginSource.pluginId,
+              ...(job.pluginSource.tag ? { pluginTag: job.pluginSource.tag } : {}),
+            }
+          : {}),
         ...(retryable ? {} : { retryable: false }),
       });
+      if (job.pluginSource?.pluginId && deps.onPluginOutboundMailDeadLettered) {
+        const event: PluginOutboundMailDeadLetteredEvent = {
+          jobId: job.id,
+          pluginId: job.pluginSource.pluginId,
+          attempts: nextAttempts,
+          reason: sanitizePluginOutboundMailDeadLetterReason(message),
+          ...(job.pluginSource.tag ? { tag: job.pluginSource.tag } : {}),
+        };
+        try {
+          await deps.onPluginOutboundMailDeadLettered(event);
+        } catch {
+          // Hook failures must not crash the worker; do not log secret-bearing throws.
+          deps.logger.warn("plugin outbound mail dead-letter hook failed", {
+            pluginId: job.pluginSource.pluginId,
+            jobId: job.id,
+          });
+        }
+      }
       return;
     }
     const delayMs = computeEmailRetryDelayMs(nextAttempts, deps.options);

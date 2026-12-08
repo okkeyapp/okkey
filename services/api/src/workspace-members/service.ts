@@ -1,7 +1,8 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 import { DEFAULT_PERSONAL_VAULT_NAME } from "@okkey/types";
 
+import type { DeploymentMode } from "../config.ts";
 import { DEFAULT_NEW_VAULT_CRYPTO_VERSION } from "../crypto/downgrade.ts";
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import {
@@ -11,6 +12,10 @@ import {
   type PlanEntitlementRuntimeConfig,
   type WorkspacePlanEntitlementSource,
 } from "../plan-entitlements.ts";
+import {
+  blockAccountAndRevokeAccess,
+  readInstanceSettings,
+} from "../setup/instance-access.ts";
 import type { QueryExecutor } from "../storage/postgres.ts";
 import type { WorkspacesRepository } from "../storage/repositories.ts";
 import type { VaultAccessUpdateInput, WorkspaceSharedVaultsService } from "../workspace-shared-vaults/service.ts";
@@ -41,6 +46,18 @@ export class WorkspaceMembersServiceError extends Error {
   }
 }
 
+/**
+ * Soft lookup for invite-link registration (OTP skip).
+ * `not_found` must fall through to the normal email-code flow — never skip OTP.
+ */
+export type InviteRegistrationResolve =
+  | { outcome: "not_found" }
+  | { outcome: "expired" }
+  | { outcome: "revoked" }
+  | { outcome: "used" }
+  | { outcome: "email_mismatch" }
+  | { outcome: "valid"; tokenHash: string; workspaceId: string };
+
 export type MemberActorRef = {
   userId: string;
   email: string;
@@ -51,6 +68,8 @@ export type MemberActorRef = {
 export type WorkspaceMemberStatus = "active" | "pending" | "pending_delivery";
 
 export type InvitationDeliveryStatus = "pending" | "sent";
+
+export type InvitationDeliveryMethod = "email" | "link";
 
 export type WorkspaceMemberRecord = {
   userId: string | null;
@@ -64,6 +83,8 @@ export type WorkspaceMemberRecord = {
   roleName: string | null;
   status: WorkspaceMemberStatus;
   invitationId: string | null;
+  /** Present for pending invitations; null for active members. */
+  deliveryMethod: InvitationDeliveryMethod | null;
   invitedAt: string | null;
   invitedBy: MemberActorRef | null;
   roleChangedAt: string | null;
@@ -96,7 +117,8 @@ export type InvitationPreviewStatus = "pending" | "expired" | "revoked" | "accep
 
 export type InvitationPreview = {
   status: InvitationPreviewStatus;
-  email: string;
+  email: string | null;
+  deliveryMethod: InvitationDeliveryMethod;
   workspaceName: string;
   inviterDisplayName: string;
   expiresAt: string;
@@ -143,7 +165,18 @@ export interface WorkspaceMembersServiceDeps {
   resolveOutboundMailActive?: () => Promise<boolean>;
   /** Optional structured logger for invite resend / copy-link actions. */
   logger?: { info(message: string, fields?: Record<string, unknown>): void };
+  /**
+   * Optional awaitable invoked at the start of the seat-reservation transaction,
+   * before the workspace row lock. Tests use this to force concurrent callers to
+   * interleave; production leaves it unset.
+   */
+  seatReservationHold?: () => Promise<void>;
   config?: PlanEntitlementRuntimeConfig;
+  /**
+   * When self_hosted, removing a member from the instance workspace blocks the account.
+   * Prefer a getter so runtime hosted confirmation is visible without reconstructing the service.
+   */
+  deploymentMode: DeploymentMode | (() => DeploymentMode);
   workspaceKeys?: {
     rotateOnRemoval(
       workspaceId: string,
@@ -180,6 +213,24 @@ function hashInviteToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
 
+/** Constant-time compare of SHA-256 hex digests (invite tokens are never stored raw). */
+function inviteTokenHashesEqual(leftHex: string, rightHex: string): boolean {
+  try {
+    const left = Buffer.from(leftHex, "hex");
+    const right = Buffer.from(rightHex, "hex");
+    return left.length === 32 && right.length === 32 && timingSafeEqual(left, right);
+  } catch {
+    return false;
+  }
+}
+
+function parseDeliveryMethod(value: unknown): InvitationDeliveryMethod {
+  if (value === "link") {
+    return "link";
+  }
+  return "email";
+}
+
 function actorFromRow(row: {
   user_id: string | null;
   email: string | null;
@@ -206,7 +257,9 @@ export class WorkspaceMembersService {
   private readonly resolvePublicAppBaseUrl?: PublicAppUrlResolver;
   private readonly resolveOutboundMailActive?: () => Promise<boolean>;
   private readonly logger?: WorkspaceMembersServiceDeps["logger"];
+  private readonly seatReservationHold?: () => Promise<void>;
   private readonly config?: PlanEntitlementRuntimeConfig;
+  private readonly resolveDeploymentMode: () => DeploymentMode;
   private readonly workspaceKeys: WorkspaceMembersServiceDeps["workspaceKeys"];
 
   constructor(deps: WorkspaceMembersServiceDeps) {
@@ -218,7 +271,10 @@ export class WorkspaceMembersService {
     this.resolvePublicAppBaseUrl = deps.resolvePublicAppBaseUrl;
     this.resolveOutboundMailActive = deps.resolveOutboundMailActive;
     this.logger = deps.logger;
+    this.seatReservationHold = deps.seatReservationHold;
     this.config = deps.config;
+    const mode = deps.deploymentMode;
+    this.resolveDeploymentMode = typeof mode === "function" ? mode : () => mode;
     this.workspaceKeys = deps.workspaceKeys;
   }
 
@@ -279,6 +335,66 @@ export class WorkspaceMembersService {
     });
   }
 
+  /** True when a pending, non-expired workspace invitation exists for this email. */
+  async hasPendingInvitationForEmail(email: string): Promise<boolean> {
+    const normalized = normalizeEmail(email);
+    if (!normalized) {
+      return false;
+    }
+    const rows = await this.db.query<{ ok: boolean }>(
+      `
+        SELECT TRUE AS ok
+        FROM workspace_invitations
+        WHERE lower(email) = $1
+          AND status = 'pending'
+          AND expires_at > now()
+        LIMIT 1
+      `,
+      [normalized],
+    );
+    return Boolean(rows[0]);
+  }
+
+  /**
+   * Self-hosted email-invite path: return the token_hash when the email has exactly one
+   * pending invitation targeting the instance workspace. Null when none, ambiguous, or
+   * the instance workspace pointer is not set yet.
+   */
+  async findSinglePendingInstanceInviteTokenHash(email: string): Promise<string | null> {
+    const normalized = normalizeEmail(email);
+    if (!normalized) {
+      return null;
+    }
+    const settings = await this.db.query<{ workspace_id: string | null }>(
+      `
+        SELECT workspace_id
+        FROM server_instance_settings
+        WHERE id = TRUE
+        LIMIT 1
+      `,
+    );
+    const instanceWorkspaceId = settings[0]?.workspace_id;
+    if (instanceWorkspaceId == null) {
+      return null;
+    }
+    const rows = await this.db.query<{ token_hash: string }>(
+      `
+        SELECT token_hash
+        FROM workspace_invitations
+        WHERE lower(email) = $1
+          AND workspace_id = $2
+          AND status = 'pending'
+          AND expires_at > now()
+      `,
+      [normalized, instanceWorkspaceId],
+    );
+    if (rows.length !== 1) {
+      return null;
+    }
+    const hash = rows[0]?.token_hash?.trim() ?? "";
+    return hash || null;
+  }
+
   /**
    * Authorize before body validation so foreign workspaces cannot be probed via 400s
    * (same pattern as Core item-category-preferences / the item-category route).
@@ -297,10 +413,21 @@ export class WorkspaceMembersService {
   async createInvitations(
     workspaceId: string,
     actorId: string,
-    invitations: Array<{ email: string; roleId: string }>,
+    invitations: Array<{
+      email?: string;
+      roleId: string;
+      deliveryMethod?: InvitationDeliveryMethod;
+    }>,
     localeHints: { acceptLanguage?: string | null } = {},
   ): Promise<{
-    created: Array<{ invitationId: string; email: string; roleId: string }>;
+    created: Array<{
+      invitationId: string;
+      email: string | null;
+      roleId: string;
+      deliveryMethod: InvitationDeliveryMethod;
+      inviteUrl?: string;
+      expiresAt?: string;
+    }>;
     deliveryStatus: InvitationDeliveryStatus;
   }> {
     // Align with Core HttpApp entity-id path checks (okkey#197): never hit Postgres with
@@ -325,6 +452,8 @@ export class WorkspaceMembersService {
     }
 
     this.assertAdditionalMembersConfigurable(workspace);
+    // Fast-path before preparation; the authoritative check runs again inside the
+    // insert transaction after locking the workspace row.
     await this.assertAdditionalMembersQuota(workspaceId, workspace, invitations.length);
     await this.assertMembers(workspaceId, actorId, "post");
     await ensureDefaultWorkspaceRoles(this.db, workspaceId, workspace.ownerId);
@@ -337,7 +466,21 @@ export class WorkspaceMembersService {
       this.publicAppBaseUrl,
       this.resolvePublicAppBaseUrl,
     );
-    if (!this.emailTemplates || !publicAppBaseUrl) {
+    if (!publicAppBaseUrl) {
+      throw new WorkspaceMembersServiceError(
+        "EMAIL_NOT_CONFIGURED",
+        503,
+        "PUBLIC_APP_URL is required to build invitation links",
+      );
+    }
+
+    const normalizedItems = invitations.map((item) => ({
+      roleId: item.roleId,
+      deliveryMethod: parseDeliveryMethod(item.deliveryMethod),
+      email: item.email,
+    }));
+    const hasEmailInvite = normalizedItems.some((item) => item.deliveryMethod === "email");
+    if (hasEmailInvite && !this.emailTemplates) {
       throw new WorkspaceMembersServiceError(
         "EMAIL_NOT_CONFIGURED",
         503,
@@ -345,15 +488,21 @@ export class WorkspaceMembersService {
       );
     }
 
-    const mailActive = await this.isOutboundMailActive();
-    const deliveryStatus: InvitationDeliveryStatus = mailActive ? "sent" : "pending";
-    const created: Array<{ invitationId: string; email: string; roleId: string }> = [];
+    const mailActive = hasEmailInvite ? await this.isOutboundMailActive() : false;
+    const emailDeliveryStatus: InvitationDeliveryStatus = mailActive ? "sent" : "pending";
 
-    for (const item of invitations) {
-      const email = normalizeEmail(item.email ?? "");
-      if (!email || !email.includes("@") || email.length > 254) {
-        throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "invalid email");
-      }
+    type PreparedInvite = {
+      roleId: string;
+      deliveryMethod: InvitationDeliveryMethod;
+      email: string | null;
+      role: { builtinKey: string | null; name: string };
+      invitationId: string;
+      rawToken: string;
+      tokenHash: string;
+      expiresAt: string;
+    };
+    const prepared: PreparedInvite[] = [];
+    for (const item of normalizedItems) {
       if (!isEntityId(item.roleId)) {
         throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "invalid roleId");
       }
@@ -367,113 +516,229 @@ export class WorkspaceMembersService {
       }
       this.assertAssignableWorkspaceRole(workspace, role);
 
-      const alreadyMember = await this.db.query<{ ok: boolean }>(
-        `
-          SELECT EXISTS (
-            SELECT 1 FROM (
-              SELECT 1 AS x FROM workspaces w
-              JOIN users u ON u.id = w.owner_id
-              WHERE w.id = $1 AND lower(u.email) = $2
-              UNION ALL
-              SELECT 1 AS x FROM workspace_members wm
-              JOIN users u ON u.id = wm.user_id
-              WHERE wm.workspace_id = $1 AND lower(u.email) = $2
-            ) rows
-          ) AS ok
-        `,
-        [workspaceId, email],
-      );
-      if (alreadyMember[0]?.ok) {
-        throw new WorkspaceMembersServiceError(
-          "CONFLICT",
-          409,
-          `user already a member: ${email}`,
-        );
-      }
-
-      const existingPending = await this.db.query<{ id: string }>(
-        `
-          SELECT id FROM workspace_invitations
-          WHERE workspace_id = $1 AND lower(email) = $2 AND status = 'pending'
-          LIMIT 1
-        `,
-        [workspaceId, email],
-      );
-      if (existingPending[0]) {
-        throw new WorkspaceMembersServiceError(
-          "CONFLICT",
-          409,
-          `pending invitation already exists: ${email}`,
-        );
-      }
-
-      const invitationId = generateEntityId();
-      const rawToken = randomBytes(32).toString("base64url");
-      const tokenHash = hashInviteToken(rawToken);
-      const expiresAt = new Date(Date.now() + INVITE_TTL_MS).toISOString();
-
-      await this.db.query(
-        `
-          INSERT INTO workspace_invitations (
-            id, workspace_id, email, role_id, invited_by_user_id, token_hash, status,
-            expires_at, delivery_status
-          ) VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7::timestamptz, $8)
-        `,
-        [
-          invitationId,
-          workspaceId,
-          email,
-          item.roleId,
-          actorId,
-          tokenHash,
-          expiresAt,
-          deliveryStatus,
-        ],
-      );
-
-      if (mailActive) {
-        const inviteUrl = `${publicAppBaseUrl}/invite/${rawToken}`;
-        // Recipient profile locale wins; inviter Accept-Language is only a fallback
-        // for unknown recipients / null profile locale (see resolveEmailLocaleForRecipient).
-        const recipientLocale = await this.loadUserLocaleByEmail(email);
-        try {
-          await this.emailTemplates.sendWorkspaceInvite({
-            to: email,
-            localeHints: {
-              userLocale: recipientLocale,
-              acceptLanguage: localeHints.acceptLanguage,
-            },
-            variables: {
-              inviterDisplayName: displayName(inviter),
-              inviterEmail: inviter.email,
-              workspaceName: workspace.name,
-              roleBuiltinKey:
-                role.builtinKey === "owner" ||
-                role.builtinKey === "admin" ||
-                role.builtinKey === "user"
-                  ? role.builtinKey
-                  : null,
-              roleName: role.name,
-              expiresAtIso: expiresAt,
-              inviteUrl,
-            },
-          });
-        } catch (error) {
-          await this.db.query(`DELETE FROM workspace_invitations WHERE id = $1`, [invitationId]);
-          if (error instanceof WorkspaceMembersServiceError) {
-            throw error;
-          }
+      if (item.deliveryMethod === "link") {
+        if (item.email != null && String(item.email).trim() !== "") {
           throw new WorkspaceMembersServiceError(
-            "EMAIL_SEND_FAILED",
-            503,
-            "failed to send invitation email",
+            "BAD_REQUEST",
+            400,
+            "link invitations must not include an email",
           );
         }
+        const invitationId = generateEntityId();
+        const rawToken = randomBytes(32).toString("base64url");
+        prepared.push({
+          roleId: item.roleId,
+          deliveryMethod: "link",
+          email: null,
+          role,
+          invitationId,
+          rawToken,
+          tokenHash: hashInviteToken(rawToken),
+          expiresAt: new Date(Date.now() + INVITE_TTL_MS).toISOString(),
+        });
+        continue;
       }
 
-      created.push({ invitationId, email, roleId: item.roleId });
+      const email = normalizeEmail(item.email ?? "");
+      if (!email || !email.includes("@") || email.length > 254) {
+        throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "invalid email");
+      }
+      const invitationId = generateEntityId();
+      const rawToken = randomBytes(32).toString("base64url");
+      prepared.push({
+        roleId: item.roleId,
+        deliveryMethod: "email",
+        email,
+        role,
+        invitationId,
+        rawToken,
+        tokenHash: hashInviteToken(rawToken),
+        expiresAt: new Date(Date.now() + INVITE_TTL_MS).toISOString(),
+      });
     }
 
+    type CreatedInvite = {
+      invitationId: string;
+      email: string | null;
+      roleId: string;
+      deliveryMethod: InvitationDeliveryMethod;
+      inviteUrl?: string;
+      expiresAt?: string;
+    };
+    type PendingEmailSend = {
+      invitationId: string;
+      email: string;
+      role: { builtinKey: string | null; name: string };
+      rawToken: string;
+      expiresAt: string;
+    };
+
+    const { created, pendingEmails } = await this.runInTransaction(async (tx) => {
+      // Test-only hold so concurrent callers can rendezvous before the row lock.
+      await this.seatReservationHold?.();
+      // Serialize concurrent seat reservations for this workspace before counting/inserting.
+      await tx.query("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", [workspaceId]);
+      await this.assertAdditionalMembersQuota(workspaceId, workspace, invitations.length, tx);
+
+      const createdRows: CreatedInvite[] = [];
+      const emailQueue: PendingEmailSend[] = [];
+
+      for (const item of prepared) {
+        if (item.deliveryMethod === "link") {
+          await tx.query(
+            `
+              INSERT INTO workspace_invitations (
+                id, workspace_id, email, role_id, invited_by_user_id, token_hash, status,
+                expires_at, delivery_status, delivery_method
+              ) VALUES ($1, $2, NULL, $3, $4, $5, 'pending', $6::timestamptz, 'sent', 'link')
+            `,
+            [item.invitationId, workspaceId, item.roleId, actorId, item.tokenHash, item.expiresAt],
+          );
+
+          createdRows.push({
+            invitationId: item.invitationId,
+            email: null,
+            roleId: item.roleId,
+            deliveryMethod: "link",
+            inviteUrl: `${publicAppBaseUrl}/invite/${item.rawToken}`,
+            expiresAt: item.expiresAt,
+          });
+          continue;
+        }
+
+        const email = item.email!;
+        const alreadyMember = await tx.query<{ ok: boolean }>(
+          `
+            SELECT EXISTS (
+              SELECT 1 FROM (
+                SELECT 1 AS x FROM workspaces w
+                JOIN users u ON u.id = w.owner_id
+                WHERE w.id = $1 AND lower(u.email) = $2
+                UNION ALL
+                SELECT 1 AS x FROM workspace_members wm
+                JOIN users u ON u.id = wm.user_id
+                WHERE wm.workspace_id = $1 AND lower(u.email) = $2
+              ) rows
+            ) AS ok
+          `,
+          [workspaceId, email],
+        );
+        if (alreadyMember[0]?.ok) {
+          throw new WorkspaceMembersServiceError(
+            "CONFLICT",
+            409,
+            `user already a member: ${email}`,
+          );
+        }
+
+        const existingPending = await tx.query<{ id: string }>(
+          `
+            SELECT id FROM workspace_invitations
+            WHERE workspace_id = $1 AND lower(email) = $2 AND status = 'pending'
+            LIMIT 1
+          `,
+          [workspaceId, email],
+        );
+        if (existingPending[0]) {
+          throw new WorkspaceMembersServiceError(
+            "CONFLICT",
+            409,
+            `pending invitation already exists: ${email}`,
+          );
+        }
+
+        await tx.query(
+          `
+            INSERT INTO workspace_invitations (
+              id, workspace_id, email, role_id, invited_by_user_id, token_hash, status,
+              expires_at, delivery_status, delivery_method
+            ) VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7::timestamptz, $8, 'email')
+          `,
+          [
+            item.invitationId,
+            workspaceId,
+            email,
+            item.roleId,
+            actorId,
+            item.tokenHash,
+            item.expiresAt,
+            emailDeliveryStatus,
+          ],
+        );
+
+        if (mailActive) {
+          emailQueue.push({
+            invitationId: item.invitationId,
+            email,
+            role: item.role,
+            rawToken: item.rawToken,
+            expiresAt: item.expiresAt,
+          });
+        }
+
+        createdRows.push({
+          invitationId: item.invitationId,
+          email,
+          roleId: item.roleId,
+          deliveryMethod: "email",
+        });
+      }
+
+      return { created: createdRows, pendingEmails: emailQueue };
+    });
+
+    // Emails go out after the insert transaction commits so the seat lock is not held
+    // across SMTP. On a send failure, drop every invite in this batch that never received
+    // an email (the failing one and any later ones). Invites already emailed stay; they
+    // match what the recipient got and continue to occupy seats. Never log SMTP errors
+    // here — they can carry secret-bearing transport details.
+    for (let index = 0; index < pendingEmails.length; index += 1) {
+      const pending = pendingEmails[index]!;
+      const inviteUrl = `${publicAppBaseUrl}/invite/${pending.rawToken}`;
+      // Recipient profile locale wins; inviter Accept-Language is only a fallback
+      // for unknown recipients / null profile locale (see resolveEmailLocaleForRecipient).
+      const recipientLocale = await this.loadUserLocaleByEmail(pending.email);
+      try {
+        await this.emailTemplates!.sendWorkspaceInvite({
+          to: pending.email,
+          localeHints: {
+            userLocale: recipientLocale,
+            acceptLanguage: localeHints.acceptLanguage,
+          },
+          variables: {
+            inviterDisplayName: displayName(inviter),
+            inviterEmail: inviter.email,
+            workspaceName: workspace.name,
+            roleBuiltinKey:
+              pending.role.builtinKey === "owner" ||
+              pending.role.builtinKey === "admin" ||
+              pending.role.builtinKey === "user"
+                ? pending.role.builtinKey
+                : null,
+            roleName: pending.role.name,
+            expiresAtIso: pending.expiresAt,
+            inviteUrl,
+          },
+        });
+      } catch (error) {
+        const unsentIds = pendingEmails.slice(index).map((row) => row.invitationId);
+        await this.db.query(`DELETE FROM workspace_invitations WHERE id = ANY($1::bigint[])`, [
+          unsentIds,
+        ]);
+        if (error instanceof WorkspaceMembersServiceError) {
+          throw error;
+        }
+        throw new WorkspaceMembersServiceError(
+          "EMAIL_SEND_FAILED",
+          503,
+          "failed to send invitation email",
+        );
+      }
+    }
+
+    const deliveryStatus: InvitationDeliveryStatus = hasEmailInvite
+      ? emailDeliveryStatus
+      : "sent";
     return { created, deliveryStatus };
   }
 
@@ -529,6 +794,8 @@ export class WorkspaceMembersService {
         JOIN users u ON u.id = wi.invited_by_user_id
         WHERE wi.status = 'pending'
           AND wi.delivery_status = 'pending'
+          AND wi.delivery_method = 'email'
+          AND wi.email IS NOT NULL
           AND wi.expires_at > now()
         ORDER BY wi.created_at ASC
       `,
@@ -645,7 +912,8 @@ export class WorkspaceMembersService {
 
     const rows = await this.db.query<{
       id: string;
-      email: string;
+      email: string | null;
+      delivery_method: string;
       status: string;
       expires_at: string | Date;
       role_id: string;
@@ -656,6 +924,7 @@ export class WorkspaceMembersService {
         SELECT
           wi.id,
           wi.email,
+          wi.delivery_method,
           wi.status,
           wi.expires_at,
           wi.role_id,
@@ -674,6 +943,13 @@ export class WorkspaceMembersService {
     }
     if (row.status !== "pending") {
       throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "invitation is not pending");
+    }
+    if (row.delivery_method === "link" || !row.email) {
+      throw new WorkspaceMembersServiceError(
+        "BAD_REQUEST",
+        400,
+        "link invitations cannot be resent by email",
+      );
     }
     const expiresAt = toIso(row.expires_at) ?? new Date(0).toISOString();
     if (Date.parse(expiresAt) <= Date.now()) {
@@ -1110,7 +1386,7 @@ export class WorkspaceMembersService {
       }
     }
 
-    await this.deleteMemberRecords(workspaceId, targetUserId);
+    await this.deleteMemberRecordsAndMaybeBlock(workspaceId, targetUserId);
   }
 
   /**
@@ -1131,7 +1407,7 @@ export class WorkspaceMembersService {
         throw this.asMembersKeyError(error);
       }
     }
-    await this.deleteMemberRecords(workspaceId, targetUserId);
+    await this.deleteMemberRecordsAndMaybeBlock(workspaceId, targetUserId);
   }
 
   async listPendingWorkspaceKeyRecipients(workspaceId: string, actorId: string): Promise<string[]> {
@@ -1219,10 +1495,39 @@ export class WorkspaceMembersService {
     );
   }
 
+  private async deleteMemberRecordsAndMaybeBlock(
+    workspaceId: string,
+    targetUserId: string,
+  ): Promise<void> {
+    const run = async (tx: QueryExecutor) => {
+      await this.deleteMemberRecordsInTx(tx, workspaceId, targetUserId);
+      if (this.resolveDeploymentMode() !== "self_hosted") {
+        return;
+      }
+      const settings = await readInstanceSettings(tx);
+      if (settings.workspaceId && String(settings.workspaceId) === String(workspaceId)) {
+        await blockAccountAndRevokeAccess(tx, targetUserId, new Date().toISOString());
+      }
+    };
+    if (this.db.transaction) {
+      await this.db.transaction(run);
+      return;
+    }
+    await run(this.db);
+  }
+
   private async deleteMemberRecords(workspaceId: string, targetUserId: string): Promise<void> {
+    await this.deleteMemberRecordsInTx(this.db, workspaceId, targetUserId);
+  }
+
+  private async deleteMemberRecordsInTx(
+    tx: QueryExecutor,
+    workspaceId: string,
+    targetUserId: string,
+  ): Promise<void> {
     // Drop shared vault memberships/keys/profiles. Workspace-key rotation, when a key exists,
     // already installed the next version for the remaining members and deleted this member's wraps.
-    await this.db.query(
+    await tx.query(
       `
         DELETE FROM vault_keys
         WHERE user_id = $1
@@ -1232,7 +1537,7 @@ export class WorkspaceMembersService {
       `,
       [targetUserId, workspaceId],
     );
-    await this.db.query(
+    await tx.query(
       `
         DELETE FROM vault_profiles
         WHERE user_id = $1
@@ -1242,7 +1547,7 @@ export class WorkspaceMembersService {
       `,
       [targetUserId, workspaceId],
     );
-    await this.db.query(
+    await tx.query(
       `
         DELETE FROM vault_members
         WHERE user_id = $1
@@ -1253,7 +1558,7 @@ export class WorkspaceMembersService {
       [targetUserId, workspaceId],
     );
     // Drop staged invitation vault wraps for this accepted user (keep invitation row).
-    await this.db.query(
+    await tx.query(
       `
         DELETE FROM workspace_invitation_vault_access
         WHERE invitation_id IN (
@@ -1263,7 +1568,7 @@ export class WorkspaceMembersService {
       `,
       [workspaceId, targetUserId],
     );
-    await this.db.query(
+    await tx.query(
       `DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2`,
       [workspaceId, targetUserId],
     );
@@ -1472,8 +1777,11 @@ export class WorkspaceMembersService {
     if (!token) {
       throw new WorkspaceMembersServiceError("NOT_FOUND", 404, "invitation not found");
     }
+    const tokenHash = hashInviteToken(token);
     const rows = await this.db.query<{
-      email: string;
+      email: string | null;
+      delivery_method: string;
+      token_hash: string;
       status: string;
       expires_at: string | Date;
       workspace_name: string;
@@ -1484,6 +1792,8 @@ export class WorkspaceMembersService {
       `
         SELECT
           wi.email,
+          wi.delivery_method,
+          wi.token_hash,
           wi.status,
           wi.expires_at,
           w.name AS workspace_name,
@@ -1496,10 +1806,10 @@ export class WorkspaceMembersService {
         WHERE wi.token_hash = $1
         LIMIT 1
       `,
-      [hashInviteToken(token)],
+      [tokenHash],
     );
     const row = rows[0];
-    if (!row) {
+    if (!row || !inviteTokenHashesEqual(row.token_hash, tokenHash)) {
       throw new WorkspaceMembersServiceError("NOT_FOUND", 404, "invitation not found");
     }
     const expiresAt = toIso(row.expires_at) ?? new Date(0).toISOString();
@@ -1513,13 +1823,90 @@ export class WorkspaceMembersService {
       firstName: row.inviter_first_name,
       lastName: row.inviter_last_name,
     };
+    const deliveryMethod: InvitationDeliveryMethod =
+      row.delivery_method === "link" ? "link" : "email";
     return {
       status,
       email: row.email,
+      deliveryMethod,
       workspaceName: row.workspace_name,
       inviterDisplayName: row.inviter_email ? displayName(inviter) : "",
       expiresAt,
     };
+  }
+
+  /**
+   * Soft invite check for registration OTP skip. Does not lock or consume the row.
+   * Unknown tokens return `not_found` so callers keep the normal email-code path.
+   */
+  async resolveInviteForRegistration(
+    rawToken: string,
+    email: string,
+  ): Promise<InviteRegistrationResolve> {
+    const token = rawToken.trim();
+    if (!token) {
+      return { outcome: "not_found" };
+    }
+    const tokenHash = hashInviteToken(token);
+    const rows = await this.db.query<{
+      workspace_id: string;
+      email: string | null;
+      delivery_method: string;
+      token_hash: string;
+      status: string;
+      expires_at: string | Date;
+    }>(
+      `
+        SELECT workspace_id, email, delivery_method, token_hash, status, expires_at
+        FROM workspace_invitations
+        WHERE token_hash = $1
+        LIMIT 1
+      `,
+      [tokenHash],
+    );
+    const row = rows[0];
+    if (!row || !inviteTokenHashesEqual(row.token_hash, tokenHash)) {
+      return { outcome: "not_found" };
+    }
+    if (row.status === "revoked") {
+      return { outcome: "revoked" };
+    }
+    if (row.status === "accepted") {
+      return { outcome: "used" };
+    }
+    const expiresAtMs = Date.parse(toIso(row.expires_at) ?? "");
+    if (row.status === "expired" || (row.status === "pending" && expiresAtMs <= Date.now())) {
+      return { outcome: "expired" };
+    }
+    if (row.status !== "pending") {
+      return { outcome: "not_found" };
+    }
+    const isLinkInvite = row.delivery_method === "link" || row.email == null;
+    if (!isLinkInvite && normalizeEmail(email) !== normalizeEmail(row.email ?? "")) {
+      return { outcome: "email_mismatch" };
+    }
+    return {
+      outcome: "valid",
+      tokenHash,
+      workspaceId: row.workspace_id,
+    };
+  }
+
+  /**
+   * Consume a pending invite inside an existing transaction (e.g. account creation).
+   * Locks the invitation row and rejects expired / used / revoked / wrong-email invites.
+   */
+  async acceptInvitationForRegistrationInTx(
+    tx: QueryExecutor,
+    input: { tokenHash: string; userId: string; email: string },
+  ): Promise<{ workspaceId: string; vaultId: string }> {
+    return this.acceptInvitationByHashInTx(tx, {
+      tokenHash: input.tokenHash,
+      actorId: input.userId,
+      actorEmail: input.email,
+      /** Registration must never treat a used invite as idempotent success. */
+      rejectAlreadyAccepted: true,
+    });
   }
 
   async acceptInvitation(
@@ -1532,30 +1919,6 @@ export class WorkspaceMembersService {
     }
     const tokenHash = hashInviteToken(token);
     const run = async (tx: QueryExecutor) => {
-      const invitationRows = await tx.query<{
-        id: string;
-        workspace_id: string;
-        email: string;
-        role_id: string;
-        invited_by_user_id: string;
-        status: string;
-        expires_at: string | Date;
-        accepted_user_id: string | null;
-      }>(
-        `
-          SELECT id, workspace_id, email, role_id, invited_by_user_id, status, expires_at, accepted_user_id
-          FROM workspace_invitations
-          WHERE token_hash = $1
-          LIMIT 1
-          FOR UPDATE
-        `,
-        [tokenHash],
-      );
-      const invitation = invitationRows[0];
-      if (!invitation) {
-        throw new WorkspaceMembersServiceError("NOT_FOUND", 404, "invitation not found");
-      }
-
       const actorRows = await tx.query<{ email: string }>(
         `SELECT email FROM users WHERE id = $1 LIMIT 1`,
         [actorId],
@@ -1564,97 +1927,159 @@ export class WorkspaceMembersService {
       if (!actorEmail) {
         throw new WorkspaceMembersServiceError("ACCESS_DENIED", 403, "access denied");
       }
-      if (normalizeEmail(actorEmail) !== normalizeEmail(invitation.email)) {
-        throw new WorkspaceMembersServiceError(
-          "INVITE_EMAIL_MISMATCH",
-          403,
-          "signed-in email does not match this invitation",
-        );
-      }
-
-      if (invitation.status === "revoked") {
-        throw new WorkspaceMembersServiceError("INVITE_REVOKED", 410, "invitation revoked");
-      }
-      const expiresAtMs = Date.parse(toIso(invitation.expires_at) ?? "");
-      if (invitation.status === "expired" || (invitation.status === "pending" && expiresAtMs <= Date.now())) {
-        if (invitation.status === "pending") {
-          await tx.query(
-            `UPDATE workspace_invitations SET status = 'expired' WHERE id = $1 AND status = 'pending'`,
-            [invitation.id],
-          );
-        }
-        throw new WorkspaceMembersServiceError("INVITE_EXPIRED", 410, "invitation expired");
-      }
-      if (invitation.status === "accepted") {
-        if (invitation.accepted_user_id !== actorId) {
-          throw new WorkspaceMembersServiceError("CONFLICT", 409, "invitation already accepted");
-        }
-        const vaultId = await this.ensurePersonalVault(tx, invitation.workspace_id, actorId);
-        return { workspaceId: invitation.workspace_id, vaultId };
-      }
-      if (invitation.status !== "pending") {
-        throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "invitation is not pending");
-      }
-
-      const alreadyMember = await tx.query<{ ok: boolean }>(
-        `
-          SELECT EXISTS (
-            SELECT 1 FROM (
-              SELECT 1 AS x FROM workspaces w
-              WHERE w.id = $1 AND w.owner_id = $2
-              UNION ALL
-              SELECT 1 AS x FROM workspace_members wm
-              WHERE wm.workspace_id = $1 AND wm.user_id = $2
-            ) rows
-          ) AS ok
-        `,
-        [invitation.workspace_id, actorId],
-      );
-      if (alreadyMember[0]?.ok) {
-        throw new WorkspaceMembersServiceError("CONFLICT", 409, "user already a member");
-      }
-
-      // The pending invitation already occupies a seat. Reject only when occupied
-      // seats are already over the cap (downgrade or a raced extra invite).
-      const workspace = await this.requireWorkspace(invitation.workspace_id);
-      await this.assertAdditionalMembersQuota(invitation.workspace_id, workspace, 0, tx);
-
-      const memberId = generateEntityId();
-      const nowIso = new Date().toISOString();
-      await tx.query(
-        `
-          INSERT INTO workspace_members (
-            id, workspace_id, user_id, role_id, invited_by_user_id, invited_at
-          ) VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
-        `,
-        [
-          memberId,
-          invitation.workspace_id,
-          actorId,
-          invitation.role_id,
-          invitation.invited_by_user_id,
-          nowIso,
-        ],
-      );
-
-      const vaultId = await this.ensurePersonalVault(tx, invitation.workspace_id, actorId);
-
-      await tx.query(
-        `
-          UPDATE workspace_invitations
-          SET status = 'accepted', accepted_at = $2::timestamptz, accepted_user_id = $3
-          WHERE id = $1 AND status = 'pending'
-        `,
-        [invitation.id, nowIso, actorId],
-      );
-
-      return { workspaceId: invitation.workspace_id, vaultId };
+      return this.acceptInvitationByHashInTx(tx, {
+        tokenHash,
+        actorId,
+        actorEmail,
+        rejectAlreadyAccepted: false,
+      });
     };
 
     if (this.db.transaction) {
       return this.db.transaction(run);
     }
     return run(this.db);
+  }
+
+  private async acceptInvitationByHashInTx(
+    tx: QueryExecutor,
+    input: {
+      tokenHash: string;
+      actorId: string;
+      actorEmail: string;
+      rejectAlreadyAccepted: boolean;
+    },
+  ): Promise<{ workspaceId: string; vaultId: string }> {
+    const invitationRows = await tx.query<{
+      id: string;
+      workspace_id: string;
+      email: string | null;
+      delivery_method: string;
+      token_hash: string;
+      role_id: string;
+      invited_by_user_id: string;
+      status: string;
+      expires_at: string | Date;
+      accepted_user_id: string | null;
+    }>(
+      `
+        SELECT
+          id, workspace_id, email, delivery_method, token_hash, role_id,
+          invited_by_user_id, status, expires_at, accepted_user_id
+        FROM workspace_invitations
+        WHERE token_hash = $1
+        LIMIT 1
+        FOR UPDATE
+      `,
+      [input.tokenHash],
+    );
+    const invitation = invitationRows[0];
+    if (!invitation || !inviteTokenHashesEqual(invitation.token_hash, input.tokenHash)) {
+      throw new WorkspaceMembersServiceError("NOT_FOUND", 404, "invitation not found");
+    }
+
+    const isLinkInvite = invitation.delivery_method === "link" || invitation.email == null;
+    if (
+      !isLinkInvite &&
+      normalizeEmail(input.actorEmail) !== normalizeEmail(invitation.email ?? "")
+    ) {
+      throw new WorkspaceMembersServiceError(
+        "INVITE_EMAIL_MISMATCH",
+        403,
+        "signed-in email does not match this invitation",
+      );
+    }
+
+    if (invitation.status === "revoked") {
+      throw new WorkspaceMembersServiceError("INVITE_REVOKED", 410, "invitation revoked");
+    }
+    const expiresAtMs = Date.parse(toIso(invitation.expires_at) ?? "");
+    if (invitation.status === "expired" || (invitation.status === "pending" && expiresAtMs <= Date.now())) {
+      if (invitation.status === "pending") {
+        await tx.query(
+          `UPDATE workspace_invitations SET status = 'expired' WHERE id = $1 AND status = 'pending'`,
+          [invitation.id],
+        );
+      }
+      throw new WorkspaceMembersServiceError("INVITE_EXPIRED", 410, "invitation expired");
+    }
+    if (invitation.status === "accepted") {
+      if (!input.rejectAlreadyAccepted && invitation.accepted_user_id === input.actorId) {
+        const vaultId = await this.ensurePersonalVault(tx, invitation.workspace_id, input.actorId);
+        return { workspaceId: invitation.workspace_id, vaultId };
+      }
+      throw new WorkspaceMembersServiceError(
+        input.rejectAlreadyAccepted ? "INVITE_USED" : "CONFLICT",
+        409,
+        input.rejectAlreadyAccepted ? "invitation already used" : "invitation already accepted",
+      );
+    }
+    if (invitation.status !== "pending") {
+      throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "invitation is not pending");
+    }
+
+    const alreadyMember = await tx.query<{ ok: boolean }>(
+      `
+        SELECT EXISTS (
+          SELECT 1 FROM (
+            SELECT 1 AS x FROM workspaces w
+            WHERE w.id = $1 AND w.owner_id = $2
+            UNION ALL
+            SELECT 1 AS x FROM workspace_members wm
+            WHERE wm.workspace_id = $1 AND wm.user_id = $2
+          ) rows
+        ) AS ok
+      `,
+      [invitation.workspace_id, input.actorId],
+    );
+    if (alreadyMember[0]?.ok) {
+      throw new WorkspaceMembersServiceError("CONFLICT", 409, "user already a member");
+    }
+
+    // The pending invitation already occupies a seat. Reject only when occupied
+    // seats are already over the cap (downgrade or a raced extra invite).
+    // Lock the workspace so seat counts stay consistent with createInvitations.
+    await this.seatReservationHold?.();
+    await tx.query("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", [
+      invitation.workspace_id,
+    ]);
+    const workspace = await this.requireWorkspace(invitation.workspace_id);
+    await this.assertAdditionalMembersQuota(invitation.workspace_id, workspace, 0, tx);
+
+    const memberId = generateEntityId();
+    const nowIso = new Date().toISOString();
+    await tx.query(
+      `
+        INSERT INTO workspace_members (
+          id, workspace_id, user_id, role_id, invited_by_user_id, invited_at
+        ) VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
+      `,
+      [
+        memberId,
+        invitation.workspace_id,
+        input.actorId,
+        invitation.role_id,
+        invitation.invited_by_user_id,
+        nowIso,
+      ],
+    );
+
+    const vaultId = await this.ensurePersonalVault(tx, invitation.workspace_id, input.actorId);
+
+    const consumed = await tx.query<{ id: string }>(
+      `
+        UPDATE workspace_invitations
+        SET status = 'accepted', accepted_at = $2::timestamptz, accepted_user_id = $3
+        WHERE id = $1 AND status = 'pending'
+        RETURNING id
+      `,
+      [invitation.id, nowIso, input.actorId],
+    );
+    if (!consumed[0]) {
+      throw new WorkspaceMembersServiceError("INVITE_USED", 409, "invitation already used");
+    }
+
+    return { workspaceId: invitation.workspace_id, vaultId };
   }
 
   async listPendingVaultWraps(
@@ -1848,6 +2273,17 @@ export class WorkspaceMembersService {
       403,
       "custom workspace profiles require a plan that includes them",
     );
+  }
+
+  /**
+   * Prefer a real DB transaction when available. Unit-test mocks often expose only
+   * `query`; those run the callback against the same executor without BEGIN/COMMIT.
+   */
+  private async runInTransaction<T>(fn: (tx: QueryExecutor) => Promise<T>): Promise<T> {
+    if (typeof this.db.transaction === "function") {
+      return this.db.transaction(fn);
+    }
+    return fn(this.db);
   }
 
   private async assertAdditionalMembersQuota(
@@ -2160,6 +2596,7 @@ export class WorkspaceMembersService {
         roleName: row.role_name,
         status: "active",
         invitationId: null,
+        deliveryMethod: null,
         invitedAt: toIso(row.invited_at),
         invitedBy: actorFromRow({
           user_id: row.invited_by_user_id,
@@ -2184,7 +2621,8 @@ export class WorkspaceMembersService {
   private async loadPendingInvitations(workspaceId: string): Promise<WorkspaceMemberRecord[]> {
     const rows = await this.db.query<{
       invitation_id: string;
-      email: string;
+      email: string | null;
+      delivery_method: string;
       role_id: string;
       role_builtin_key: string | null;
       role_name: string | null;
@@ -2204,6 +2642,7 @@ export class WorkspaceMembersService {
         SELECT
           wi.id AS invitation_id,
           wi.email,
+          wi.delivery_method,
           wi.role_id,
           r.builtin_key AS role_builtin_key,
           r.name AS role_name,
@@ -2232,7 +2671,7 @@ export class WorkspaceMembersService {
 
     return rows.map((row) => ({
       userId: null,
-      email: row.email,
+      email: row.email ?? "",
       firstName: null,
       lastName: null,
       publicKey: "",
@@ -2242,6 +2681,7 @@ export class WorkspaceMembersService {
       roleName: row.role_name,
       status: (row.delivery_status === "pending" ? "pending_delivery" : "pending") as WorkspaceMemberStatus,
       invitationId: row.invitation_id,
+      deliveryMethod: row.delivery_method === "link" ? "link" : "email",
       invitedAt: toIso(row.invited_at),
       invitedBy: {
         userId: row.invited_by_user_id,

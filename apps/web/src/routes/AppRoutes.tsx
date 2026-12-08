@@ -2,7 +2,7 @@ import workspaceTenancyModule from "@okkey-enterprise/workspace-tenancy";
 import legalModule from "@okkey-enterprise/legal";
 import passwordMonitoringModule from "@okkey-enterprise/monitoring";
 import InviteLandingPage from "../pages/invite/InviteLandingPage";
-import { Spinner } from "@okkey/ui";
+import { cn, minHAppClassName, Spinner } from "@okkey/ui";
 import { type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
@@ -19,6 +19,7 @@ import AuthRegistrationPage from "../pages/auth/AuthRegistrationPage";
 import AuthTwoFactorPage from "../pages/auth/AuthTwoFactorPage";
 import AuthWebAuthnPage from "../pages/auth/AuthWebAuthnPage";
 import ExtensionAuthStartPage from "../pages/auth/ExtensionAuthStartPage";
+import SetupWizardPage from "../pages/setup/SetupWizardPage";
 import DevUIAlertPage from "../pages/dev-ui/DevUIAlertPage";
 import DevUIBreadcrumbPage from "../pages/dev-ui/DevUIBreadcrumbPage";
 import DevUITooltipPage from "../pages/dev-ui/DevUITooltipPage";
@@ -71,6 +72,7 @@ import {
   ROOT_PATH,
   SETTINGS_DEVICES_PATH,
   SETTINGS_PATH,
+  SETUP_PATH,
   TOOLS_PATH,
   UNLOCK_PASSWORD_LEGACY_PATH,
   WORKSPACES_PATH,
@@ -90,7 +92,10 @@ function RootRedirect() {
 function ExtensionHandoffBusy() {
   return (
     <div
-      className="flex min-h-dvh min-h-screen w-full items-center justify-center okkey-body text-copy-secondary"
+      className={cn(
+        "flex w-full items-center justify-center okkey-body text-copy-secondary",
+        minHAppClassName,
+      )}
       role="status"
       aria-busy="true"
     >
@@ -145,6 +150,14 @@ export default function AppRoutes() {
         element={
           <GuestAuthOnly>
             <AuthEmailPage />
+          </GuestAuthOnly>
+        }
+      />
+      <Route
+        path={SETUP_PATH}
+        element={
+          <GuestAuthOnly>
+            <SetupWizardPage />
           </GuestAuthOnly>
         }
       />

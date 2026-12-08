@@ -1,14 +1,11 @@
 /**
- * Guest approval tokens issued by the public capsule page:
- * a UUID, or a `guest-…` fallback / fixture token.
+ * Guest approval tokens issued by the public capsule page: UUID only.
  * Checked before any database query.
  */
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const GUEST_SESSION_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** `guest-` plus 8–120 letters, digits, or hyphens (no whitespace or controls). */
-const GUEST_SESSION_TOKEN_RE = /^guest-[a-z0-9-]{8,120}$/i;
 
 export type GuestSessionIdParse =
   | { kind: "absent" }
@@ -19,7 +16,7 @@ export function isGuestSessionId(value: string): boolean {
   if (value.length === 0 || CONTROL_CHARS.test(value)) {
     return false;
   }
-  return GUEST_SESSION_UUID_RE.test(value) || GUEST_SESSION_TOKEN_RE.test(value);
+  return GUEST_SESSION_UUID_RE.test(value);
 }
 
 /** Classify a raw guest session id (not yet read from a URL). */

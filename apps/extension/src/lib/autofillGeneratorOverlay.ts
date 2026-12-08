@@ -5,14 +5,17 @@
  */
 
 import {
-  createKeyFormEditorMessages,
   estimatePasswordCrackTimeKey,
-  formatKeyFormMessage,
   getPasswordStrength,
-  type PasswordStrengthLabelKey,
 } from "@okkey/vault-ui";
-import { formatWebMessage, type WebLocale } from "@okkey/i18n";
 
+import {
+  formatGeneratorOverlayMessage,
+  generatorOverlayStrings,
+  type GeneratorOverlayStrings,
+  type PasswordStrengthLabelKey,
+  resolveGeneratorOverlayLocale,
+} from "./autofillGeneratorOverlayI18n.ts";
 import {
   DEFAULT_PASSWORD_GENERATOR_LENGTH,
   DEFAULT_PASSWORD_GENERATOR_SETTINGS,
@@ -34,6 +37,13 @@ import {
   saveUsernameGeneratorPreferences,
   type UsernameGeneratorPreferences,
 } from "./usernameGenerator.ts";
+
+export {
+  formatGeneratorOverlayMessage,
+  generatorOverlayStrings,
+  resolveGeneratorOverlayLocale,
+  type GeneratorOverlayStrings,
+};
 
 export type GeneratorOverlayKind = "password" | "username";
 
@@ -135,56 +145,6 @@ const STRENGTH_COLOR: Record<PasswordStrengthLabelKey, string> = {
   strong: "hsl(84 81% 44%)",
   excellent: "hsl(85 85% 35%)",
 };
-
-function resolveLocale(ru: boolean): WebLocale {
-  return ru ? "ru" : "en";
-}
-
-export type GeneratorOverlayStrings = {
-  insert: string;
-  cancel: string;
-  regenerate: string;
-  copy: string;
-  copied: string;
-  uppercase: string;
-  lowercase: string;
-  numbers: string;
-  symbols: string;
-  charactersTemplate: string;
-  lengthRange: string;
-  lengthAria: string;
-  capitalize: string;
-  includeNumber: string;
-  strength: string;
-  crackTime: string;
-  strengthLabels: Record<PasswordStrengthLabelKey, string>;
-  crackTimeLabels: Record<string, string>;
-};
-
-export function generatorOverlayStrings(ru: boolean): GeneratorOverlayStrings {
-  const locale = resolveLocale(ru);
-  const messages = createKeyFormEditorMessages(locale);
-  return {
-    insert: messages.passwordGenerator.insert,
-    cancel: messages.passwordGenerator.cancel,
-    regenerate: messages.passwordGenerator.regenerate,
-    copy: messages.copy,
-    copied: messages.copied,
-    uppercase: messages.passwordGenerator.uppercase,
-    lowercase: messages.passwordGenerator.lowercase,
-    numbers: messages.passwordGenerator.numbers,
-    symbols: messages.passwordGenerator.symbols,
-    charactersTemplate: messages.passwordGenerator.charactersTemplate,
-    lengthRange: messages.passwordGenerator.lengthRange,
-    lengthAria: messages.passwordGenerator.lengthAria,
-    capitalize: formatWebMessage(locale, "web.tools.generator.username.capitalize"),
-    includeNumber: formatWebMessage(locale, "web.tools.generator.username.includeNumber"),
-    strength: messages.passwordGenerator.strength,
-    crackTime: messages.passwordGenerator.crackTime,
-    strengthLabels: { ...messages.passwordStrengthLabels },
-    crackTimeLabels: { ...messages.crackTimeLabels },
-  };
-}
 
 const COPY_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M10.6667 8.60004V11.4C10.6667 13.7334 9.73334 14.6667 7.40001 14.6667H4.60001C2.26668 14.6667 1.33334 13.7334 1.33334 11.4V8.60004C1.33334 6.26671 2.26668 5.33337 4.60001 5.33337H7.40001C9.73334 5.33337 10.6667 6.26671 10.6667 8.60004Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.6667 4.60004V7.40004C14.6667 9.73337 13.7333 10.6667 11.4 10.6667H10.6667V8.60004C10.6667 6.26671 9.73334 5.33337 7.40001 5.33337H5.33334V4.60004C5.33334 2.26671 6.26668 1.33337 8.60001 1.33337H11.4C13.7333 1.33337 14.6667 2.26671 14.6667 4.60004Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
@@ -427,7 +387,9 @@ export function syncGeneratorPanelDom(
 
   const lengthLabel = panel.querySelector("[data-gen-length-label]");
   if (lengthLabel instanceof HTMLElement) {
-    lengthLabel.textContent = formatKeyFormMessage(strings.charactersTemplate, { count: length });
+    lengthLabel.textContent = formatGeneratorOverlayMessage(strings.charactersTemplate, {
+      count: length,
+    });
   }
 
   const metrics = panel.querySelector(".gen-metrics");
@@ -459,7 +421,9 @@ export function generatorPanelHtml(
       { key: "numbers", label: strings.numbers, checked: s.numbers },
       { key: "symbols", label: strings.symbols, checked: s.symbols },
     ];
-    const charactersLabel = formatKeyFormMessage(strings.charactersTemplate, { count: s.length });
+    const charactersLabel = formatGeneratorOverlayMessage(strings.charactersTemplate, {
+      count: s.length,
+    });
     settingsHtml = `<div class="gen-settings">
       <div class="gen-charsets">
         ${opts

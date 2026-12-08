@@ -17,7 +17,7 @@ export class ItemFaviconServiceError extends Error {
 }
 
 export type ItemFaviconServiceOptions = {
-  /** Default `off`. `direct` and `google` fetch on the server; `client` does not. */
+  /** Default `direct`. `direct` and `google` fetch on the server; `off` / `client` do not. */
   provider?: FaviconProvider;
 };
 
@@ -25,7 +25,7 @@ export class ItemFaviconService {
   readonly provider: FaviconProvider;
 
   constructor(options: ItemFaviconServiceOptions = {}) {
-    this.provider = options.provider ?? "off";
+    this.provider = options.provider ?? "direct";
   }
 
   /** True when this process may contact a website or Google to resolve an icon. */

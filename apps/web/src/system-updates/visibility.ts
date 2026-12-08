@@ -16,7 +16,13 @@ export type SystemUpdateAvailable = {
   releaseNotesUrl?: string | null;
 };
 
-export type SystemUpdateCheckError = "FEED_FETCH_FAILED" | "FEED_INVALID" | "LICENSE_EXPIRED";
+export type SystemUpdateCheckError =
+  | "FEED_FETCH_FAILED"
+  | "FEED_INVALID"
+  | "FEED_UNAUTHORIZED"
+  | "FEED_REDIRECT_FORBIDDEN"
+  | "FEED_TOO_MANY_REDIRECTS"
+  | "LICENSE_EXPIRED";
 
 export type SystemUpdateComponentStatus = {
   component: SystemUpdateComponent;
@@ -41,7 +47,10 @@ export type SystemUpdateStatus = {
   releaseTag: string | null;
   enterpriseInstalled: boolean;
   enterpriseVersion: string | null;
-  /** Full git commit for the installed enterprise sibling. Null when unknown. */
+  /**
+   * Full git commit for the installed enterprise sibling
+   * (`OKKEY_ENTERPRISE_GIT_SHA`). Null when unknown or not installed.
+   */
   enterpriseCommitSha?: string | null;
   feedConfigured: boolean;
   isolated: boolean;

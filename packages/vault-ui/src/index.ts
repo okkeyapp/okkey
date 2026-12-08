@@ -1,10 +1,15 @@
 export {
   KeyFormEditor,
+  SIGN_IN_WITH_SECTION_ID,
+  isMultilineRichTextEditorEnabled,
+  isMultilineClickCopyDisabled,
   type KeyFormEditorSectionVariant,
   type KeyFormSelectOption,
   type KeyFormEditorField,
   type KeyFormEditorSection,
   type KeyFormEditorProps,
+  type KeyFormItemFieldRenderProps,
+  type KeyFormMultilineRichTextRenderProps,
   type RecoveryCodesValueChange,
   type KeyFormUrlAutofillScope,
 } from "./key-form/KeyFormEditor.js";
@@ -56,6 +61,18 @@ export {
 } from "./items/itemPlaintextToKeyFormSections.js";
 
 export { keyFormSectionsToItemPlaintext, omitBlankExtraWebsiteUrls } from "./items/keyFormToItemPlaintext.js";
+
+export {
+  NO_LINKED_ACCOUNT_VALUE,
+  resolveLinkedAccountItem,
+  clearLinkedAccountItemId,
+  normalizeLinkedAccountItemId,
+  normalizeLinkedAccountItemIds,
+  readLinkedAccountItemIds,
+  linkedAccountFieldsFromIds,
+  applyLinkedAccountItemIds,
+  type LinkedAccountResolution,
+} from "./items/linkedAccountItem.js";
 
 export {
   isKeyFormFieldFilled,
@@ -183,6 +200,10 @@ export {
   PERSONAL_DATA_SECTION_ID,
   PERSONAL_DATA_WORK_SECTION_ID,
   PASSPORT_SECTION_ID,
+  LOYALTY_CARD_SECTION_ID,
+  VEHICLE_SECTION_ID,
+  VEHICLE_INSURANCE_SECTION_ID,
+  TRAVEL_BOOKING_SECTION_ID,
   SECURE_FILES_SECTION_ID,
   SECURE_NOTE_SECTION_ID,
   getDefaultSectionsForCategory,
@@ -190,10 +211,13 @@ export {
   getAllApiAccessPresetFields,
   getAllCreditCardPresetFields,
   getAllDatabasePresetFields,
+  getAllLoyaltyCardPresetFields,
   getAllPassportPresetFields,
   getAllPersonalDataPrimaryPresetFields,
   getAllSecureFilesPresetFields,
   getAllSecureNotePresetFields,
+  getAllTravelBookingPresetFields,
+  getAllVehiclePresetFields,
   getAllWifiRouterPresetFields,
   isCreditCardRequiredFieldId,
   isCreditCardPresetSection,
@@ -277,4 +301,5 @@ export {
 
 export { SetupPinPopup } from "./settings/SetupPinPopup.js";
 export { DeleteItemsConfirmPopup } from "./settings/DeleteItemsConfirmPopup.js";
+export { PurgeItemsConfirmPopup } from "./settings/PurgeItemsConfirmPopup.js";
 export { CopyGuardConfirmPopup } from "./settings/CopyGuardConfirmPopup.js";

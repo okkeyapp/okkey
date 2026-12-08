@@ -1,16 +1,20 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { skipProductTourIfVisible } from "./productTour";
+
 /**
- * After first unlock, personal-data bootstrap creates a row and may open `#editItem`
- * asynchronously. Wait until that settles, then dismiss via Cancel → leave-without-saving
- * Continue so Login create is not raced by a late-opening edit dialog.
+ * After first unlock, the product tour (or a leftover edit dialog) may be open.
+ * Skip the tour when present, then dismiss any open `#editItem` so Login create
+ * is not raced by a late-opening edit dialog.
  */
 export async function dismissOpenItemDialog(page: Page): Promise<void> {
+  await skipProductTourIfVisible(page);
+
   const editItem = page.locator("#editItem");
   const personalDataRow = page.getByRole("button", { name: /personal data/i }).first();
 
-  // Bootstrap create+navigate can take several seconds. Wait until either signal
-  // appears — do not use locator.or().toBeVisible() (strict mode fails when both exist).
+  // Silent personal-data create (after tour skip) or a leftover edit dialog can take a
+  // moment. Prefer an edit/row signal; fall back to idle once the shell is settled.
   await expect
     .poll(
       async () => {
@@ -19,6 +23,9 @@ export async function dismissOpenItemDialog(page: Page): Promise<void> {
         }
         if (await personalDataRow.isVisible().catch(() => false)) {
           return "row";
+        }
+        if (await page.getByTestId("items-shell-topbar").isVisible().catch(() => false)) {
+          return "idle";
         }
         return "";
       },
@@ -57,7 +64,7 @@ async function fillAndAssert(field: Locator, value: string): Promise<void> {
 /** Create a Login / Password item via the new-item popup (qa/web 7.1 subset). */
 export async function createLoginItem(
   page: Page,
-  input: { title: string; login: string; password: string; url: string },
+  input: { title: string; login: string; password: string; url?: string },
 ): Promise<void> {
   await dismissOpenItemDialog(page);
 
@@ -93,7 +100,11 @@ export async function createLoginItem(
   await expect(nameField).toHaveValue(input.title);
 
   await fillAndAssert(passwordField, input.password);
-  await fillAndAssert(urlField, input.url);
+  if (input.url !== undefined && input.url.trim().length > 0) {
+    await fillAndAssert(urlField, input.url);
+  } else {
+    await expect(urlField).toHaveValue("");
+  }
   await expect(nameField).toHaveValue(input.title);
   await expect(loginField).toHaveValue(input.login);
 
@@ -104,4 +115,16 @@ export async function createLoginItem(
   await expect(page.getByText(input.title, { exact: false }).first()).toBeVisible({
     timeout: 30_000,
   });
+}
+
+/** Open an item from the list, then open the edit dialog. */
+export async function openLoginItemForEdit(page: Page, title: string): Promise<Locator> {
+  await page.getByRole("button", { name: new RegExp(title, "i") }).first().click();
+  await page.getByRole("button", { name: /^edit$/i }).click();
+  const dialog = page.locator("#editItem");
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+  await expect(dialog.getByRole("heading", { name: /edit (item|record)/i })).toBeVisible({
+    timeout: 15_000,
+  });
+  return dialog;
 }

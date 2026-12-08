@@ -1,8 +1,10 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { generateEntityId } from "../entity-id.ts";
 import type { ApiConfig } from "../config.ts";
+import { effectiveDeploymentMode } from "../deployment-mode.ts";
 import { loginVerifierMatches } from "../crypto/login-verifier.ts";
 import { isOutboundEmailDeliverable, type EmailTemplateService } from "../email/service.ts";
+import { incrementFixedWindow } from "../storage/fixed-window-counter.ts";
 import type { UserRecord, UsersRepository } from "../storage/repositories.ts";
 
 /** 128-bit CSPRNG hex id for intermediate auth states (not a snowflake entity id). */
@@ -27,7 +29,22 @@ export interface AuthStatePayload {
   createdAt: string;
   /** Email challenge done; session requires TOTP or backup code first */
   pendingTwoFactor?: boolean;
+  /**
+   * SHA-256 hex of a workspace invite token that authorized skipping email OTP.
+   * Consumed atomically during `register/complete` in the same DB transaction.
+   * Never log this value.
+   */
+  inviteTokenHash?: string;
 }
+
+/** Soft invite lookup used to decide whether registration may skip email OTP. */
+export type InviteRegistrationLookup =
+  | { outcome: "not_found" }
+  | { outcome: "expired" }
+  | { outcome: "revoked" }
+  | { outcome: "used" }
+  | { outcome: "email_mismatch" }
+  | { outcome: "valid"; tokenHash: string };
 
 export class AuthError extends Error {
   readonly code: string;
@@ -60,6 +77,7 @@ export interface AuthServiceDeps {
     del(key: string): Promise<number>;
     incr(key: string): Promise<number>;
     expire(key: string, seconds: number): Promise<boolean>;
+    ttl(key: string): Promise<number>;
   };
   users: Pick<UsersRepository, "findByEmail" | "isTwoFactorEnabled" | "hasAnyUsers"> & {
     findLoginVerifierByEmail?(email: string): Promise<{
@@ -75,6 +93,33 @@ export interface AuthServiceDeps {
    * Defaults to env-based {@link isOutboundEmailDeliverable}.
    */
   resolveEmailDeliverable?: () => Promise<boolean>;
+  /**
+   * When set, called for emails that are not yet registered and did not skip via
+   * a valid invite link. Return false to reject open registration (e.g. invite-only).
+   * Existing users always continue the login path.
+   */
+  resolveRegistrationAllowed?: (email: string) => Promise<boolean>;
+  /**
+   * Soft invite lookup for registration OTP skip. Unknown tokens must return
+   * `not_found` so callers keep the emailed-code path (never silently skip).
+   * Checked before {@link resolveRegistrationAllowed} so invite_only + valid
+   * invite link still registers.
+   */
+  resolveInviteRegistration?: (
+    rawToken: string,
+    email: string,
+  ) => Promise<InviteRegistrationLookup>;
+  /**
+   * Self-hosted gate for existing users: return false when the account is blocked
+   * or not a member of the instance workspace. Fail-closed login denial.
+   */
+  resolveInstanceLoginAllowed?: (userId: string) => Promise<boolean>;
+  /**
+   * Self-hosted email-invite path: return the SHA-256 hex of the single pending
+   * invitation to the instance workspace for this email, or null when none / ambiguous.
+   * Used by OTP verify so register/complete can consume the invite without the link.
+   */
+  resolvePendingInstanceInviteTokenHash?: (email: string) => Promise<string | null>;
   now?: () => Date;
   generateCode?: () => string;
   /** Challenge / other snowflake ids. */
@@ -89,6 +134,11 @@ export interface EmailStartInput {
   /** Raw `Accept-Language` request header */
   acceptLanguage?: string;
   requestIp: string;
+  /**
+   * Raw workspace invite token from `/invite/:token`. When valid for a new user,
+   * registration skips the emailed code. Never log this value.
+   */
+  inviteToken?: string;
 }
 
 export interface EmailStartResult {
@@ -101,6 +151,11 @@ export interface EmailStartResult {
    * or when another first-run claim is already held.
    */
   bootstrapRequired?: boolean;
+  /**
+   * When true, a valid one-time invite authorized registration without an email code.
+   * The invite is consumed later in the same transaction as account creation.
+   */
+  inviteRegistration?: boolean;
   authStateId?: string;
   nextStep?: "registration";
   /**
@@ -142,7 +197,7 @@ export interface MasterPasswordLoginInput {
  * SaaS and any instance that can send mail keep the emailed code.
  */
 export function isMasterPasswordLoginEnabled(config: ApiConfig): boolean {
-  return config.deploymentMode === "self_hosted" && !isOutboundEmailDeliverable(config);
+  return effectiveDeploymentMode(config) === "self_hosted" && !isOutboundEmailDeliverable(config);
 }
 
 function normalizeEmail(email: string): string {
@@ -190,6 +245,12 @@ export class AuthService {
   private readonly emailTemplates: Pick<EmailTemplateService, "sendAuthEmailCode">;
   private readonly config: ApiConfig;
   private readonly resolveEmailDeliverable?: () => Promise<boolean>;
+  private readonly resolveRegistrationAllowed?: (email: string) => Promise<boolean>;
+  private readonly resolveInviteRegistration?: AuthServiceDeps["resolveInviteRegistration"];
+  private readonly resolveInstanceLoginAllowed?: (userId: string) => Promise<boolean>;
+  private readonly resolvePendingInstanceInviteTokenHash?: (
+    email: string,
+  ) => Promise<string | null>;
   private readonly now: () => Date;
   private readonly generateCode: () => string;
   private readonly generateId: () => string;
@@ -201,10 +262,28 @@ export class AuthService {
     this.emailTemplates = deps.emailTemplates;
     this.config = deps.config;
     this.resolveEmailDeliverable = deps.resolveEmailDeliverable;
+    this.resolveRegistrationAllowed = deps.resolveRegistrationAllowed;
+    this.resolveInviteRegistration = deps.resolveInviteRegistration;
+    this.resolveInstanceLoginAllowed = deps.resolveInstanceLoginAllowed;
+    this.resolvePendingInstanceInviteTokenHash = deps.resolvePendingInstanceInviteTokenHash;
     this.now = deps.now ?? (() => new Date());
     this.generateCode = deps.generateCode ?? createCode;
     this.generateId = deps.generateId ?? generateEntityId;
     this.generateAuthStateIdFn = deps.generateAuthStateId ?? generateAuthStateId;
+  }
+
+  private async assertInstanceLoginAllowed(userId: string): Promise<void> {
+    if (!this.resolveInstanceLoginAllowed) {
+      return;
+    }
+    const allowed = await this.resolveInstanceLoginAllowed(userId);
+    if (!allowed) {
+      throw new AuthError(
+        "ACCOUNT_BLOCKED",
+        403,
+        "account access to this instance has been revoked",
+      );
+    }
   }
 
   async startEmailLogin(input: EmailStartInput): Promise<EmailStartResult> {
@@ -213,10 +292,17 @@ export class AuthService {
       throw new AuthError("AUTH_EMAIL_INVALID", 400, "invalid email");
     }
 
-    // Self-host first-run only: empty users + exclusive claim → skip OTP / SMTP.
-    if (await this.tryClaimEmptyCatalogBootstrap(email)) {
+    // First-run self-host registration is gated by the setup wizard (setup code),
+    // not by skipping OTP from email start. Empty-catalog claim lives in SetupService.
+    //
+    // Invite-link skip runs before invite_only / empty-catalog gates: link invites have
+    // no email row, so hasPendingInvitation(email) would otherwise 403 REGISTRATION_INVITE_ONLY.
+    // Valid one-time invite → skip emailed code for new accounts only.
+    // Unknown tokens fall through; expired/used/revoked/wrong-email error clearly.
+    const inviteSkip = await this.tryInviteRegistrationSkip(email, input.inviteToken);
+    if (inviteSkip) {
       await this.consumeStartRateLimits(email, input.requestIp);
-      const authStateId = await this.createRegistrationAuthState(email);
+      const authStateId = await this.createRegistrationAuthState(email, inviteSkip.tokenHash);
       const now = this.now();
       const expiresAt = new Date(
         now.getTime() + this.config.registrationAuthStateTtlSeconds * 1000,
@@ -225,11 +311,34 @@ export class AuthService {
         challengeId: "",
         expiresAt,
         resendAvailableAt: expiresAt,
-        bootstrapRequired: true,
+        inviteRegistration: true,
         authStateId,
         nextStep: "registration",
         emailDeliverable: await this.emailDeliverable(),
       };
+    }
+
+    const existingUser = await this.users.findByEmail(email);
+    if (existingUser) {
+      await this.assertInstanceLoginAllowed(existingUser.id);
+    }
+    if (!existingUser && this.resolveRegistrationAllowed) {
+      const allowed = await this.resolveRegistrationAllowed(email);
+      if (!allowed) {
+        const empty = !(await this.users.hasAnyUsers());
+        if (empty && effectiveDeploymentMode(this.config) === "self_hosted") {
+          throw new AuthError(
+            "SETUP_REQUIRED",
+            403,
+            "complete first-run setup before registering",
+          );
+        }
+        throw new AuthError(
+          "REGISTRATION_INVITE_ONLY",
+          403,
+          "registration requires an invitation",
+        );
+      }
     }
 
     const mappedId = await this.redis.get(emailActiveChallengeKey(email));
@@ -428,6 +537,8 @@ export class AuthService {
       throw new AuthError("AUTH_LOGIN_FAILED", 401, "sign-in failed");
     }
 
+    await this.assertInstanceLoginAllowed(lookup.userId);
+
     const pendingTwoFactor = await this.users.isTwoFactorEnabled(lookup.userId);
     const created = await this.createAuthStateForExistingUser({
       email,
@@ -442,7 +553,7 @@ export class AuthService {
   }
 
   private async emailDeliverable(): Promise<boolean> {
-    if (this.config.deploymentMode !== "self_hosted") {
+    if (effectiveDeploymentMode(this.config) !== "self_hosted") {
       return true;
     }
     if (this.resolveEmailDeliverable) {
@@ -502,13 +613,32 @@ export class AuthService {
       challenge.email,
     );
     if (!existingUser) {
-      const authStateId = await this.createRegistrationAuthState(challenge.email);
+      let inviteTokenHash: string | undefined;
+      if (effectiveDeploymentMode(this.config) === "self_hosted") {
+        const hash = this.resolvePendingInstanceInviteTokenHash
+          ? await this.resolvePendingInstanceInviteTokenHash(challenge.email)
+          : null;
+        if (!hash) {
+          throw new AuthError(
+            "REGISTRATION_INVITE_REQUIRED",
+            403,
+            "registration requires an invitation to the instance workspace",
+          );
+        }
+        inviteTokenHash = hash;
+      }
+      const authStateId = await this.createRegistrationAuthState(
+        challenge.email,
+        inviteTokenHash,
+      );
       return {
         authStateId,
         userExists: false,
         nextStep: "registration",
       };
     }
+
+    await this.assertInstanceLoginAllowed(existingUser.id);
 
     const pendingTwoFactor = await this.users.isTwoFactorEnabled(existingUser.id);
     const authState: AuthStatePayload = {
@@ -535,36 +665,89 @@ export class AuthService {
   }
 
   /**
-   * True when this request may skip email OTP for empty-catalog self-host bootstrap.
-   * SaaS always requires OTP. Concurrent empty-catalog starts: only the claim holder skips.
+   * Exclusive claim for self-host empty-catalog first registration.
+   * Used by the setup wizard. Concurrent callers: only one email holds the claim.
    */
-  private async tryClaimEmptyCatalogBootstrap(email: string): Promise<boolean> {
-    if (this.config.deploymentMode !== "self_hosted") {
+  async claimEmptyCatalogBootstrap(email: string): Promise<boolean> {
+    if (effectiveDeploymentMode(this.config) !== "self_hosted") {
       return false;
     }
     if (await this.users.hasAnyUsers()) {
       return false;
     }
 
+    const normalized = normalizeEmail(email);
     const claimKey = firstUserBootstrapClaimKey();
     const ttlSeconds = this.config.registrationAuthStateTtlSeconds;
-    const claimed = await this.redis.setIfNotExistsWithTtl(claimKey, email, ttlSeconds);
+    const claimed = await this.redis.setIfNotExistsWithTtl(claimKey, normalized, ttlSeconds);
     if (claimed) {
       return true;
     }
 
     // Idempotent retry for the same email that already holds the claim.
     const holder = await this.redis.get(claimKey);
-    return holder === email;
+    return holder === normalized;
   }
 
-  /** Mint Redis auth state for registration (email already trusted — OTP confirm or first-run). */
-  private async createRegistrationAuthState(email: string): Promise<string> {
+  /** Mint Redis auth state for registration (email already trusted — OTP confirm or setup). */
+  async createRegistrationAuthStateForTrustedEmail(email: string): Promise<string> {
+    return this.createRegistrationAuthState(normalizeEmail(email));
+  }
+
+  /**
+   * When `inviteToken` authorizes registration without OTP, returns its hash.
+   * Returns null to keep the emailed-code path (missing resolver, existing user,
+   * or unknown token). Throws for expired / used / revoked / wrong-email invites.
+   */
+  private async tryInviteRegistrationSkip(
+    email: string,
+    inviteToken: string | undefined,
+  ): Promise<{ tokenHash: string } | null> {
+    const raw = inviteToken?.trim() ?? "";
+    if (!raw || !this.resolveInviteRegistration) {
+      return null;
+    }
+    // Existing accounts always keep the normal first-factor path.
+    if (await this.users.findByEmail(email)) {
+      return null;
+    }
+    const resolved = await this.resolveInviteRegistration(raw, email);
+    switch (resolved.outcome) {
+      case "valid":
+        return { tokenHash: resolved.tokenHash };
+      case "not_found":
+        // Invalid link: never skip OTP; continue with emailed code.
+        return null;
+      case "expired":
+        throw new AuthError("INVITE_EXPIRED", 410, "invitation expired");
+      case "revoked":
+        throw new AuthError("INVITE_REVOKED", 410, "invitation revoked");
+      case "used":
+        throw new AuthError("INVITE_USED", 409, "invitation already used");
+      case "email_mismatch":
+        throw new AuthError(
+          "INVITE_EMAIL_MISMATCH",
+          403,
+          "email does not match this invitation",
+        );
+      default: {
+        const _exhaustive: never = resolved;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /** Mint Redis auth state for registration (email already trusted — OTP, first-run, or invite). */
+  private async createRegistrationAuthState(
+    email: string,
+    inviteTokenHash?: string,
+  ): Promise<string> {
     const authState: AuthStatePayload = {
       id: this.generateAuthStateIdFn(),
       email,
       userId: null,
       createdAt: this.now().toISOString(),
+      ...(inviteTokenHash ? { inviteTokenHash } : {}),
     };
     await this.redis.setWithTtl(
       authStateRedisKey(authState.id),
@@ -583,6 +766,7 @@ export class AuthService {
     userId: string;
     pendingTwoFactor: boolean;
   }): Promise<{ authStateId: string; nextStep: "device_check" | "two_factor" }> {
+    await this.assertInstanceLoginAllowed(params.userId);
     const authState: AuthStatePayload = {
       id: this.generateAuthStateIdFn(),
       email: params.email,
@@ -653,10 +837,7 @@ export class AuthService {
     limit: number,
     windowSeconds: number,
   ): Promise<void> {
-    const count = await this.redis.incr(key);
-    if (count === 1) {
-      await this.redis.expire(key, windowSeconds);
-    }
+    const count = await incrementFixedWindow(this.redis, key, windowSeconds);
     if (count > limit) {
       throw new AuthError("AUTH_RATE_LIMITED", 429, "rate limited");
     }

@@ -38,6 +38,8 @@ export type KeyFormEditorMessages = {
   disableMask: string;
   enableFullTextCopy: string;
   disableFullTextCopy: string;
+  enableRichTextEditor: string;
+  disableRichTextEditor: string;
   selectNoOptions: string;
   enterSelectEdit: string;
   exitSelectEdit: string;
@@ -53,6 +55,8 @@ export type KeyFormEditorMessages = {
   allCodesUsed: string;
   addUrl: string;
   addTotp: string;
+  addAccount: string;
+  addSignInWith: string;
   sectionTitlePlaceholder: string;
   editSectionTitleAria: string;
   recoveryCodesPlaceholder: string;
@@ -66,6 +70,8 @@ export type KeyFormEditorMessages = {
     bankDetails: string;
     cryptoWallet: string;
     personalWork: string;
+    vehicleInsurance: string;
+    signInWith: string;
   };
   cardExpiryExpired: string;
   apiTypeOptions: {
@@ -100,6 +106,13 @@ export type KeyFormEditorMessages = {
   personalDataGenderOptions: {
     male: string;
     female: string;
+  };
+  travelTransportTypeOptions: {
+    flight: string;
+    train: string;
+    bus: string;
+    ferry: string;
+    other: string;
   };
   urlAutofillScope: Record<KeyFormUrlAutofillScope, string>;
   address: {
@@ -225,6 +238,27 @@ const KEY_FORM_EXTRA_FIELD_LABEL_ONLY_KEYS = [
   "passportBirthPlace",
   "passportIssueDate",
   "passportExpiryDate",
+  "loyaltyProvider",
+  "loyaltyCardNumber",
+  "loyaltyBarcode",
+  "loyaltyExpiryDate",
+  "vehicleMakeModel",
+  "vehiclePlate",
+  "vehicleVin",
+  "vehicleInspectionDue",
+  "vehicleInsurancePolicyNumber",
+  "vehicleInsurer",
+  "vehicleInsuranceValidUntil",
+  "travelTransportType",
+  "travelCarrier",
+  "travelTripNumber",
+  "travelDepartureAt",
+  "travelFrom",
+  "travelTo",
+  "travelBookingReference",
+  "travelPassengers",
+  "travelSeats",
+  "notes",
   "secureNote",
 ] as const;
 
@@ -284,6 +318,8 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
     disableMask: t("web.keyForm.disableMask"),
     enableFullTextCopy: t("web.keyForm.enableFullTextCopy"),
     disableFullTextCopy: t("web.keyForm.disableFullTextCopy"),
+    enableRichTextEditor: t("web.keyForm.enableRichTextEditor"),
+    disableRichTextEditor: t("web.keyForm.disableRichTextEditor"),
     selectNoOptions: t("web.keyForm.select.noOptions"),
     enterSelectEdit: t("web.keyForm.select.enterEdit"),
     exitSelectEdit: t("web.keyForm.select.exitEdit"),
@@ -299,6 +335,8 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
     allCodesUsed: t("web.keyForm.allCodesUsed"),
     addUrl: t("web.keyForm.addUrl"),
     addTotp: t("web.keyForm.addTotp"),
+    addAccount: t("web.keyForm.addAccount"),
+    addSignInWith: t("web.keyForm.addSignInWith"),
     sectionTitlePlaceholder: t("web.keyForm.sectionTitlePlaceholder"),
     editSectionTitleAria: t("web.keyForm.editSectionTitleAria"),
     recoveryCodesPlaceholder: t("web.keyForm.recoveryCodesPlaceholder"),
@@ -327,6 +365,8 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
       bankDetails: t("web.keyForm.sectionTitles.bankDetails"),
       cryptoWallet: t("web.keyForm.sectionTitles.cryptoWallet"),
       personalWork: t("web.keyForm.sectionTitles.personalWork"),
+      vehicleInsurance: t("web.keyForm.sectionTitles.vehicleInsurance"),
+      signInWith: t("web.keyForm.sectionTitles.signInWith"),
     },
     cardExpiryExpired: t("web.keyForm.cardExpiryExpired"),
     apiTypeOptions: {
@@ -361,6 +401,13 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
     personalDataGenderOptions: {
       male: t("web.keyForm.personalDataGender.male"),
       female: t("web.keyForm.personalDataGender.female"),
+    },
+    travelTransportTypeOptions: {
+      flight: t("web.keyForm.travelTransportType.flight"),
+      train: t("web.keyForm.travelTransportType.train"),
+      bus: t("web.keyForm.travelTransportType.bus"),
+      ferry: t("web.keyForm.travelTransportType.ferry"),
+      other: t("web.keyForm.travelTransportType.other"),
     },
     urlAutofillScope: {
       "entire-site": t("web.keyForm.urlAutofill.entireSite"),

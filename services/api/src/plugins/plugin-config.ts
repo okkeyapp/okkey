@@ -1,0 +1,32 @@
+import type { ApiConfig, DeploymentMode } from "../config.ts";
+
+/**
+ * Non-secret ApiConfig fields exposed to enterprise plugins.
+ * Built as an explicit allowlist — never include credentials or sealing keys.
+ */
+export type PluginConfig = {
+  deploymentMode: DeploymentMode;
+  deploymentModeRequested: DeploymentMode;
+  hostedDeploymentConfirmed: boolean;
+  enterpriseModulesEnabled: boolean;
+  enterpriseLicenseVerified: boolean;
+  enterpriseLicenseLapsed: boolean;
+  publicAppBaseUrl: string;
+  defaultEmailLocale: string;
+  trustedProxyHops: number;
+};
+
+/** Copy only allowlisted fields into a plain object (no getters / no secret keys). */
+export function buildPluginConfig(config: ApiConfig): PluginConfig {
+  return {
+    deploymentMode: config.deploymentMode,
+    deploymentModeRequested: config.deploymentModeRequested,
+    hostedDeploymentConfirmed: config.hostedDeploymentConfirmed,
+    enterpriseModulesEnabled: config.enterpriseModulesEnabled,
+    enterpriseLicenseVerified: config.enterpriseLicenseVerified,
+    enterpriseLicenseLapsed: config.enterpriseLicenseLapsed,
+    publicAppBaseUrl: config.publicAppBaseUrl,
+    defaultEmailLocale: config.defaultEmailLocale,
+    trustedProxyHops: config.trustedProxyHops,
+  };
+}

@@ -202,11 +202,22 @@ const iconGroupButtonClassName = cn(
   "!size-9 !min-h-9 !min-w-9",
 );
 
+/**
+ * Favorite is first in the ControlGroup but wrapped by Tooltip — set seam radius on the
+ * button itself. Use a single `border-radius` shorthand so `rounded-md` from size variants
+ * cannot win via twMerge (split rounded-l / rounded-r utilities).
+ */
+const favoriteGroupButtonClassName = cn(iconGroupButtonClassName, "![border-radius:6px_0_0_6px]");
+
 const actionsTextButtonClassName = cn(
   buttonVariants({ variant: "outline", size: "sm" }),
   controlGroupItemFixedClassName,
   "!h-9 gap-2 shrink-0 px-3",
 );
+
+/** Actions is last (or only) — DropdownMenu wraps the trigger, so seam radius lives on the button. */
+const actionsGroupButtonEndClassName = cn(actionsTextButtonClassName, "![border-radius:0_6px_6px_0]");
+const actionsGroupButtonOnlyClassName = cn(actionsTextButtonClassName, "![border-radius:6px]");
 
 const openWebsiteButtonClassName = cn(
   buttonVariants({ variant: "default", size: "sm" }),
@@ -246,6 +257,11 @@ export type ItemDetailActionsBarProps = {
   canDelete?: boolean;
   canCreateCapsule?: boolean;
   onCreateCapsule?: () => void;
+  /**
+   * When set, mutating actions stay visible but disabled, with this tooltip
+   * (e.g. extension offline: server connection required).
+   */
+  actionsDisabledReason?: string | null;
   /** Extension: open current item in web app. */
   openInWebLabel?: string;
   onOpenInWeb?: () => void;
@@ -281,6 +297,7 @@ export function ItemDetailActionsBar({
   canDelete = true,
   canCreateCapsule = true,
   onCreateCapsule,
+  actionsDisabledReason = null,
   openInWebLabel,
   onOpenInWeb,
   openWebsiteLabel,
@@ -288,9 +305,12 @@ export function ItemDetailActionsBar({
   openWebsiteTooltip,
   className,
 }: ItemDetailActionsBarProps) {
-  const favoriteTooltip = favorite
-    ? t("web.items.detail.favoriteRemoveTooltip")
-    : t("web.items.detail.favoriteAddTooltip");
+  const mutationsLocked = Boolean(actionsDisabledReason);
+  const favoriteTooltip = mutationsLocked
+    ? (actionsDisabledReason as string)
+    : favorite
+      ? t("web.items.detail.favoriteRemoveTooltip")
+      : t("web.items.detail.favoriteAddTooltip");
   const editLabel = t("web.items.menu.edit");
   const showOpenWebsite = Boolean(openWebsiteLabel && onOpenWebsite);
 
@@ -372,17 +392,20 @@ export function ItemDetailActionsBar({
             <TooltipProvider delayDuration={300}>
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className={iconGroupButtonClassName}
-                    aria-label={favoriteTooltip}
-                    aria-pressed={favorite}
-                    onClick={onToggleFavorite}
-                  >
-                    <IconFavorite16 filled={favorite} />
-                  </Button>
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className={favoriteGroupButtonClassName}
+                      aria-label={favoriteTooltip}
+                      aria-pressed={favorite}
+                      disabled={mutationsLocked}
+                      onClick={mutationsLocked ? undefined : onToggleFavorite}
+                    >
+                      <IconFavorite16 filled={favorite} />
+                    </Button>
+                  </span>
                 </TooltipTrigger>
                 <TooltipContent>{favoriteTooltip}</TooltipContent>
               </Tooltip>
@@ -390,7 +413,12 @@ export function ItemDetailActionsBar({
           ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className={actionsTextButtonClassName}>
+              <button
+                type="button"
+                className={
+                  showMenuFavorite ? actionsGroupButtonEndClassName : actionsGroupButtonOnlyClassName
+                }
+              >
                 <span>{t("web.items.list.actions")}</span>
                 <MoreVerticalIcon />
               </button>
@@ -398,14 +426,24 @@ export function ItemDetailActionsBar({
             <DropdownMenuContent align="end" className="w-52 p-1">
               {/* Section 1: Edit / Create capsule (leave to website) */}
               {showMenuEdit ? (
-                <DropdownMenuItem className="gap-2" onSelect={onEdit}>
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={mutationsLocked}
+                  title={mutationsLocked ? (actionsDisabledReason ?? undefined) : undefined}
+                  onSelect={mutationsLocked ? undefined : onEdit}
+                >
                   <IconEdit16 />
                   <span>{editLabel}</span>
                   <IconExternalLink16 className="ml-auto size-4 shrink-0 text-muted-foreground" />
                 </DropdownMenuItem>
               ) : null}
               {showMenuCreateCapsule ? (
-                <DropdownMenuItem className="gap-2" onSelect={onCreateCapsule}>
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={mutationsLocked}
+                  title={mutationsLocked ? (actionsDisabledReason ?? undefined) : undefined}
+                  onSelect={mutationsLocked || !onCreateCapsule ? undefined : onCreateCapsule}
+                >
                   <IconCapsule16 />
                   <span>{t("web.nav.addCapsule")}</span>
                   <IconExternalLink16 className="ml-auto size-4 shrink-0 text-muted-foreground" />
@@ -416,7 +454,12 @@ export function ItemDetailActionsBar({
 
               {/* Section 2: Favorite / Archive / Delete (local mutations) */}
               {showMenuFavorite ? (
-                <DropdownMenuItem className="gap-2" onSelect={onToggleFavorite}>
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={mutationsLocked}
+                  title={mutationsLocked ? (actionsDisabledReason ?? undefined) : undefined}
+                  onSelect={mutationsLocked ? undefined : onToggleFavorite}
+                >
                   {favorite ? (
                     <IconUnfavorite16 className="text-foreground" />
                   ) : (
@@ -434,7 +477,12 @@ export function ItemDetailActionsBar({
                 </DropdownMenuItem>
               ) : null}
               {showMenuArchive ? (
-                <DropdownMenuItem className="gap-2" onSelect={onToggleArchive}>
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={mutationsLocked}
+                  title={mutationsLocked ? (actionsDisabledReason ?? undefined) : undefined}
+                  onSelect={mutationsLocked ? undefined : onToggleArchive}
+                >
                   {archived ? (
                     <IconUnarchive16 className="text-foreground" />
                   ) : (
@@ -449,7 +497,9 @@ export function ItemDetailActionsBar({
                     "gap-2",
                     !deleted && "text-destructive data-[highlighted]:bg-destructive/15 data-[highlighted]:text-destructive",
                   )}
-                  onSelect={onToggleDelete}
+                  disabled={mutationsLocked}
+                  title={mutationsLocked ? (actionsDisabledReason ?? undefined) : undefined}
+                  onSelect={mutationsLocked ? undefined : onToggleDelete}
                 >
                   {deleted ? <IconRestore16 className="text-foreground" /> : <IconDelete16 />}
                   <span>{deleted ? t("web.items.menu.restore") : t("web.items.menu.delete")}</span>
@@ -462,7 +512,12 @@ export function ItemDetailActionsBar({
 
               {/* Section 3: Open in web */}
               {showMenuOpenInWeb ? (
-                <DropdownMenuItem className="gap-2" onSelect={onOpenInWeb}>
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={mutationsLocked}
+                  title={mutationsLocked ? (actionsDisabledReason ?? undefined) : undefined}
+                  onSelect={mutationsLocked || !onOpenInWeb ? undefined : onOpenInWeb}
+                >
                   <IconExternalLink16 className="text-foreground" />
                   <span>{openInWebLabel}</span>
                 </DropdownMenuItem>
