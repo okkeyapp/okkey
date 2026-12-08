@@ -613,7 +613,8 @@ test("self_hosted license lapse is a license signal, not plan_tier", () => {
     assert.equal(planFeatureAccess(planTier, "customWorkspaceRoles", lapsed), "lapsed");
     assert.equal(planFeatureAccess(planTier, "monitoring", lapsed), "lapsed");
     assert.equal(planFeatureReadable(planTier, "monitoring", lapsed), true);
-    assert.equal(planFeatureAccess(planTier, "sharedVaults", lapsed), "granted");
+    assert.equal(planFeatureAccess(planTier, "sharedVaults", lapsed), "lapsed");
+    assert.equal(planFeatureAccess(planTier, "additionalWorkspaceMembers", lapsed), "lapsed");
     assert.equal(hasPlanFeature(planTier, "customWorkspaceRoles", lapsed), false);
     const write = planFeatureWriteDecision(planTier, "accountRecovery", lapsed);
     assert.equal(write.allowed, false);

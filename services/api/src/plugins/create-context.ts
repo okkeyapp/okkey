@@ -156,6 +156,14 @@ export function buildEnterprisePluginContext(
       config.enterpriseLicenseLapsed = lapsed;
       pluginConfig.enterpriseLicenseLapsed = lapsed;
     },
+    setEnterpriseLicenseExpiresAt: (expiresAtIso) => {
+      const normalized =
+        typeof expiresAtIso === "string" && expiresAtIso.trim() !== ""
+          ? expiresAtIso.trim()
+          : null;
+      config.enterpriseLicenseExpiresAt = normalized;
+      pluginConfig.enterpriseLicenseExpiresAt = normalized;
+    },
     isOutboundMailActive: () => outboundMail.isOutboundMailActive(),
     sendOutboundEmail: (message) => outboundMail.sendOutboundEmail(message),
     setHostedDeploymentConfirmed: (confirmed) => {

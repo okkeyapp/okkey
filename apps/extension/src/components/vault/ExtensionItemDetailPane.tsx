@@ -68,6 +68,7 @@ type ExtensionItemDetailPaneProps = {
   userId: string;
   favorite: boolean;
   canFavorite: boolean;
+  canEdit?: boolean;
   canDelete: boolean;
   canArchive: boolean;
   canChangeFolder?: boolean;
@@ -108,6 +109,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     userId,
     favorite,
     canFavorite,
+    canEdit = true,
     canDelete,
     canArchive,
     canChangeFolder = true,
@@ -285,11 +287,11 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         }}
         onToggleDelete={handleToggleDelete}
         onCreateCapsule={onCreateCapsule}
-        canEdit={!archived && !deleted}
+        canEdit={canEdit && !archived && !deleted}
         canFavorite={!archived && !deleted && (canFavorite || mutationsLocked)}
         canArchive={!deleted && (canArchive || mutationsLocked)}
         canDelete={canDelete || mutationsLocked}
-        canCreateCapsule={!archived && !deleted}
+        canCreateCapsule={canEdit && !archived && !deleted}
         actionsDisabledReason={actionsDisabledReason}
         openInWebLabel={t("extension.vault.openInWeb")}
         onOpenInWeb={onOpenInWeb}

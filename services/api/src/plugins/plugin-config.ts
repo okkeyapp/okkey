@@ -11,6 +11,8 @@ export type PluginConfig = {
   enterpriseModulesEnabled: boolean;
   enterpriseLicenseVerified: boolean;
   enterpriseLicenseLapsed: boolean;
+  /** ISO-8601 end instant when known; null when unset. */
+  enterpriseLicenseExpiresAt: string | null;
   publicAppBaseUrl: string;
   defaultEmailLocale: string;
   trustedProxyHops: number;
@@ -25,6 +27,7 @@ export function buildPluginConfig(config: ApiConfig): PluginConfig {
     enterpriseModulesEnabled: config.enterpriseModulesEnabled,
     enterpriseLicenseVerified: config.enterpriseLicenseVerified,
     enterpriseLicenseLapsed: config.enterpriseLicenseLapsed,
+    enterpriseLicenseExpiresAt: config.enterpriseLicenseExpiresAt,
     publicAppBaseUrl: config.publicAppBaseUrl,
     defaultEmailLocale: config.defaultEmailLocale,
     trustedProxyHops: config.trustedProxyHops,

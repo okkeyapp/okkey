@@ -4,7 +4,10 @@ import {
   planEntitlementOptionsFromWorkspace,
   planFeatureAccess,
   resolveEntitlementPlanTier,
+  resolveLicenseExpiryBannerThreshold,
+  licenseExpiryDaysRemaining,
   type DeploymentMode,
+  type LicenseExpiryBannerThreshold,
   type PlanEntitlementOptions,
   type PlanFeature,
   type PlanFeatureAccess,
@@ -39,6 +42,18 @@ let backendEnterpriseLicenseManagementAvailable: boolean | null = null;
  */
 let backendDeploymentMode: DeploymentMode | null = null;
 
+/**
+ * Soft-lock flag from GET /public/features (self-hosted).
+ * `null` = not probed yet (treat as not lapsed).
+ */
+let backendEnterpriseLicenseLapsed: boolean | null = null;
+
+/**
+ * License end instant (ISO-8601) from GET /public/features.
+ * `null` = not probed / unset.
+ */
+let backendEnterpriseLicenseExpiresAt: string | null = null;
+
 /** Apply API probe result so web entitlements cannot exceed backend modules. */
 export function setBackendEnterpriseModulesActive(active: boolean): void {
   backendEnterpriseModulesActive = active;
@@ -57,11 +72,24 @@ export function setBackendDeploymentMode(mode: DeploymentMode): void {
   backendDeploymentMode = mode === "saas" ? "saas" : "self_hosted";
 }
 
+/** Apply API soft-lock flag (self-hosted shared vaults / seats / module writes). */
+export function setBackendEnterpriseLicenseLapsed(lapsed: boolean): void {
+  backendEnterpriseLicenseLapsed = lapsed;
+}
+
+/** Apply API license end instant for pre-expiry banners. */
+export function setBackendEnterpriseLicenseExpiresAt(expiresAtIso: string | null): void {
+  backendEnterpriseLicenseExpiresAt =
+    typeof expiresAtIso === "string" && expiresAtIso.trim() !== "" ? expiresAtIso.trim() : null;
+}
+
 /** Test helper — reset probe cache between vitest cases. */
 export function resetBackendEnterpriseModulesActiveForTests(): void {
   backendEnterpriseModulesActive = null;
   backendEnterpriseLicenseManagementAvailable = null;
   backendDeploymentMode = null;
+  backendEnterpriseLicenseLapsed = null;
+  backendEnterpriseLicenseExpiresAt = null;
 }
 
 function viteEnterpriseModulesActive(): boolean {
@@ -108,11 +136,37 @@ export function webDeploymentMode(): DeploymentMode {
   return "self_hosted";
 }
 
+/** True when the API reported a self-hosted license soft-lock. */
+export function webEnterpriseLicenseLapsed(): boolean {
+  return webDeploymentMode() === "self_hosted" && backendEnterpriseLicenseLapsed === true;
+}
+
+/** License end instant from the API probe, or null. */
+export function webEnterpriseLicenseExpiresAt(): string | null {
+  return backendEnterpriseLicenseExpiresAt;
+}
+
+/**
+ * Pre-expiry banner threshold for admins (30 / 7 / 1), or null.
+ * Uses UTC calendar-day math against the server-provided end date.
+ */
+export function webLicenseExpiryBannerThreshold(
+  nowMs: number = Date.now(),
+): LicenseExpiryBannerThreshold | null {
+  if (webDeploymentMode() !== "self_hosted" || webEnterpriseLicenseLapsed()) {
+    return null;
+  }
+  return resolveLicenseExpiryBannerThreshold(
+    licenseExpiryDaysRemaining(webEnterpriseLicenseExpiresAt(), nowMs),
+  );
+}
+
 export function webPlanEntitlementOptions(workspace?: WorkspaceLike | null): PlanEntitlementOptions {
   return {
     ...planEntitlementOptionsFromWorkspace(workspace ?? {}),
     deploymentMode: webDeploymentMode(),
     enterpriseModulesActive: webEnterpriseModulesActive(),
+    ...(webEnterpriseLicenseLapsed() ? { enterpriseLicenseLapsed: true } : {}),
   };
 }
 
@@ -159,6 +213,14 @@ export function webEnterpriseModuleReadOnly(
   feature: PlanFeature,
 ): boolean {
   return webPlanFeatureAccess(workspace, feature) !== "granted";
+}
+
+/**
+ * Shared org/team vaults become read-only after a self-hosted license lapse.
+ * Personal vaults are not affected by this helper.
+ */
+export function webSharedVaultItemsReadOnly(): boolean {
+  return webEnterpriseLicenseLapsed();
 }
 
 /**

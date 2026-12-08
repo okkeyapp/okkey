@@ -1,19 +1,18 @@
 /**
  * TSK-275 (continues TSK-245): soft-lock decisions when an enterprise license lapses.
  *
- * Nothing in the API sets `enterpriseLicenseLapsed`. These tests pass that option
- * into the entitlement functions. Route helpers are asserted separately so a lapse
- * flag cannot be confused with `workspaces.plan_tier`.
+ * The plugin sets `enterpriseLicenseLapsed` via `setEnterpriseLicenseLapsed`.
+ * On self-hosted, `plan_tier` decides nothing — only the license state does.
  *
- * QA 2.14 is not in this repository. Shared-vault item list/update/delete are not
- * plan-gated (`SyncService.listEvents`, `SyncService.prepareAppend`). The only item
- * plan gate is ITEM_CREATE, and it follows `sharedVaults`, which stays granted.
+ * Soft-lock covers enterprise modules AND growth features (shared vaults / seats).
+ * Shared-vault ITEM_CREATE/UPDATE/DELETE return PLAN_LICENSE_LAPSED when lapsed.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
   ENTERPRISE_MODULE_FEATURES,
+  LICENSE_GROWTH_FEATURES,
   PLAN_LICENSE_LAPSED,
   getPlanQuotaLimits,
   hasPlanFeature,
@@ -24,7 +23,7 @@ import {
   resolveEntitlementPlanTier,
   type PlanFeature,
 } from "../../../packages/types/src/plan-features.ts";
-import { evaluateSharedVaultItemCreateGate } from "../src/sync/shared-vault-item-create-gate.ts";
+import { evaluateSharedVaultItemWriteGate } from "../src/sync/shared-vault-item-write-gate.ts";
 import {
   workspaceGetPlanQuotaLimits,
   workspacePlanEntitlementOptions,
@@ -39,22 +38,31 @@ const lapsedSelfHost = {
   enterpriseLicenseLapsed: true,
 };
 
-const coreFeatures = [
-  "sharedVaults",
-  "additionalWorkspaceMembers",
+const coreReadableFeatures = [
   "capsules",
   "filesInItems",
   "filesInCapsules",
 ] as const satisfies readonly PlanFeature[];
 
-test("lapsed self-host keeps shared vaults and invites granted and lapses only enterprise modules", () => {
+test("lapsed self-host soft-locks growth features and enterprise modules", () => {
   for (const planTier of STORED_TIERS) {
     assert.equal(isSelfHostedEnterpriseLicenseLapsed(lapsedSelfHost), true, String(planTier));
     assert.equal(resolveEntitlementPlanTier(planTier, lapsedSelfHost), "FREE", String(planTier));
 
-    for (const feature of coreFeatures) {
-      assert.equal(planFeatureAccess(planTier, feature, lapsedSelfHost), "granted", feature);
+    for (const feature of LICENSE_GROWTH_FEATURES) {
+      assert.equal(planFeatureAccess(planTier, feature, lapsedSelfHost), "lapsed", feature);
       assert.equal(planFeatureReadable(planTier, feature, lapsedSelfHost), true, feature);
+      assert.equal(hasPlanFeature(planTier, feature, lapsedSelfHost), false, feature);
+      const write = planFeatureWriteDecision(planTier, feature, lapsedSelfHost);
+      assert.equal(write.allowed, false, feature);
+      if (!write.allowed) {
+        assert.equal(write.code, PLAN_LICENSE_LAPSED, feature);
+        assert.equal(write.status, 402, feature);
+      }
+    }
+
+    for (const feature of coreReadableFeatures) {
+      assert.equal(planFeatureAccess(planTier, feature, lapsedSelfHost), "granted", feature);
       assert.equal(hasPlanFeature(planTier, feature, lapsedSelfHost), true, feature);
       const write = planFeatureWriteDecision(planTier, feature, lapsedSelfHost);
       assert.equal(write.allowed, true, feature);
@@ -81,35 +89,26 @@ test("lapsed self-host keeps shared vaults and invites granted and lapses only e
   }
 });
 
-test("lapsed self-host caps new members and shared vaults by the FREE quota, not 402", () => {
+test("lapsed self-host growth writes return 402 even under FREE quotas", () => {
   for (const planTier of STORED_TIERS) {
     const limits = getPlanQuotaLimits(planTier, lapsedSelfHost);
     assert.equal(limits.maxAdditionalMembers, 10, String(planTier));
     assert.equal(limits.maxSharedVaults, 1, String(planTier));
-    assert.equal(limits.storageQuota.baseMb, null, String(planTier));
 
     const members = planFeatureWriteDecision(planTier, "additionalWorkspaceMembers", lapsedSelfHost);
     const vaults = planFeatureWriteDecision(planTier, "sharedVaults", lapsedSelfHost);
-    assert.equal(members.allowed, true);
-    assert.equal(vaults.allowed, true);
-
-    // Same comparisons as assertSharedVaultQuota (`used >= max`) and
-    // assertAdditionalMembersQuota (`used + incoming > max`).
-    const maxVaults = limits.maxSharedVaults ?? Number.POSITIVE_INFINITY;
-    const maxMembers = limits.maxAdditionalMembers ?? Number.POSITIVE_INFINITY;
-    assert.equal(1 >= maxVaults, true);
-    assert.equal(0 >= maxVaults, false);
-    assert.equal(10 + 1 > maxMembers, true);
-    assert.equal(10 + 0 > maxMembers, false);
+    assert.equal(members.allowed, false);
+    assert.equal(vaults.allowed, false);
+    if (!members.allowed) {
+      assert.equal(members.code, PLAN_LICENSE_LAPSED);
+    }
+    if (!vaults.allowed) {
+      assert.equal(vaults.code, PLAN_LICENSE_LAPSED);
+    }
   }
 });
 
-test("shared-vault ITEM_CREATE follows granted sharedVaults and cannot return PLAN_LICENSE_LAPSED", () => {
-  assert.equal(hasPlanFeature("ENTERPRISE", "sharedVaults", lapsedSelfHost), true);
-  assert.equal(planFeatureReadable("ENTERPRISE", "sharedVaults", lapsedSelfHost), true);
-  const write = planFeatureWriteDecision("ENTERPRISE", "sharedVaults", lapsedSelfHost);
-  assert.equal(write.allowed, true);
-
+test("shared-vault ITEM mutations return PLAN_LICENSE_LAPSED when license lapsed", () => {
   const workspace = {
     id: "w1",
     name: "Workspace",
@@ -133,22 +132,31 @@ test("shared-vault ITEM_CREATE follows granted sharedVaults and cannot return PL
     updatedAt: "",
   };
 
-  const allowed = evaluateSharedVaultItemCreateGate({
-    vault: sharedVault,
-    workspace,
-    config: {
-      deploymentMode: "self_hosted",
-      enterpriseModulesEnabled: true,
-      enterpriseLicenseVerified: true,
-    },
-  });
-  assert.equal(allowed.ok, true);
+  const lapsedRuntime = {
+    deploymentMode: "self_hosted" as const,
+    enterpriseModulesEnabled: true,
+    enterpriseLicenseVerified: false,
+    enterpriseLicenseLapsed: true,
+  };
 
-  const denied = evaluateSharedVaultItemCreateGate({
+  for (const eventType of ["ITEM_CREATE", "ITEM_UPDATE", "ITEM_DELETE"] as const) {
+    const denied = evaluateSharedVaultItemWriteGate({
+      vault: sharedVault,
+      workspace,
+      config: lapsedRuntime,
+      eventType,
+    });
+    assert.equal(denied.ok, false, eventType);
+    if (!denied.ok) {
+      assert.equal(denied.code, PLAN_LICENSE_LAPSED, eventType);
+      assert.equal(denied.statusCode, 402, eventType);
+    }
+  }
+
+  const featureOff = evaluateSharedVaultItemWriteGate({
     vault: sharedVault,
     workspace: {
       ...workspace,
-      planTier: "ENTERPRISE",
       planCustomOverride: true,
       planFeatureOverrides: { sharedVaults: false },
     },
@@ -157,12 +165,12 @@ test("shared-vault ITEM_CREATE follows granted sharedVaults and cannot return PL
       enterpriseModulesEnabled: true,
       enterpriseLicenseVerified: true,
     },
+    eventType: "ITEM_CREATE",
   });
-  assert.equal(denied.ok, false);
-  if (!denied.ok) {
-    assert.equal(denied.code, "PLAN_FEATURE_REQUIRED");
-    assert.equal(denied.statusCode, 403);
-    assert.notEqual(denied.code, PLAN_LICENSE_LAPSED);
+  assert.equal(featureOff.ok, false);
+  if (!featureOff.ok) {
+    assert.equal(featureOff.code, "PLAN_FEATURE_REQUIRED");
+    assert.equal(featureOff.statusCode, 403);
   }
 });
 
@@ -252,7 +260,7 @@ test("lapsed soft-lock works when verification is cleared (expired license path)
   assert.equal(options.enterpriseLicenseLapsed, true);
   assert.equal(isSelfHostedEnterpriseLicenseLapsed(options), true);
 
-  for (const feature of ENTERPRISE_MODULE_FEATURES) {
+  for (const feature of [...ENTERPRISE_MODULE_FEATURES, ...LICENSE_GROWTH_FEATURES]) {
     assert.equal(planFeatureAccess("ENTERPRISE", feature, options), "lapsed", feature);
     assert.equal(planFeatureReadable("ENTERPRISE", feature, options), true, feature);
     const write = workspacePlanFeatureWriteDecision(expired, { planTier: "ENTERPRISE" }, feature);

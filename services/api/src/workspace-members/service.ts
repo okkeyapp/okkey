@@ -7,7 +7,6 @@ import { DEFAULT_NEW_VAULT_CRYPTO_VERSION } from "../crypto/downgrade.ts";
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import {
   workspaceGetPlanQuotaLimits,
-  workspaceHasPlanFeature,
   workspacePlanFeatureWriteDecision,
   type PlanEntitlementRuntimeConfig,
   type WorkspacePlanEntitlementSource,
@@ -2044,6 +2043,8 @@ export class WorkspaceMembersService {
       invitation.workspace_id,
     ]);
     const workspace = await this.requireWorkspace(invitation.workspace_id);
+    // Self-hosted lapse: accepting still activates a new member — soft-lock it.
+    this.assertLicenseAllowsNewMemberSeat(workspace);
     await this.assertAdditionalMembersQuota(invitation.workspace_id, workspace, 0, tx);
 
     const memberId = generateEntityId();
@@ -2172,6 +2173,7 @@ export class WorkspaceMembersService {
   /**
    * Invite create and member/invitation role + vault-access configuration.
    * Not used for revoke/remove: after downgrade those must stay allowed.
+   * Self-hosted license lapse → 402 (no new seats).
    */
   private assertAdditionalMembersConfigurable(workspace: WorkspacePlanEntitlementSource): void {
     if (!this.config) {
@@ -2181,14 +2183,40 @@ export class WorkspaceMembersService {
         "additional workspace members are not available on the current plan",
       );
     }
-    if (workspaceHasPlanFeature(this.config, workspace, "additionalWorkspaceMembers")) {
+    const write = workspacePlanFeatureWriteDecision(
+      this.config,
+      workspace,
+      "additionalWorkspaceMembers",
+    );
+    if (write.allowed) {
       return;
+    }
+    if (write.code === "PLAN_LICENSE_LAPSED") {
+      throw new WorkspaceMembersServiceError(write.code, write.status, write.message);
     }
     throw new WorkspaceMembersServiceError(
       "PLAN_FEATURE_REQUIRED",
       403,
       "additional workspace members are not available on the current plan",
     );
+  }
+
+  /** Reject accepting invites that would add a seat while the self-hosted license is lapsed. */
+  private assertLicenseAllowsNewMemberSeat(workspace: WorkspacePlanEntitlementSource): void {
+    if (!this.config) {
+      return;
+    }
+    const write = workspacePlanFeatureWriteDecision(
+      this.config,
+      workspace,
+      "additionalWorkspaceMembers",
+    );
+    if (write.allowed) {
+      return;
+    }
+    if (write.code === "PLAN_LICENSE_LAPSED") {
+      throw new WorkspaceMembersServiceError(write.code, write.status, write.message);
+    }
   }
 
   /**
