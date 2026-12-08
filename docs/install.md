@@ -59,14 +59,14 @@ The saved SMTP password is encrypted with `SESSION_SECRET`. After you change `SE
 
 ## Verify image signatures
 
-After `docker compose pull`, `install.sh` runs cosign against the pulled digest of `api`, `worker`, and `web`. Signatures are keyless, from GitHub Actions OIDC (`https://token.actions.githubusercontent.com`), for `.github/workflows/publish-images.yml` on `refs/heads/dev` or on a SemVer tag `refs/tags/v<major>.<minor>.<patch>` with an optional pre-release suffix. Postgres, Redis, and MinIO images are not signed by that workflow.
+After `docker compose pull`, `install.sh` runs cosign against the pulled digest of `api`, `worker`, and `web`. Signatures are keyless, from GitHub Actions OIDC (`https://token.actions.githubusercontent.com`), for `.github/workflows/publish-images.yml`. By default the identity trusts `refs/heads/release/*`, `refs/heads/hotfix/*`, and SemVer tags `refs/tags/v*`. `refs/heads/dev` is accepted only with `--allow-dev` (or `OKKEY_COSIGN_ALLOW_DEV=1`). Postgres, Redis, and MinIO images are not signed by that workflow.
 
 To check one image yourself after it has been pulled, use the same anchored identity regexp as `OKKEY_COSIGN_DEFAULT_IDENTITY_REGEXP` in [`deploy/docker/install.sh`](../deploy/docker/install.sh):
 
 ```bash
 digest="$(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/okkeyapp/api:1.0.0-beta.4)"
 cosign verify \
-  --certificate-identity-regexp '^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/dev|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$' \
+  --certificate-identity-regexp '^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   "$digest"
 ```
