@@ -141,7 +141,7 @@ jobs:
       image_web: ${{ steps.prep.outputs.image_web }}
     steps:
       - name: Checkout (tag resolver)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           sparse-checkout: |
             scripts/resolve-publish-image-tags.mjs
@@ -263,7 +263,7 @@ jobs:
             cache_scope: web
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # PR: build the head commit so image contents match :pr-N-<sha> tags
           # (github.sha on pull_request is the ephemeral merge commit).
@@ -395,7 +395,7 @@ jobs:
             cache_scope: web
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prep.outputs.revision }}
 
@@ -513,7 +513,7 @@ jobs:
         image: [api, worker, web]
     steps:
       - name: Checkout scan policy
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prep.outputs.revision }}
           sparse-checkout: |
@@ -592,7 +592,7 @@ jobs:
         image: [api, worker, web]
     steps:
       - name: Checkout scan policy
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prep.outputs.revision }}
           sparse-checkout: |
@@ -881,7 +881,7 @@ jobs:
           fi
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
@@ -1208,7 +1208,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
