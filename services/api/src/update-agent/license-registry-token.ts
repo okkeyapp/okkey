@@ -1,9 +1,9 @@
 /**
  * Enterprise registry-token client for the update agent (TSK-486).
  *
- * Talks to the license.okkey.io pull-through proxy contract (okkey-license#4):
+ * The license server issues a short-lived registry token:
  * POST /v1/enterprise-updates/registry-token with X-Okkey-License-Key →
- * { token, username, expiresIn, registry, scopes }. Never expects a GHCR PAT.
+ * { token, username, expiresIn, registry, scopes }.
  */
 import { SystemUpdateError } from "../system-updates/errors.ts";
 import type {
