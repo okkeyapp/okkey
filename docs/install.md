@@ -79,12 +79,28 @@ Repeat for `ghcr.io/okkeyapp/worker:1.0.0-beta.4` and `ghcr.io/okkeyapp/web:1.0.
 
 Open the URL the installer prints. The default is <http://localhost:8080>. The API health check on the same machine is <http://127.0.0.1:4000/health>.
 
-On an empty database:
+On a self-hosted server, until setup is finished, open `/setup`. The screen title is **First-run setup**.
 
-1. On **Welcome to Okkey**, enter an email address and choose **Sign in**.
-2. The server skips the email code for that first account and opens **Register with Okkey**. No SMTP server is required for this account. If two people try at the same time, only the claim holder skips the code.
-3. Enter your name and a **Master password** of at least 12 characters, then choose **Register**.
-4. On **Save your recovery key**, copy the key or choose **Download PDF**. You cannot open the vault until this step is saved. The screen shows the key once. Anyone with the key can restore the vault. Okkey cannot show it again.
+The installer prints a one-time setup code. If you do not have it, check the API logs. Enter the code in **Setup code** and choose **Continue**.
+
+After 10 wrong attempts the code is locked. Restart the API service to unlock it:
+
+```bash
+cd ~/okkey
+docker compose -p okkey -f docker-compose.prod.yml --env-file .env restart api
+```
+
+On a normal install the same installer code works again after the restart, because its hash is kept in `.env`. A new code appears in the API logs only if `.env` has no setup-code hash.
+
+Wizard steps:
+
+1. **Mail**. Choose a provider template or enter SMTP by hand. **Send test email** checks the server and turns mail on. You can skip mail with **Skip for now**.
+2. **Server**. **Public app URL** is the public base URL used in email links. The same address is needed for invitations and the license.
+3. **Workspace**. **Workspace name**, an optional logo or color, **Owner email**, **First name**, and **Last name (optional)**. You can add **Invite members (optional)**. Choose **Continue**.
+4. **Master password**. Enter **Master password** and **Repeat master password**. The password is at least 12 characters, and the two fields must match. Choose **Register**.
+5. **Recovery key**. Choose **Copy** or **Download PDF**, then **Finish setup**. The screen shows the key once. Anyone with the key can restore the vault. Okkey cannot show it again.
+
+After **Finish setup**, **Vault is locked** opens. Enter your master password and choose **Unlock**.
 
 The next account uses **Email confirmation**. With the default `EMAIL_PROVIDER=logger`, read the code from the worker logs:
 

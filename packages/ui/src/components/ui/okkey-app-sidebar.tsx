@@ -1080,7 +1080,7 @@ export type OkkeyAppSidebarProps = {
   /** Replaces workspace switcher dropdown panel (list + actions). */
   workspaceSwitcherDropdown?: React.ReactNode;
   /**
-   * When set, the workspace header is a nav link (no dropdown) — e.g. self-hosted single workspace → `/items`.
+   * When set, the workspace header is a nav link (no dropdown) — e.g. self-hosted single workspace → `/settings/main`.
    * Uses `workspaceSwitcherLink` or falls back to `workspaceNavLink`.
    */
   workspaceSwitcherTo?: string;

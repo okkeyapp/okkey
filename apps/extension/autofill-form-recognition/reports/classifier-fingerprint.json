@@ -1,25 +1,25 @@
 {
-  "sha256": "5ddc82bf0efad26f325ddb55d955515525f4de32b89d240a03337a93d113388d",
+  "sha256": "4dedf63d347954c4df6a375e696d4a657ef81cded51f9824b3fef14082b758cf",
   "files": [
     {
-      "path": "/agent/repos/okkey/apps/extension/src/lib/autofillDictionaries.ts",
-      "sha256": "dedbca544c195010bd385d462870be1eaf676baa08c9637e1ea42d6eff463971"
+      "path": "src/lib/autofillDictionaries.ts",
+      "sha256": "30360a699550cc6951e80365f62a53e771fbdd916519302bd6406a8405bad8ac"
     },
     {
-      "path": "/agent/repos/okkey/apps/extension/src/lib/autofillDomLayers.ts",
-      "sha256": "112aac1e59e55b7d6ee51740c93a276a4378a06d1500f00284b091f958036339"
+      "path": "src/lib/autofillDomLayers.ts",
+      "sha256": "ecfd8aa676b47f17610f711fe9760cd1a7267f5fb7c53e4bee0d08826c0b5681"
     },
     {
-      "path": "/agent/repos/okkey/apps/extension/src/lib/autofillFieldClassify.ts",
-      "sha256": "13cecdeaa5c8a2e0c66936014763c80eaaf82dd1b2a25b7d27dd74619233f5b9"
+      "path": "src/lib/autofillFieldClassify.ts",
+      "sha256": "5f642227d4fb73a38ac417224a26d689f2211f776bdcfe27ab1bb35070534ccf"
     },
     {
-      "path": "/agent/repos/okkey/apps/extension/src/lib/autofillFormDetect.ts",
-      "sha256": "360275a286a21ab069276fff32c0dded5ebef99e7b5372701c6cf83e544ff1e7"
+      "path": "src/lib/autofillFormDetect.ts",
+      "sha256": "c315df1130781d8431da0d3dbaa49d922b94b3c224818e800709b8deca06f988"
     },
     {
-      "path": "/agent/repos/okkey/apps/extension/src/lib/loginFormFields.ts",
-      "sha256": "62181db3e2a588b31b6995e42a256bd2303f16fd9c64ce9a1b245e9fd2355f25"
+      "path": "src/lib/loginFormFields.ts",
+      "sha256": "adbc6a56684b41aa5c0ae82ed61a2001ee060c8150f2ce547cee78eb99148b34"
     }
   ]
 }

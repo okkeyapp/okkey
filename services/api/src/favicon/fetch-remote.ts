@@ -434,11 +434,11 @@ export function primaryHostFromUrls(urls: readonly string[]): string | null {
 
 export function parseFaviconProvider(raw: string | undefined): FaviconProvider {
   const normalized = (raw ?? "").trim().toLowerCase();
-  // Unset or blank is the private default: the API does not learn item domains.
-  if (!normalized || normalized === "off") {
-    return "off";
+  // Unset or blank → direct (API fetches icons from the site origin).
+  if (!normalized || normalized === "direct") {
+    return "direct";
   }
-  if (normalized === "direct" || normalized === "google" || normalized === "client") {
+  if (normalized === "off" || normalized === "google" || normalized === "client") {
     return normalized;
   }
   throw new Error(`FAVICON_PROVIDER must be "off", "direct", "google", or "client", got: ${raw}`);
@@ -1015,7 +1015,7 @@ export async function fetchRemoteFaviconBytes(
   host: string,
   options: FaviconFetchOptions = {},
 ): Promise<FaviconRemoteLookupResult> {
-  const provider = options.provider ?? "off";
+  const provider = options.provider ?? "direct";
   if (!faviconProviderFetchesOnServer(provider)) {
     return { status: "absent" };
   }
@@ -1041,7 +1041,7 @@ export async function fetchRemoteFaviconBytesFromUrls(
   urls: readonly string[],
   options: FaviconFetchOptions = {},
 ): Promise<FaviconRemoteLookupResult> {
-  const provider = options.provider ?? "off";
+  const provider = options.provider ?? "direct";
   if (!faviconProviderFetchesOnServer(provider)) {
     return { status: "absent" };
   }

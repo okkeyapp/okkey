@@ -11,9 +11,13 @@ import {
 import {
   applySimpleMaska,
   digitsOnly,
+  formatCardExpiryYearForInput,
   loginIdentifierPriorityFromHints,
+  looksLikeFullPersonName,
   otpValuesForFields,
+  parseCardExpiryParts,
   resolveFillValueForInput,
+  resolvePersonNamePartForKind,
 } from "./loginFormFields.ts";
 
 describe("classifyLoginInput email heuristics", () => {
@@ -221,6 +225,22 @@ describe("classifyAutofillInput non-login types", () => {
     assert.equal(classifyAutofillInput({ type: "text", name: "cardExpiry" }), "cc-exp");
     assert.equal(classifyAutofillInput({ type: "text", autocomplete: "cc-name" }), "cc-name");
     assert.equal(
+      classifyAutofillInput({ type: "text", autocomplete: "cc-exp-month", name: "expMonth" }),
+      "cc-exp-month",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", autocomplete: "cc-exp-year", name: "expYear" }),
+      "cc-exp-year",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "exp_month", labelText: "Expiry month" }),
+      "cc-exp-month",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "exp_year", labelText: "Expiry year", placeholder: "YY" }),
+      "cc-exp-year",
+    );
+    assert.equal(
       classifyAutofillInput({
         type: "text",
         name: "cardNumber",
@@ -281,6 +301,11 @@ describe("classifyAutofillInput non-login types", () => {
     assert.equal(classifyAutofillInput({ type: "text", name: "db_host" }), "db-server");
     assert.equal(classifyAutofillInput({ type: "text", name: "database" }), "db-name");
     assert.equal(classifyAutofillInput({ type: "password", name: "db_password" }), "db-password");
+    // Label «User» must not beat name=db_user → db-username.
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "db_user", labelText: "User" }),
+      "db-username",
+    );
     assert.equal(classifyAutofillInput({ type: "text", name: "walletAddress" }), "crypto-address");
   });
 
@@ -546,6 +571,19 @@ describe("maska-aware credit card fill formatting", () => {
     assert.equal(resolveFillValueForInput(withMask(""), "4111111111111111"), "4111111111111111");
   });
 
+  it("classifies combined pay.html cc-exp (placeholder MM/YY) as cc-exp, not year", () => {
+    assert.equal(
+      classifyAutofillInput({
+        type: "text",
+        name: "cc-exp",
+        id: "cc-exp",
+        autocomplete: "cc-exp",
+        placeholder: "MM/YY",
+      }),
+      "cc-exp",
+    );
+  });
+
   it("classifies Robokassa validTo / cvc fields for deferred fill", () => {
     assert.equal(
       classifyAutofillInput({
@@ -598,6 +636,102 @@ describe("maska-aware credit card fill formatting", () => {
         placeholder: "mm/yy",
       }),
       "cc-exp",
+    );
+  });
+});
+
+describe("card expiry month/year split", () => {
+  it("parses combined expiry strings", () => {
+    assert.deepEqual(parseCardExpiryParts("12 / 28"), { month: "12", year: "28" });
+    assert.deepEqual(parseCardExpiryParts("12/2028"), { month: "12", year: "2028" });
+    assert.deepEqual(parseCardExpiryParts("12-28"), { month: "12", year: "28" });
+  });
+
+  it("adapts year to maxlength / placeholder", () => {
+    assert.equal(
+      formatCardExpiryYearForInput("28", { maxLength: 2, placeholder: "" } as HTMLInputElement),
+      "28",
+    );
+    assert.equal(
+      formatCardExpiryYearForInput("28", { maxLength: 4, placeholder: "YYYY" } as HTMLInputElement),
+      "2028",
+    );
+    assert.equal(
+      formatCardExpiryYearForInput("2028", { maxLength: 2, placeholder: "YY" } as HTMLInputElement),
+      "28",
+    );
+  });
+});
+
+describe("person name part resolution for given-name", () => {
+  it("returns only the given token when vault given-name holds full FIO", () => {
+    assert.equal(looksLikeFullPersonName("Petr Sergeevich Sidorov"), true);
+    assert.equal(
+      resolvePersonNamePartForKind("given-name", {
+        "given-name": "Petr Sergeevich Sidorov",
+        "family-name": "Sidorov",
+        name: "Petr Sergeevich Sidorov",
+      }),
+      "Petr",
+    );
+    assert.equal(
+      resolvePersonNamePartForKind("given-name", {
+        "given-name": "Пётр Сергеевич Сидоров",
+        "family-name": "Сидоров",
+        name: "Пётр Сергеевич Сидоров",
+      }),
+      "Пётр",
+    );
+    assert.equal(
+      resolvePersonNamePartForKind("family-name", {
+        "given-name": "Petr Sergeevich Sidorov",
+        "family-name": "Sidorov",
+        name: "Petr Sergeevich Sidorov",
+      }),
+      "Sidorov",
+    );
+    assert.equal(
+      resolvePersonNamePartForKind("given-name", {
+        "given-name": "Petr",
+        "family-name": "Sidorov",
+      }),
+      "Petr",
+    );
+  });
+
+  it("keeps compound given-name Mary Ann and does not append family", () => {
+    assert.equal(
+      looksLikeFullPersonName("Mary Ann", {
+        "given-name": "Mary Ann",
+        "family-name": "Baker",
+        name: "Mary Ann Baker",
+      }),
+      false,
+    );
+    assert.equal(
+      resolvePersonNamePartForKind("given-name", {
+        "given-name": "Mary Ann",
+        "family-name": "Baker",
+        name: "Mary Ann Baker",
+      }),
+      "Mary Ann",
+    );
+  });
+});
+
+describe("First / Last name labels vs full name", () => {
+  it("classifies First name / Last name labels as part kinds, not full name", () => {
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "fname", labelText: "First name" }),
+      "given-name",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "lname", labelText: "Last name" }),
+      "family-name",
+    );
+    assert.equal(
+      classifyAutofillInput({ type: "text", name: "mname", labelText: "Middle name" }),
+      "additional-name",
     );
   });
 });

@@ -1,6 +1,6 @@
 # Contributing
 
-Okkey accepts bug fixes, tests, and documentation in this public repository. Pull requests use [Conventional Commits](https://www.conventionalcommits.org/) so release notes can be generated from them. See [CHANGELOG.md](CHANGELOG.md).
+Okkey accepts bug fixes, tests, and documentation in this public repository. Pull requests use [Conventional Commits](https://www.conventionalcommits.org/) so release notes can be drafted from them; [CHANGELOG.md](CHANGELOG.md) is filled from the approved `docs/releases/v<version>.md` file, not from raw commit titles.
 
 Be kind to other people in the project. [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) is the community standard. Report vulnerabilities in private, using [SECURITY.md](SECURITY.md). Do not open a public issue for a vulnerability.
 

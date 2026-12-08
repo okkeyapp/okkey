@@ -727,6 +727,7 @@ export {
   migrateItemPlaintextV1ToV2,
   validateItemPlaintextV2,
   normalizeItemPlaintextV2,
+  normalizeFieldValue,
   parseUrlAutofillScope,
   createItemDeleteTombstoneV2,
   createItemPurgeTombstoneV2,

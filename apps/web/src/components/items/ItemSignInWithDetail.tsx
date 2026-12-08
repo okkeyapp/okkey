@@ -1,5 +1,9 @@
 import type { WebMessageValues } from "@okkey/i18n";
-import { clearLinkedAccountItemId, resolveLinkedAccountItem } from "@okkey/vault-ui";
+import {
+  applyLinkedAccountItemIds,
+  readLinkedAccountItemIds,
+  resolveLinkedAccountItem,
+} from "@okkey/vault-ui";
 import { Button, cn, mutedSurfaceHoverBgClassName } from "@okkey/ui";
 import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -16,19 +20,20 @@ type ItemSignInWithDetailProps = {
   t: (messageKey: string, values?: WebMessageValues) => string;
   itemId: string;
   linkedAccountItemId: string | undefined;
+  linkedAccountItemIds?: readonly string[];
   canEdit: boolean;
 };
 
-export default function ItemSignInWithDetail({
+function LinkedAccountChip({
   t,
-  itemId,
   linkedAccountItemId,
-  canEdit,
-}: ItemSignInWithDetailProps) {
+}: {
+  t: (messageKey: string, values?: WebMessageValues) => string;
+  linkedAccountItemId: string;
+}) {
   const { accessToken } = useAuthVault();
-  const { getItemById, updateItemQuiet, records } = useWorkspaceItems();
+  const { getItemById, records } = useWorkspaceItems();
   const [, setSearchParams] = useSearchParams();
-  const [clearing, setClearing] = useState(false);
 
   const resolution = useMemo(
     () => resolveLinkedAccountItem(linkedAccountItemId, getItemById),
@@ -79,31 +84,94 @@ export default function ItemSignInWithDetail({
     );
   }, [resolution, setSearchParams]);
 
+  if (resolution.status === "lost") {
+    return (
+      <span className="text-sm text-muted-foreground">{t("web.items.detail.signInWith.linkLost")}</span>
+    );
+  }
+
+  if (resolution.status !== "ok") {
+    return null;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={openLinkedItem}
+      className={cn(
+        "inline-flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm text-foreground",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        mutedSurfaceHoverBgClassName,
+      )}
+      aria-label={t("web.items.detail.signInWith.openAria", { title: resolution.item.title })}
+    >
+      <ItemRecordFavicon
+        categoryId="login"
+        title={resolution.item.title}
+        faviconId={linkedFaviconId}
+        previewImageSrc={faviconUrl.imageSrc ?? clientIconSrc}
+        previewLoading={faviconUrl.loading}
+        size={20}
+        alt=""
+      />
+      <span className="min-w-0 truncate font-medium">{resolution.item.title}</span>
+    </button>
+  );
+}
+
+export default function ItemSignInWithDetail({
+  t,
+  itemId,
+  linkedAccountItemId,
+  linkedAccountItemIds,
+  canEdit,
+}: ItemSignInWithDetailProps) {
+  const { getItemById, updateItemQuiet } = useWorkspaceItems();
+  const [clearing, setClearing] = useState(false);
+
+  const ids = useMemo(
+    () =>
+      readLinkedAccountItemIds({
+        linkedAccountItemId,
+        linkedAccountItemIds: linkedAccountItemIds ? [...linkedAccountItemIds] : undefined,
+      }),
+    [linkedAccountItemId, linkedAccountItemIds],
+  );
+
   const handleClear = useCallback(async () => {
     const current = getItemById(itemId);
-    if (!current?.linkedAccountItemId || clearing) {
+    if (!current || clearing) {
+      return;
+    }
+    if (readLinkedAccountItemIds(current).length === 0) {
       return;
     }
     setClearing(true);
     try {
-      await updateItemQuiet(clearLinkedAccountItemId(current));
+      await updateItemQuiet(applyLinkedAccountItemIds(current, []));
     } finally {
       setClearing(false);
     }
   }, [clearing, getItemById, itemId, updateItemQuiet]);
 
-  if (resolution.status === "none") {
+  if (ids.length === 0) {
     return null;
   }
 
-  if (resolution.status === "lost") {
-    return (
-      <div className="flex flex-wrap items-center gap-3 py-2">
+  const hasLostLink = ids.some((id) => resolveLinkedAccountItem(id, getItemById).status === "lost");
+
+  return (
+    <div className="flex flex-col gap-2 py-2">
+      <div className="flex flex-wrap items-center gap-3">
         <span className="shrink-0 text-sm font-medium text-foreground">
           {t("web.newItemPopup.signInWith.label")}
         </span>
-        <span className="text-sm text-muted-foreground">{t("web.items.detail.signInWith.linkLost")}</span>
-        {canEdit ? (
+        {ids.map((id) => (
+          <LinkedAccountChip key={id} t={t} linkedAccountItemId={id} />
+        ))}
+      </div>
+      {hasLostLink && canEdit ? (
+        <div>
           <Button
             type="button"
             variant="secondary"
@@ -115,37 +183,8 @@ export default function ItemSignInWithDetail({
           >
             {t("web.items.detail.signInWith.clear")}
           </Button>
-        ) : null}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-3 py-2">
-      <span className="shrink-0 text-sm font-medium text-foreground">
-        {t("web.newItemPopup.signInWith.label")}
-      </span>
-      <button
-        type="button"
-        onClick={openLinkedItem}
-        className={cn(
-          "inline-flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm text-foreground",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-          mutedSurfaceHoverBgClassName,
-        )}
-        aria-label={t("web.items.detail.signInWith.openAria", { title: resolution.item.title })}
-      >
-        <ItemRecordFavicon
-          categoryId="login"
-          title={resolution.item.title}
-          faviconId={linkedFaviconId}
-          previewImageSrc={faviconUrl.imageSrc ?? clientIconSrc}
-          previewLoading={faviconUrl.loading}
-          size={20}
-          alt=""
-        />
-        <span className="min-w-0 truncate font-medium">{resolution.item.title}</span>
-      </button>
+        </div>
+      ) : null}
     </div>
   );
 }

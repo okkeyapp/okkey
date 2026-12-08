@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Fixture Nested Form Login</title></head>
+  <body>
+    <h1>Sign in</h1>
+    <!--
+      HTML parser ignores nested <form> start tags and the inner </form> closes the outer form.
+      After parse: #user + #q stay in #outer; #pass is an orphan sibling outside any form.
+    -->
+    <form id="outer">
+      <label for="user">Username</label>
+      <input id="user" name="username" type="text" autocomplete="username" />
+      <form id="inner">
+        <label for="q">Search</label>
+        <input id="q" name="q" type="search" autocomplete="off" />
+      </form>
+      <label for="pass">Password</label>
+      <input id="pass" name="password" type="password" autocomplete="current-password" />
+      <button type="submit">Sign in</button>
+    </form>
+    <script>
+      // Keep values visible after autofill in fixture/QA pages (no navigation wipe).
+      // After nested-form parse the remaining form is still #outer (password is orphan).
+      document.getElementById("outer")?.addEventListener("submit", (event) => {
+        event.preventDefault();
+      });
+    </script>
+  </body>
+</html>

@@ -20,6 +20,7 @@ const ScrollArea = React.forwardRef<
       {children}
     </ScrollAreaPrimitive.ScrollAreaViewport>
     <ScrollBar />
+    <ScrollBar orientation="horizontal" />
     <ScrollAreaPrimitive.ScrollAreaCorner />
   </ScrollAreaPrimitive.ScrollArea>
 ));

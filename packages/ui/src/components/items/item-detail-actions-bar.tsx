@@ -202,11 +202,22 @@ const iconGroupButtonClassName = cn(
   "!size-9 !min-h-9 !min-w-9",
 );
 
+/**
+ * Favorite is first in the ControlGroup but wrapped by Tooltip — set seam radius on the
+ * button itself. Use a single `border-radius` shorthand so `rounded-md` from size variants
+ * cannot win via twMerge (split rounded-l / rounded-r utilities).
+ */
+const favoriteGroupButtonClassName = cn(iconGroupButtonClassName, "![border-radius:6px_0_0_6px]");
+
 const actionsTextButtonClassName = cn(
   buttonVariants({ variant: "outline", size: "sm" }),
   controlGroupItemFixedClassName,
   "!h-9 gap-2 shrink-0 px-3",
 );
+
+/** Actions is last (or only) — DropdownMenu wraps the trigger, so seam radius lives on the button. */
+const actionsGroupButtonEndClassName = cn(actionsTextButtonClassName, "![border-radius:0_6px_6px_0]");
+const actionsGroupButtonOnlyClassName = cn(actionsTextButtonClassName, "![border-radius:6px]");
 
 const openWebsiteButtonClassName = cn(
   buttonVariants({ variant: "default", size: "sm" }),
@@ -386,7 +397,7 @@ export function ItemDetailActionsBar({
                       type="button"
                       variant="outline"
                       size="icon"
-                      className={iconGroupButtonClassName}
+                      className={favoriteGroupButtonClassName}
                       aria-label={favoriteTooltip}
                       aria-pressed={favorite}
                       disabled={mutationsLocked}
@@ -402,7 +413,12 @@ export function ItemDetailActionsBar({
           ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" className={actionsTextButtonClassName}>
+              <button
+                type="button"
+                className={
+                  showMenuFavorite ? actionsGroupButtonEndClassName : actionsGroupButtonOnlyClassName
+                }
+              >
                 <span>{t("web.items.list.actions")}</span>
                 <MoreVerticalIcon />
               </button>

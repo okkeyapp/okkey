@@ -37,6 +37,8 @@ export function isKeyFormFieldFilled(field: KeyFormEditorField): boolean {
   switch (field.type) {
     case "file":
       return parseKeyFieldFileValue(raw) !== null;
+    case "item":
+      return raw.trim().length > 0;
     case "recovery-codes":
       return hasRecoveryCodesContent(raw);
     case "address":
@@ -60,6 +62,8 @@ export function isItemFieldFilled(field: ItemFieldV2): boolean {
       return field.value.note.trim().length > 0;
     case "file":
       return Boolean(field.value.attachmentId?.trim());
+    case "item":
+      return Boolean(field.value.itemId?.trim());
     case "unknown":
       if (field.value.declaredType === "recovery-codes") {
         return hasRecoveryCodesContent(coerceRecoveryCodesRawToFormValue(field.value.raw));

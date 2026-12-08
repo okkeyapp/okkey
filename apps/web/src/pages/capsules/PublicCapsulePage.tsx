@@ -30,7 +30,7 @@ import workspaceCapsulesModule from "@okkey-enterprise/workspace-capsules";
 
 const capsulePanelClassName = cn(
   "w-full rounded-3xl bg-background text-foreground",
-  "shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.35)]",
+  "shadow-[0_1px_3px_rgba(0,0,0,0.1)] dark:shadow-none",
 );
 
 type PasswordErrorKey =

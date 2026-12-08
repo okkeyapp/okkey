@@ -10,6 +10,7 @@ import {
   downloadKeyFieldFileAttachment,
   isLoginOrPasswordCopyField,
   loginItemMatchesTab,
+  type ExtensionItemListRecord,
   type WorkspaceFolderNode,
 } from "@okkey/vault";
 import {
@@ -33,8 +34,10 @@ import {
 import { useClientWebsiteIconSrc } from "../../lib/useFaviconProvider";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { WebLocale } from "@okkey/i18n";
+import { toast } from "sonner";
 
 import { AUTOFILL_MSG } from "../../lib/autofillMessages";
+import { confirmUnfamiliarUrlCopy } from "../../lib/extensionCopyGuardConfirm";
 import { copyTextWithExtensionClipboardPolicy } from "../../lib/extensionClipboard";
 import { readActiveTabUrl } from "../../lib/deepLinks";
 import {
@@ -44,6 +47,7 @@ import {
 import { readExtensionDevicePrefs } from "../../lib/extensionVaultSession";
 import { useRadixScrollAreaScrolled } from "../../lib/useRadixScrollAreaScrolled";
 import { ExtensionItemFolderAssignControl } from "./ExtensionItemFolderAssignControl";
+import { ExtensionItemRecordFieldView } from "./ExtensionItemRecordFieldView";
 
 type ExtensionItemDetailPaneProps = {
   item: ItemPlaintextV2;
@@ -56,6 +60,10 @@ type ExtensionItemDetailPaneProps = {
   apiBaseUrl: string;
   accessToken: string;
   vaultKey: Uint8Array | null | undefined;
+  /** Lookup vault keys for linked item favicons (may differ from the open item). */
+  resolveVaultKey: (vaultId: string) => Uint8Array | null | undefined;
+  /** All unlocked list records for resolving `item` field links. */
+  itemRecords: readonly ExtensionItemListRecord[];
   locale: WebLocale;
   userId: string;
   favorite: boolean;
@@ -74,6 +82,7 @@ type ExtensionItemDetailPaneProps = {
   onAssignFolder: (folderId: string | null) => Promise<void>;
   onCreateFolder: (label: string) => Promise<string>;
   onOpenInWeb: () => void;
+  onOpenLinkedItem: (itemId: string) => void;
   t: (key: string, values?: Record<string, string | number | boolean>) => string;
 };
 
@@ -93,6 +102,8 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     apiBaseUrl,
     accessToken,
     vaultKey,
+    resolveVaultKey,
+    itemRecords,
     locale,
     userId,
     favorite,
@@ -110,6 +121,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     onAssignFolder,
     onCreateFolder,
     onOpenInWeb,
+    onOpenLinkedItem,
     t,
   } = props;
   const mutationsLocked = Boolean(actionsDisabledReason);
@@ -305,7 +317,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
             </div>
 
             <KeyFormEditor
-              key={item.itemId}
+              key={`${item.itemId}:${item.updatedAtMs}`}
               mode="view"
               initialSections={formSections}
               fieldTypes={keyFormFieldTypes}
@@ -313,6 +325,18 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
               countryLocale={locale}
               onFileOpen={handleFileOpen}
               onCopyText={handleCopyAction}
+              renderItemField={(props) => (
+                <ExtensionItemRecordFieldView
+                  {...props}
+                  t={t}
+                  records={itemRecords}
+                  onOpenItem={onOpenLinkedItem}
+                  apiBaseUrl={apiBaseUrl}
+                  accessToken={accessToken}
+                  resolveVaultKey={resolveVaultKey}
+                  excludeItemId={item.itemId}
+                />
+              )}
             />
 
             <ItemDetailSavePath
@@ -372,9 +396,16 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         onCopy={() => {
           const text = copyGuardText;
           setCopyGuardText(null);
-          if (text) {
-            void copyWithPolicy(text);
+          if (!text) {
+            return;
           }
+          void confirmUnfamiliarUrlCopy({
+            text,
+            copy: copyWithPolicy,
+            onSuccess: () => {
+              toast.success(t("extension.vault.copied"));
+            },
+          });
         }}
       />
     </div>

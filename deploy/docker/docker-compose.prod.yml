@@ -148,13 +148,15 @@ services:
       OKKEY_UPDATE_CORE_FEED_URL: ${OKKEY_UPDATE_CORE_FEED_URL:-${OKKEY_UPDATE_FEED_URL:-}}
       OKKEY_UPDATE_ENTERPRISE_FEED_URL: ${OKKEY_UPDATE_ENTERPRISE_FEED_URL:-}
       OKKEY_UPDATE_ISOLATED: ${OKKEY_UPDATE_ISOLATED:-false}
+      # Empty uses the built-in default core-release public key (same resolver as update-agent).
+      OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_UPDATE_AGENT_URL: http://update-agent:8090
       OKKEY_UPDATE_AGENT_TOKEN: ${OKKEY_UPDATE_AGENT_TOKEN:-}
       # 0 = ignore X-Forwarded-For (TCP peer). Set 1 when api sits behind deploy/docker/proxy nginx.
       # Keep the host publish on 127.0.0.1 so a forged XFF cannot hit the API from the LAN/WAN.
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
       GEOIP_ENABLED: ${GEOIP_ENABLED:-false}
-      FAVICON_PROVIDER: ${FAVICON_PROVIDER:-off}
+      FAVICON_PROVIDER: ${FAVICON_PROVIDER:-direct}
     ports:
       # Loopback only — browsers use OKKEY_API_PUBLIC_URL; proxy overlay reaches api:4000 on the Docker network.
       - "127.0.0.1:${API_PORT:-4000}:4000"
@@ -260,6 +262,7 @@ services:
     environment:
       NODE_ENV: production
       OKKEY_UPDATE_AGENT_TOKEN: ${OKKEY_UPDATE_AGENT_TOKEN:-}
+      # Empty uses the built-in default core-release public key in the agent image.
       OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_VERSION: ${OKKEY_IMAGE_TAG:-1.0.0-beta.4}

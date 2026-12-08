@@ -110,25 +110,25 @@ test("POST /favicon/preview is disabled without reading urls when the provider i
   assert.equal(fetched, false);
 });
 
-test("GET /favicon/config reports off by default and direct when opted in", async () => {
-  const off = new MockResponse();
-  await createItemFaviconConfigRoute(new ItemFaviconService())({
-    requestId: "req-config-off",
-    req: { method: "GET", url: "/favicon/config", headers: {} } as IncomingMessage,
-    res: off as unknown as ServerResponse,
-    params: {},
-  });
-  assert.equal(off.statusCode, 200);
-  assert.equal(JSON.parse(off.body.toString()).provider, "off");
-
+test("GET /favicon/config reports direct by default and off when disabled", async () => {
   const direct = new MockResponse();
-  await createItemFaviconConfigRoute(new ItemFaviconService({ provider: "direct" }))({
+  await createItemFaviconConfigRoute(new ItemFaviconService())({
     requestId: "req-config-direct",
     req: { method: "GET", url: "/favicon/config", headers: {} } as IncomingMessage,
     res: direct as unknown as ServerResponse,
     params: {},
   });
+  assert.equal(direct.statusCode, 200);
   assert.equal(JSON.parse(direct.body.toString()).provider, "direct");
+
+  const off = new MockResponse();
+  await createItemFaviconConfigRoute(new ItemFaviconService({ provider: "off" }))({
+    requestId: "req-config-off",
+    req: { method: "GET", url: "/favicon/config", headers: {} } as IncomingMessage,
+    res: off as unknown as ServerResponse,
+    params: {},
+  });
+  assert.equal(JSON.parse(off.body.toString()).provider, "off");
 });
 
 test("POST /favicon/preview returns 401 without auth", async () => {

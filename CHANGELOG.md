@@ -1,17 +1,20 @@
 # Changelog
 
-All notable changes are generated from the same source as GitHub Release notes
-(`scripts/generate-release-notes.mjs` + `docs/release-notes.template.md`).
-Do not edit AUTO blocks by hand; edit outside markers or re-run after human review.
+All notable changes come from the approved English release notes in
+`docs/releases/v<version>.md` (same source as GitHub Release text). Draft with
+`scripts/generate-release-notes.mjs`, review the file, then sync with
+`--changelog`. Do not edit `AUTO:BEGIN` / `AUTO:END` blocks by hand.
 
 To draft notes for the next tag:
 
 ```bash
 node scripts/generate-release-notes.mjs --from v1.0.0-beta.3 --version 1.0.0-beta.4
+node scripts/generate-release-notes.mjs --version 1.0.0-beta.4 --changelog
 ```
 
-This writes `docs/releases/v1.0.0-beta.4.md` and updates the AUTO block for that version.
-Do **not** publish a GitHub Release or push a git tag from this script.
+The first command writes `docs/releases/v1.0.0-beta.4.md` only. The second inserts
+Highlights through Under the hood into this file. Do **not** publish a GitHub
+Release or push a git tag from this script.
 
 <a id="v1.0.0-beta.4"></a>
 
@@ -51,7 +54,10 @@ Public beta after v1.0.0-beta.3. The browser extension is not part of this conta
 - Drop `libssl3` from api/worker runtime images ([#412](https://github.com/okkeyapp/okkey/pull/412)).
 - Align cosign verify image refs with Compose precedence; verify image signatures in the update agent ([#391](https://github.com/okkeyapp/okkey/pull/391), [#394](https://github.com/okkeyapp/okkey/pull/394)).
 - Pin and bump web/edge nginx Alpine images (including 1.30.8 for the optional self-host proxy) ([#365](https://github.com/okkeyapp/okkey/pull/365), [#451](https://github.com/okkeyapp/okkey/pull/451), [#441](https://github.com/okkeyapp/okkey/pull/441), [#452](https://github.com/okkeyapp/okkey/pull/452)).
+- Refresh OpenSSL (`libssl3`, `libcrypto3`) and busybox packages in the web runtime image; nginx stays 1.30.8 ([#464](https://github.com/okkeyapp/okkey/pull/464)).
 - Docker Compose install defaults and published images pin `OKKEY_REF=v1.0.0-beta.4` and `OKKEY_IMAGE_TAG=1.0.0-beta.4`.
+- If the trusted public key for core update packages has changed, replace `OKKEY_UPDATE_TRUSTED_PUBLIC_KEY` in the installation `.env` before applying a core package signed with the new key, then recreate `api` and `update-agent` with `docker compose -p okkey -f docker-compose.prod.yml --env-file .env up -d api update-agent`. A plain restart does not reload `.env`. A package signed with the previous key is not accepted after the replacement.
+- The public key for verifying core update packages is now built in; an empty `OKKEY_UPDATE_TRUSTED_PUBLIC_KEY` uses it and a non-empty value overrides it. Installs upgrading from 1.0.0-beta.3 with the previous key in `.env` must clear it or set the new key, then recreate `api` and `update-agent` ([#485](https://github.com/okkeyapp/okkey/pull/485)).
 
 ### Extension (not in the container release)
 

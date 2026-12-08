@@ -5,7 +5,7 @@
  *     1.1.0 1.0.0-beta.2 /tmp/okkey-update
  *
  * Serve `/tmp/okkey-update` over HTTP and set OKKEY_UPDATE_CORE_FEED_URL to the feed file.
- * Set OKKEY_UPDATE_TRUSTED_PUBLIC_KEY to the printed public key.
+ * Set OKKEY_UPDATE_TRUSTED_PUBLIC_KEY to the printed public key (overrides the built-in default).
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";

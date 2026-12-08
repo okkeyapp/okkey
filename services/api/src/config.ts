@@ -29,6 +29,10 @@ import {
 } from "./email/http-api-inline-mode.ts";
 import { parseFaviconProvider, type FaviconProvider } from "./favicon/fetch-remote.ts";
 import { resolveCoreUpdateFeedUrl } from "./system-updates/core-feed.ts";
+import {
+  CORE_UPDATE_TRUSTED_PUBLIC_KEY_ENV,
+  resolveTrustedCorePublicKey,
+} from "./system-updates/trusted-key.ts";
 
 type NodeEnv = "development" | "test" | "production";
 type EmailProvider = "logger" | "smtp" | "http-api" | "ses";
@@ -93,6 +97,12 @@ export interface ApiConfig {
   /** Base URL of the dedicated update agent. Empty disables apply. */
   updateAgentUrl: string;
   updateAgentToken: string;
+  /**
+   * Ed25519 SPKI public key used to verify signed core offline packages.
+   * Resolved from OKKEY_UPDATE_TRUSTED_PUBLIC_KEY, or the built-in default when
+   * that env value is empty. Same resolution as the update agent.
+   */
+  updateTrustedPublicKey: string;
   /**
    * Plan assigned to newly created workspaces (catalog / billing display).
    * Always FREE. Self-hosted paid features unlock from loaded modules, not this column.
@@ -589,6 +599,9 @@ export function loadConfig(): ApiConfig {
     updateIsolated: parseBoolean(process.env.OKKEY_UPDATE_ISOLATED, false),
     updateAgentUrl: (process.env.OKKEY_UPDATE_AGENT_URL ?? "").trim(),
     updateAgentToken: (process.env.OKKEY_UPDATE_AGENT_TOKEN ?? "").trim(),
+    updateTrustedPublicKey: resolveTrustedCorePublicKey(
+      process.env[CORE_UPDATE_TRUSTED_PUBLIC_KEY_ENV],
+    ),
     defaultWorkspacePlanTier,
     port: parsePort(process.env.PORT),
     logLevel: process.env.LOG_LEVEL ?? "info",

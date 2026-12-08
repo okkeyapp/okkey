@@ -38,6 +38,8 @@ export type KeyFormEditorMessages = {
   disableMask: string;
   enableFullTextCopy: string;
   disableFullTextCopy: string;
+  enableRichTextEditor: string;
+  disableRichTextEditor: string;
   selectNoOptions: string;
   enterSelectEdit: string;
   exitSelectEdit: string;
@@ -53,6 +55,8 @@ export type KeyFormEditorMessages = {
   allCodesUsed: string;
   addUrl: string;
   addTotp: string;
+  addAccount: string;
+  addSignInWith: string;
   sectionTitlePlaceholder: string;
   editSectionTitleAria: string;
   recoveryCodesPlaceholder: string;
@@ -67,6 +71,7 @@ export type KeyFormEditorMessages = {
     cryptoWallet: string;
     personalWork: string;
     vehicleInsurance: string;
+    signInWith: string;
   };
   cardExpiryExpired: string;
   apiTypeOptions: {
@@ -313,6 +318,8 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
     disableMask: t("web.keyForm.disableMask"),
     enableFullTextCopy: t("web.keyForm.enableFullTextCopy"),
     disableFullTextCopy: t("web.keyForm.disableFullTextCopy"),
+    enableRichTextEditor: t("web.keyForm.enableRichTextEditor"),
+    disableRichTextEditor: t("web.keyForm.disableRichTextEditor"),
     selectNoOptions: t("web.keyForm.select.noOptions"),
     enterSelectEdit: t("web.keyForm.select.enterEdit"),
     exitSelectEdit: t("web.keyForm.select.exitEdit"),
@@ -328,6 +335,8 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
     allCodesUsed: t("web.keyForm.allCodesUsed"),
     addUrl: t("web.keyForm.addUrl"),
     addTotp: t("web.keyForm.addTotp"),
+    addAccount: t("web.keyForm.addAccount"),
+    addSignInWith: t("web.keyForm.addSignInWith"),
     sectionTitlePlaceholder: t("web.keyForm.sectionTitlePlaceholder"),
     editSectionTitleAria: t("web.keyForm.editSectionTitleAria"),
     recoveryCodesPlaceholder: t("web.keyForm.recoveryCodesPlaceholder"),
@@ -357,6 +366,7 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
       cryptoWallet: t("web.keyForm.sectionTitles.cryptoWallet"),
       personalWork: t("web.keyForm.sectionTitles.personalWork"),
       vehicleInsurance: t("web.keyForm.sectionTitles.vehicleInsurance"),
+      signInWith: t("web.keyForm.sectionTitles.signInWith"),
     },
     cardExpiryExpired: t("web.keyForm.cardExpiryExpired"),
     apiTypeOptions: {
