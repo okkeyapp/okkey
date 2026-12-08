@@ -1,0 +1,158 @@
+# Build a signed core offline package with OKKEY_CORE_RELEASE_SIGNING_KEY and
+# verify it against the embedded default trusted public key.
+# Never publishes a release or moves tags. Uploads the signed package as an artifact.
+#
+# Prefer workflow_dispatch when the PR run cannot read the signing secret
+# (for example forks). Same-repository PRs normally receive the secret.
+name: Verify core release signing
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "services/api/src/system-updates/**"
+      - "services/api/test/trusted-key.test.ts"
+      - ".github/workflows/verify-core-release-signing.yml"
+      - "scripts/test/verify-core-release-signing.test.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  sign-and-verify:
+    name: sign-and-verify-core-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "25"
+
+      - name: Require core release signing key
+        id: require-key
+        env:
+          OKKEY_CORE_RELEASE_SIGNING_KEY: ${{ secrets.OKKEY_CORE_RELEASE_SIGNING_KEY }}
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${OKKEY_CORE_RELEASE_SIGNING_KEY//[[:space:]]/}" ]]; then
+            if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+              echo "::error::Secret OKKEY_CORE_RELEASE_SIGNING_KEY is not set. Refusing to build an unsigned core update package."
+              exit 1
+            fi
+            echo "::warning::Secret OKKEY_CORE_RELEASE_SIGNING_KEY is not available to this pull_request run. Skipping signed-package build. Re-run via workflow_dispatch on this branch once the secret is available."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build and sign a test core offline package
+        if: steps.require-key.outputs.available == 'true'
+        id: build
+        env:
+          OKKEY_CORE_RELEASE_SIGNING_KEY: ${{ secrets.OKKEY_CORE_RELEASE_SIGNING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${OKKEY_CORE_RELEASE_SIGNING_KEY//[[:space:]]/}" ]]; then
+            echo "::error::Secret OKKEY_CORE_RELEASE_SIGNING_KEY is not set. Refusing to build an unsigned core update package."
+            exit 1
+          fi
+          OUT="${RUNNER_TEMP}/core-update-signing-test"
+          mkdir -p "${OUT}"
+          VERSION="0.0.0-ci.signing"
+          PACKAGE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/okkey-${VERSION}.okpkg"
+          node --experimental-strip-types services/api/src/system-updates/build-core-release-package.ts \
+            --version "${VERSION}" \
+            --package-url "${PACKAGE_URL}" \
+            --repository "${GITHUB_REPOSITORY}" \
+            --current-latest "1.0.0" \
+            --summary "CI signing verification package (not a release)" \
+            --released-at "2026-12-06T00:00:00.000Z" \
+            --out "${OUT}"
+          PKG="${OUT}/okkey-${VERSION}.okpkg"
+          if [[ ! -f "${PKG}" ]]; then
+            echo "signed package is missing" >&2
+            exit 1
+          fi
+          echo "package_path=${PKG}" >> "$GITHUB_OUTPUT"
+          echo "package_name=okkey-${VERSION}.okpkg" >> "$GITHUB_OUTPUT"
+          echo "out_dir=${OUT}" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the artifact against the embedded default public key
+        if: steps.require-key.outputs.available == 'true'
+        env:
+          PACKAGE_PATH: ${{ steps.build.outputs.package_path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types <<'NODE'
+          import { readFileSync } from "node:fs";
+          import {
+            resolveTrustedCorePublicKey,
+            DEFAULT_CORE_UPDATE_TRUSTED_PUBLIC_KEY_SHA256,
+            fingerprintPublicKeyPem,
+            assertDefaultTrustedCorePublicKey,
+          } from "./services/api/src/system-updates/trusted-key.ts";
+          import { verifyOfflinePackage } from "./services/api/src/system-updates/package-format.ts";
+
+          assertDefaultTrustedCorePublicKey();
+          const trusted = resolveTrustedCorePublicKey("");
+          const fingerprint = fingerprintPublicKeyPem(trusted);
+          if (fingerprint !== DEFAULT_CORE_UPDATE_TRUSTED_PUBLIC_KEY_SHA256) {
+            throw new Error(`unexpected default fingerprint: ${fingerprint}`);
+          }
+          const packagePath = process.env.PACKAGE_PATH;
+          if (!packagePath) {
+            throw new Error("PACKAGE_PATH is required");
+          }
+          const document = JSON.parse(readFileSync(packagePath, "utf8"));
+          const verified = verifyOfflinePackage(document, trusted);
+          if (verified.payload.component !== "okkey") {
+            throw new Error(`unexpected component: ${verified.payload.component}`);
+          }
+          process.stdout.write(
+            `Verified ${packagePath} with embedded default key (${fingerprint})\n`,
+          );
+          NODE
+
+      - name: Upload signed test package artifact
+        if: steps.require-key.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-update-signing-test
+          path: |
+            ${{ steps.build.outputs.out_dir }}/okkey-0.0.0-ci.signing.okpkg
+            ${{ steps.build.outputs.out_dir }}/feed.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summarize
+        if: always()
+        env:
+          AVAILABLE: ${{ steps.require-key.outputs.available }}
+          PACKAGE_NAME: ${{ steps.build.outputs.package_name }}
+          COMMIT_SHA: ${{ steps.build.outputs.commit_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Core release signing verification"
+            echo ""
+            if [[ "${AVAILABLE:-false}" != "true" ]]; then
+              echo "- Secret \`OKKEY_CORE_RELEASE_SIGNING_KEY\` was **not available** in this run."
+              echo "- Re-run this workflow with \`workflow_dispatch\` on branch \`${GITHUB_REF_NAME}\` once the secret is configured for the repository."
+              echo "- Commit: \`${GITHUB_SHA}\`"
+            else
+              echo "- Built and verified artifact: \`${PACKAGE_NAME}\`"
+              echo "- Artifact name: \`core-update-signing-test\`"
+              echo "- Commit SHA: \`${COMMIT_SHA}\`"
+              echo "- Verified against the embedded default Ed25519 SPKI public key."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
