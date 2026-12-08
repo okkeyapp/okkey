@@ -200,7 +200,14 @@ const ADDRESS_KEYS = new Set<string>([
   "postal-code",
   "country",
 ]);
-const CC_KEYS = new Set<string>(["cc-number", "cc-exp", "cc-csc", "cc-name"]);
+const CC_KEYS = new Set<string>([
+  "cc-number",
+  "cc-exp",
+  "cc-exp-month",
+  "cc-exp-year",
+  "cc-csc",
+  "cc-name",
+]);
 const BANK_KEYS = new Set<string>([
   "bank-name",
   "bank-account-holder",
@@ -454,7 +461,75 @@ export function extractAutofillValues(
     }
   }
 
+  // Passport / profile full-name: split into given / additional / family when missing,
+  // and replace a multi-token "given-name" that is actually the full FIO.
+  const fullName = map.name?.trim() || "";
+  const givenLooksFull =
+    Boolean(map["given-name"]) &&
+    (/\s/.test(map["given-name"]!) &&
+      (map["given-name"]!.trim() === fullName ||
+        map["given-name"]!.trim().split(/\s+/).length >= 3 ||
+        Boolean(
+          map["family-name"] &&
+            map["given-name"]!.toLowerCase().includes(map["family-name"]!.toLowerCase()),
+        )));
+  if (fullName || givenLooksFull) {
+    const split = splitPersonFullName(givenLooksFull ? map["given-name"]! : fullName);
+    if ((!map["given-name"] || givenLooksFull) && split.given) {
+      map["given-name"] = split.given;
+    }
+    if (!map["additional-name"] && split.additional) {
+      map["additional-name"] = split.additional;
+    }
+    if (!map["family-name"] && split.family) {
+      map["family-name"] = split.family;
+    }
+    if (!map.name && split.given) {
+      map.name = [split.given, split.additional, split.family].filter(Boolean).join(" ");
+    }
+  }
+
   return map;
+}
+
+/** Mask a secret for overlay subtitles (card-style trailing digits). */
+export function maskSecretTrailing(raw: string, visible = 4): string {
+  const compact = raw.replace(/\s+/g, "");
+  if (compact.length < visible) {
+    return compact ? "••••" : "";
+  }
+  return `•••• ${compact.slice(-visible)}`;
+}
+
+/**
+ * Split a full person name into given / additional / family parts.
+ * RU path: «Имя Отчество Фамилия» → given / additional / family.
+ * EN path: «First Last» or «First Middle Last» with the same shape.
+ */
+export function splitPersonFullName(full: string): {
+  given?: string;
+  additional?: string;
+  family?: string;
+} {
+  const parts = full
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) {
+    return {};
+  }
+  if (parts.length === 1) {
+    return { given: parts[0] };
+  }
+  if (parts.length === 2) {
+    return { given: parts[0], family: parts[1] };
+  }
+  return {
+    given: parts[0],
+    additional: parts.slice(1, -1).join(" "),
+    family: parts[parts.length - 1],
+  };
 }
 
 function valueForFocusedKind(
@@ -514,10 +589,23 @@ export function suggestionSubtitleFromValues(
     return values.email || values.username || values.name || values.tel || "";
   }
   if (categoryId === "bank_account") {
-    return values.iban || values["bank-account-number"] || values["bank-name"] || "";
+    const iban = values.iban ?? "";
+    if (iban.replace(/\s+/g, "").length >= 4) {
+      return maskSecretTrailing(iban.replace(/\s+/g, ""), 4);
+    }
+    const account = values["bank-account-number"] ?? "";
+    if (account.replace(/\s+/g, "").length >= 4) {
+      return maskSecretTrailing(account.replace(/\s+/g, ""), 4);
+    }
+    return values["bank-name"] || values["bank-account-holder"] || "";
   }
   if (categoryId === "passport") {
-    return values["passport-number"] || values.name || "";
+    const number = values["passport-number"] ?? "";
+    if (number.replace(/\s+/g, "").length >= 4) {
+      // Prefer holder name when present; otherwise mask the document number.
+      return values.name || maskSecretTrailing(number.replace(/\s+/g, ""), 4);
+    }
+    return values.name || "";
   }
   if (categoryId === "loyalty_card") {
     return (

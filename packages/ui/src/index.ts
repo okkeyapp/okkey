@@ -51,6 +51,8 @@ export {
   getKeyFieldCountries,
   getKeyFieldCountryName,
   keyFieldCountries,
+  resolveCountryAutofillValue,
+  resolveKeyFieldCountryCode,
   type KeyFieldCountryOption,
 } from "./lib/key-field-countries.js";
 export {
