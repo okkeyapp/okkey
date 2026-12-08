@@ -4,7 +4,7 @@
 ARG NODE_VERSION=25
 
 # node:25-bookworm
-FROM node:25-bookworm@sha256:78839ac448c23517f8eab2e8f7943d9b4f73979eb7f8bed2c73dbf72ff869e7b AS builder
+FROM node:26-bookworm@sha256:9f86aa4ebc43c4d83c6c53ed61ec5b969a5204c6c59af9ff36a1d566b9b6218f AS builder
 WORKDIR /src
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
