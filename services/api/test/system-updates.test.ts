@@ -2055,6 +2055,36 @@ test("docker pull sends registry credentials only to the matching registry", asy
   }
 });
 
+test("docker pull never sends registryAccess credentials to a different host", async () => {
+  const password = "license-registry-jwt-not-for-ghcr";
+  const headersSeen: Array<Record<string, string> | undefined> = [];
+  const transport: DockerTransport = async (_method, requestPath, _body, headers) => {
+    if (requestPath === "/_ping") {
+      return {
+        status: 200,
+        body: "OK",
+        headers: { "Api-Version": "1.43", MinAPIVersion: "1.24" },
+      };
+    }
+    headersSeen.push(headers);
+    return { status: 200, body: "" };
+  };
+  const engine = createDockerApplyEngine(transport);
+  const credentials = {
+    server: "license.okkey.io",
+    username: "okkey",
+    password,
+  };
+  await engine.pullImage(`license.okkey.io/okkey-enterprise/api@sha256:${"a".repeat(64)}`, credentials, {
+    allowedRegistry: "license.okkey.io",
+  });
+  await engine.pullImage("ghcr.io/example/private-worker:1.0.0", credentials, {
+    allowedRegistry: "license.okkey.io",
+  });
+  assert.ok(headersSeen[0]?.["X-Registry-Auth"]);
+  assert.equal(headersSeen[1]?.["X-Registry-Auth"], undefined);
+});
+
 test("docker apply rolls back when the new enterprise container does not become healthy", async () => {
   const calls: string[] = [];
   let inspects = 0;

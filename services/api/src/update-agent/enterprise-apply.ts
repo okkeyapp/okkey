@@ -55,6 +55,11 @@ export async function applyVerifiedEnterprisePackage(input: {
   isolated: boolean;
   coreVersionHint: string;
   registryCredentials?: RegistryPullCredentials;
+  /**
+   * When set (from feed registryAccess), pull credentials are attached only
+   * for images on this registry host.
+   */
+  allowedRegistry?: string;
   /** Test hook: override cosign CLI. */
   runCosign?: CosignRunner;
   /** Test hook: supply already-verified digest refs (skips cosign). */
@@ -122,7 +127,9 @@ export async function applyVerifiedEnterprisePackage(input: {
         );
       }
     } else {
-      await input.engine.pullImage(target.image, input.registryCredentials);
+      await input.engine.pullImage(target.image, input.registryCredentials, {
+        allowedRegistry: input.allowedRegistry?.trim() || undefined,
+      });
     }
   }
 

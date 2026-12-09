@@ -25,7 +25,11 @@ export type ServiceContainer = {
 };
 
 export type UpdateApplyEngine = {
-  pullImage(image: string, credentials?: RegistryPullCredentials): Promise<void>;
+  pullImage(
+    image: string,
+    credentials?: RegistryPullCredentials,
+    options?: { allowedRegistry?: string },
+  ): Promise<void>;
   imageExists(image: string): Promise<boolean>;
   /**
    * Resolve a local image to `repository@sha256:…` after pull (or for an
