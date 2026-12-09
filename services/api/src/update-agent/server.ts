@@ -135,6 +135,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           isolated: options.isolated,
           coreVersionHint: options.coreVersion ?? "",
           registryCredentials,
+          allowedRegistry: registryAccess?.registry ?? registryCredentials?.server,
           runCosign: options.runCosign,
           verifiedDigests: options.verifiedDigests,
         });

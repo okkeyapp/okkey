@@ -3,7 +3,7 @@ import http from "node:http";
 import { isSystemUpdateError, SystemUpdateError } from "../system-updates/errors.ts";
 import type { RegistryPullCredentials } from "../system-updates/package-format.ts";
 import { imageRepository, type ServiceContainer, type UpdateApplyEngine } from "./apply.ts";
-import { encodeRegistryAuth, imageRegistryHost } from "./registry-auth.ts";
+import { credentialsForImagePull, encodeRegistryAuth } from "./registry-auth.ts";
 
 /** Highest Docker Engine API version this agent intentionally speaks. */
 export const HIGHEST_SUPPORTED_DOCKER_API_VERSION = "1.52";
@@ -146,13 +146,15 @@ export function createDockerApplyEngine(
   const healthPollMs = options?.healthPollMs ?? DEFAULT_HEALTH_POLL_MS;
   const api = createDockerApiClient(transport);
   return {
-    async pullImage(image: string, credentials?: RegistryPullCredentials) {
+    async pullImage(
+      image: string,
+      credentials?: RegistryPullCredentials,
+      options?: { allowedRegistry?: string },
+    ) {
       const { fromImage, tag } = splitImage(image);
       const query = new URLSearchParams({ fromImage, tag });
-      const headers =
-        credentials && imageRegistryHost(image) === credentials.server
-          ? { "X-Registry-Auth": encodeRegistryAuth(credentials) }
-          : undefined;
+      const auth = credentialsForImagePull(image, credentials, options?.allowedRegistry);
+      const headers = auth ? { "X-Registry-Auth": encodeRegistryAuth(auth) } : undefined;
       let response: DockerTransportResult;
       try {
         response = await api.request("POST", `/images/create?${query.toString()}`, undefined, headers);

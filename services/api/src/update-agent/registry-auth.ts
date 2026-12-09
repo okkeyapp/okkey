@@ -22,6 +22,45 @@ export function imageRegistryHost(image: string): string {
   return at > 0 ? first.slice(0, at) : first;
 }
 
+function normalizeRegistryHost(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/.*$/, "");
+}
+
+/**
+ * Attach registry credentials only when the image host matches the credential
+ * server (and optional allow-list host from feed registryAccess).
+ * Never send credentials to a different registry host.
+ */
+export function credentialsForImagePull(
+  image: string,
+  credentials?: RegistryPullCredentials,
+  allowedRegistry?: string,
+): RegistryPullCredentials | undefined {
+  if (!credentials?.server || !credentials.username || !credentials.password) {
+    return undefined;
+  }
+  const imageHost = imageRegistryHost(image);
+  const credentialHost = normalizeRegistryHost(credentials.server);
+  if (!imageHost || !credentialHost || imageHost !== credentialHost) {
+    return undefined;
+  }
+  if (allowedRegistry) {
+    const allowed = normalizeRegistryHost(allowedRegistry);
+    if (!allowed || imageHost !== allowed || credentialHost !== allowed) {
+      return undefined;
+    }
+  }
+  return {
+    server: credentialHost,
+    username: credentials.username,
+    password: credentials.password,
+  };
+}
+
 export function credentialSecrets(credentials: RegistryPullCredentials | undefined): string[] {
   if (!credentials) {
     return [];
