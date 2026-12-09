@@ -1,5 +1,5 @@
 import { SystemUpdateError } from "./errors.ts";
-import type { RegistryPullCredentials } from "./package-format.ts";
+import type { RegistryAccessHint, RegistryPullCredentials } from "./package-format.ts";
 import type { UpdateAgentClient, UpdateJob } from "./service.ts";
 
 export function createHttpUpdateAgentClient(options: {
@@ -14,10 +14,21 @@ export function createHttpUpdateAgentClient(options: {
   return {
     async start(
       document: unknown,
-      startOptions?: { registryCredentials?: RegistryPullCredentials },
+      startOptions?: {
+        registryCredentials?: RegistryPullCredentials;
+        registryAccess?: RegistryAccessHint;
+      },
     ): Promise<UpdateJob> {
       const credentials = startOptions?.registryCredentials;
-      const body = credentials ? { ...document, registryCredentials: credentials } : document;
+      const access = startOptions?.registryAccess;
+      const body =
+        credentials || access
+          ? {
+              ...(document as Record<string, unknown>),
+              ...(credentials ? { registryCredentials: credentials } : {}),
+              ...(access ? { registryAccess: access } : {}),
+            }
+          : document;
       try {
         const job = await request(baseUrl, token, fetchImpl, "POST", "/v1/jobs", body);
         return redactJob(job, credentials);

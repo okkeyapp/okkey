@@ -54,6 +54,16 @@ export type RegistryPullCredentials = {
 };
 
 /**
+ * Non-secret registry access hint from an enterprise update feed (TSK-486).
+ * The update agent exchanges the local license key for a short-lived pull
+ * token via tokenUrl; the feed itself never carries username/password/token.
+ */
+export type RegistryAccessHint = {
+  registry: string;
+  tokenUrl: string;
+};
+
+/**
  * Optional air-gap cosign material declared inside a signed package (TSK-317).
  * Paths are relative to the air-gap material root (OKKEY_COSIGN_OFFLINE_DIR or
  * an extracted offline-bundle cosign tree). Format version stays 1.
@@ -101,6 +111,7 @@ export type UpdateFeedPackage = {
   packageUrl: string;
   packageSha256: string;
   registryCredentials?: RegistryPullCredentials;
+  registryAccess?: RegistryAccessHint;
   /** Set on an enterprise package that must not run before this core version. */
   minCoreVersion: string | null;
   releaseNotesUrl: string | null;
@@ -110,6 +121,7 @@ export type UpdateFeedDocument = {
   schema: typeof UPDATE_FEED_SCHEMA;
   packages: UpdateFeedPackage[];
   registryCredentials?: RegistryPullCredentials;
+  registryAccess?: RegistryAccessHint;
 };
 
 const SUMMARY_MAX = 280;
@@ -329,21 +341,51 @@ export function claimedPackageComponent(document: unknown): UpdateComponent | nu
 /**
  * Read feed or apply-request registry credentials.
  * Error text never includes the username, password, or server value.
+ *
+ * Accepts either:
+ * - legacy secrets: { server, username, password }
+ * - enterprise proxy hint (TSK-486): { registry|server, tokenUrl } without secrets
  */
 export function readRegistryCredentials(
   value: unknown,
   code: "FEED_INVALID" | "PACKAGE_INVALID",
 ): RegistryPullCredentials | undefined {
+  return readRegistryAuth(value, code).credentials;
+}
+
+export function readRegistryAuth(
+  value: unknown,
+  code: "FEED_INVALID" | "PACKAGE_INVALID",
+): { credentials?: RegistryPullCredentials; access?: RegistryAccessHint } {
   if (value === undefined || value === null) {
-    return undefined;
+    return {};
   }
   const record = asRecord(value);
   if (!record) {
     throw new SystemUpdateError(400, code, "Registry credentials must be an object");
   }
-  const server = normalizeRegistryServer(record.server);
   const username = typeof record.username === "string" ? record.username.trim() : "";
   const password = typeof record.password === "string" ? record.password : "";
+  const token = typeof record.token === "string" ? record.token : "";
+  const server = normalizeRegistryServer(record.server ?? record.registry);
+  const tokenUrlRaw = typeof record.tokenUrl === "string" ? record.tokenUrl.trim() : "";
+
+  if (!password.trim() && !token.trim() && !username && server && tokenUrlRaw) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(tokenUrlRaw);
+    } catch {
+      throw new SystemUpdateError(400, code, "Registry tokenUrl is invalid");
+    }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new SystemUpdateError(400, code, "Registry tokenUrl must use http or https");
+    }
+    if (parsedUrl.username || parsedUrl.password) {
+      throw new SystemUpdateError(400, code, "Registry tokenUrl must not embed credentials");
+    }
+    return { access: { registry: server, tokenUrl: parsedUrl.toString() } };
+  }
+
   if (
     !server ||
     !username ||
@@ -357,18 +399,69 @@ export function readRegistryCredentials(
   ) {
     throw new SystemUpdateError(400, code, "Registry credentials are incomplete");
   }
-  return { server, username, password };
+  return { credentials: { server, username, password } };
+}
+
+export function readRegistryAccessHint(
+  value: unknown,
+  code: "FEED_INVALID" | "PACKAGE_INVALID",
+): RegistryAccessHint | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  const record = asRecord(value);
+  if (!record) {
+    throw new SystemUpdateError(400, code, "Registry access must be an object");
+  }
+  const registry = normalizeRegistryServer(record.registry ?? record.server);
+  const tokenUrlRaw = typeof record.tokenUrl === "string" ? record.tokenUrl.trim() : "";
+  if (!registry || !tokenUrlRaw) {
+    throw new SystemUpdateError(400, code, "Registry access must include registry and tokenUrl");
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(tokenUrlRaw);
+  } catch {
+    throw new SystemUpdateError(400, code, "Registry access tokenUrl is invalid");
+  }
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+    throw new SystemUpdateError(400, code, "Registry access tokenUrl must use http or https");
+  }
+  if (parsedUrl.username || parsedUrl.password) {
+    throw new SystemUpdateError(400, code, "Registry access tokenUrl must not embed credentials");
+  }
+  return { registry, tokenUrl: parsedUrl.toString() };
 }
 
 /** Remove registry credentials from an apply request so later steps cannot persist them. */
 export function takeRegistryCredentials(document: unknown): RegistryPullCredentials | undefined {
+  return takeRegistryAuth(document).credentials;
+}
+
+/** Remove registry auth material (secrets and/or access hint) from an apply request. */
+export function takeRegistryAuth(document: unknown): {
+  credentials?: RegistryPullCredentials;
+  access?: RegistryAccessHint;
+} {
   const record = asRecord(document);
-  if (!record || !Object.prototype.hasOwnProperty.call(record, "registryCredentials")) {
-    return undefined;
+  if (!record) {
+    return {};
   }
-  const raw = record.registryCredentials;
-  delete record.registryCredentials;
-  return readRegistryCredentials(raw, "PACKAGE_INVALID");
+  let credentials: RegistryPullCredentials | undefined;
+  let access: RegistryAccessHint | undefined;
+  if (Object.prototype.hasOwnProperty.call(record, "registryCredentials")) {
+    const raw = record.registryCredentials;
+    delete record.registryCredentials;
+    const parsed = readRegistryAuth(raw, "PACKAGE_INVALID");
+    credentials = parsed.credentials;
+    access = parsed.access;
+  }
+  if (Object.prototype.hasOwnProperty.call(record, "registryAccess")) {
+    const raw = record.registryAccess;
+    delete record.registryAccess;
+    access = readRegistryAccessHint(raw, "PACKAGE_INVALID") ?? access;
+  }
+  return { credentials, access };
 }
 
 export function parseUpdateFeed(value: unknown): UpdateFeedDocument {
@@ -386,7 +479,9 @@ export function parseUpdateFeed(value: unknown): UpdateFeedDocument {
     if (component !== "okkey" && component !== "enterprise") {
       throw new SystemUpdateError(400, "FEED_INVALID", "Update feed component is unknown");
     }
-    const registryCredentials = readRegistryCredentials(item.registryCredentials, "FEED_INVALID");
+    const registryAuth = readRegistryAuth(item.registryCredentials, "FEED_INVALID");
+    const registryAccess =
+      readRegistryAccessHint(item.registryAccess, "FEED_INVALID") ?? registryAuth.access;
     packages.push({
       component,
       version: requiredText(item.version, "version"),
@@ -395,16 +490,20 @@ export function parseUpdateFeed(value: unknown): UpdateFeedDocument {
       releasedAt: requiredText(item.releasedAt, "releasedAt"),
       packageUrl: requiredHttpUrl(item.packageUrl),
       packageSha256: requiredSha256(item.packageSha256),
-      ...(registryCredentials ? { registryCredentials } : {}),
+      ...(registryAuth.credentials ? { registryCredentials: registryAuth.credentials } : {}),
+      ...(registryAccess ? { registryAccess } : {}),
       minCoreVersion: optionalVersion(item.minCoreVersion),
       releaseNotesUrl: optionalHttpUrl(item.releaseNotesUrl),
     });
   }
-  const registryCredentials = readRegistryCredentials(record.registryCredentials, "FEED_INVALID");
+  const registryAuth = readRegistryAuth(record.registryCredentials, "FEED_INVALID");
+  const registryAccess =
+    readRegistryAccessHint(record.registryAccess, "FEED_INVALID") ?? registryAuth.access;
   return {
     schema: UPDATE_FEED_SCHEMA,
     packages,
-    ...(registryCredentials ? { registryCredentials } : {}),
+    ...(registryAuth.credentials ? { registryCredentials: registryAuth.credentials } : {}),
+    ...(registryAccess ? { registryAccess } : {}),
   };
 }
 

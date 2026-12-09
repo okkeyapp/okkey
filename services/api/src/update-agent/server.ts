@@ -11,7 +11,7 @@ import {
 import {
   claimedPackageComponent,
   normalizePublicKey,
-  takeRegistryCredentials,
+  takeRegistryAuth,
   verifyOfflinePackage,
   type OfflinePackagePayload,
   type RegistryPullCredentials,
@@ -21,6 +21,7 @@ import { applyVerifiedCorePackage, nodeEnvFileEngine, type UpdateApplyEngine } f
 import { applyVerifiedOfflineBundle } from "./bundle-apply.ts";
 import type { CosignRunner, VerifiedImageDigests } from "./cosign-verify.ts";
 import { applyVerifiedEnterprisePackage } from "./enterprise-apply.ts";
+import { resolveEnterprisePullCredentials } from "./license-registry-token.ts";
 import { credentialSecrets, scrubSecrets } from "./registry-auth.ts";
 
 export type UpdateAgentOptions = {
@@ -78,13 +79,16 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     job.status = "verifying";
     job.progress = 15;
     let registryCredentials: RegistryPullCredentials | undefined;
+    let registryAccess: { registry: string; tokenUrl: string } | undefined;
     try {
-      registryCredentials = takeRegistryCredentials(document);
+      const auth = takeRegistryAuth(document);
+      registryCredentials = auth.credentials;
+      registryAccess = auth.access;
     } catch (error) {
       fail(job, error, "PACKAGE_INVALID");
       return;
     }
-    const secrets = credentialSecrets(registryCredentials);
+    let secrets = credentialSecrets(registryCredentials);
     if (isOfflineBundleDocument(document)) {
       await executeBundle(job, document);
       return;
@@ -118,6 +122,11 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     job.progress = 60;
     try {
       if (payload.component === "enterprise") {
+        registryCredentials = await resolveEnterprisePullCredentials({
+          existing: registryCredentials,
+          access: registryAccess,
+        });
+        secrets = credentialSecrets(registryCredentials);
         await applyVerifiedEnterprisePackage({
           payload,
           engine,

@@ -163,7 +163,7 @@ export function createDockerApplyEngine(
         throw new SystemUpdateError(502, "APPLY_FAILED", `Image pull failed for ${image}`);
       }
       if (response.status >= 300 || /"error"\s*:/.test(response.body)) {
-        throw new SystemUpdateError(502, "APPLY_FAILED", `Image pull failed for ${image}`);
+        throw classifyImagePullFailure(image, response.status, response.body);
       }
     },
     async imageExists(image: string) {
@@ -690,4 +690,40 @@ function splitImage(image: string): { fromImage: string; tag: string } {
     return { fromImage: image.slice(0, colon), tag: image.slice(colon + 1) };
   }
   return { fromImage: image, tag: "latest" };
+}
+
+/** Map Docker Engine pull failures to explicit registry/auth status codes (TSK-486). */
+export function classifyImagePullFailure(
+  image: string,
+  status: number,
+  body: string,
+): SystemUpdateError {
+  const lower = body.toLowerCase();
+  const denied =
+    lower.includes("denied") ||
+    lower.includes("unauthorized") ||
+    lower.includes("authentication required") ||
+    lower.includes("insufficient_scope");
+  if (status === 401 || (denied && (status === 403 || /"error"\s*:/.test(body)))) {
+    return new SystemUpdateError(
+      401,
+      "REGISTRY_PULL_DENIED",
+      `Registry denied pull for ${image}`,
+    );
+  }
+  if (status === 403) {
+    return new SystemUpdateError(
+      403,
+      "REGISTRY_PULL_FORBIDDEN",
+      `Registry forbade pull for ${image}`,
+    );
+  }
+  if (status === 503 || lower.includes("unavailable") || lower.includes("timeout")) {
+    return new SystemUpdateError(
+      503,
+      "REGISTRY_PULL_UNAVAILABLE",
+      `Registry was unavailable while pulling ${image}`,
+    );
+  }
+  return new SystemUpdateError(502, "APPLY_FAILED", `Image pull failed for ${image}`);
 }
