@@ -10,6 +10,8 @@ import {
 import { coreSatisfiesMinimum } from "../system-updates/versions.ts";
 import {
   imageRepository,
+  mentionsRestoreOutcome,
+  replaceFailureMessage,
   setEnvValue,
   type ServiceContainer,
   type UpdateApplyEngine,
@@ -220,34 +222,62 @@ export async function applyVerifiedEnterprisePackage(input: {
         }
       }
     } catch (error) {
+      const rollbackLeftovers: string[] = [];
       for (const item of [...replaced].reverse()) {
         try {
           await item.rollback();
-        } catch {
+        } catch (rollbackError) {
           // Keep going so a later service can still return to the previous image.
+          rollbackLeftovers.push(replaceFailureMessage(rollbackError));
         }
       }
+      let envRestored = !envWritten;
       if (envWritten) {
         try {
           await input.engine.writeEnvFile(input.envFilePath, previousEnv);
+          envRestored = true;
         } catch {
           throw new SystemUpdateError(
             500,
             "APPLY_FAILED",
-            "Apply failed and the previous enterprise image tags could not be restored",
+            scrubSecrets(
+              "Apply failed and the previous enterprise image tags could not be restored",
+              secrets,
+            ),
           );
         }
       }
+      const restoreFailed = rollbackLeftovers.length > 0 || !envRestored;
       if (error instanceof SystemUpdateError) {
-        const restored =
-          error.message.includes("restored") || error.message.includes("Nothing was changed")
-            ? error.message
-            : envWritten
-              ? `${error.message}. The previous version was restored`
-              : error.message;
-        throw new SystemUpdateError(error.statusCode, error.code, scrubSecrets(restored, secrets));
+        if (mentionsRestoreOutcome(error.message)) {
+          throw new SystemUpdateError(
+            error.statusCode,
+            error.code,
+            scrubSecrets(error.message, secrets),
+          );
+        }
+        const suffix = restoreFailed
+          ? `. The previous version could not be restored (${rollbackLeftovers.join("; ") || "enterprise image tags"})`
+          : envWritten
+            ? ". The previous version was restored"
+            : "";
+        throw new SystemUpdateError(
+          error.statusCode,
+          error.code,
+          scrubSecrets(`${error.message}${suffix}`, secrets),
+        );
       }
       const message = error instanceof Error ? error.message : "apply failed";
+      if (restoreFailed) {
+        throw new SystemUpdateError(
+          500,
+          "APPLY_FAILED",
+          scrubSecrets(
+            `Apply failed (${message}). The previous version could not be restored (${rollbackLeftovers.join("; ") || "enterprise image tags"})`,
+            secrets,
+          ),
+        );
+      }
       const restored = envWritten
         ? `Apply failed (${message}). The previous version was restored`
         : `Apply failed (${message})`;

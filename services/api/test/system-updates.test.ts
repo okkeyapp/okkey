@@ -43,6 +43,7 @@ import {
   createDockerApplyEngine,
   userProvidedEnv,
   type DockerTransport,
+  type DockerTransportResult,
 } from "../src/update-agent/docker-engine.ts";
 import { createUpdateAgent } from "../src/update-agent/server.ts";
 import { SystemUpdateError } from "../src/system-updates/errors.ts";
@@ -2152,6 +2153,218 @@ test("docker apply rolls back when the new enterprise container does not become 
   assert.ok(calls.some((call) => call.includes("DELETE") && call.includes("new-id")));
   assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1") && !call.includes("okkey-prev")));
   assert.ok(calls.some((call) => call.endsWith("/old/start")));
+});
+
+function dockerReplaceFixtureTransport(options: {
+  onStop?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  onRename?: (name: string) => DockerTransportResult | Promise<DockerTransportResult>;
+  onCreate?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  onStartNew?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  onStartOld?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  onRenameBack?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  calls?: string[];
+}): DockerTransport {
+  const calls = options.calls ?? [];
+  return async (method, requestPath, body) => {
+    calls.push(`${method} ${requestPath}`);
+    if (requestPath === "/_ping") {
+      return {
+        status: 200,
+        body: "OK",
+        headers: { "Api-Version": "1.43", MinAPIVersion: "1.24" },
+      };
+    }
+    if (requestPath.startsWith("/v1.43/images/") && requestPath.endsWith("/json")) {
+      return {
+        status: 200,
+        body: JSON.stringify({
+          Config: {
+            Env: ["PATH=/usr/bin"],
+            WorkingDir: "/okkey",
+            User: "nonroot",
+            Entrypoint: ["sh", "-c"],
+            Cmd: ["sleep infinity"],
+          },
+        }),
+      };
+    }
+    if (requestPath.includes("/containers/old/json")) {
+      return {
+        status: 200,
+        body: JSON.stringify({
+          Id: "old",
+          Name: "/okkey-api-1",
+          Image: "sha256:oldimage",
+          Config: { Env: ["PATH=/usr/bin"], Labels: {} },
+          HostConfig: {},
+          NetworkSettings: { Networks: {} },
+          State: { Running: true },
+        }),
+      };
+    }
+    if (requestPath.includes("/containers/old/stop")) {
+      if (options.onStop) {
+        return options.onStop();
+      }
+      return { status: 204, body: "" };
+    }
+    if (requestPath.includes("/containers/old/rename")) {
+      const name = new URL(`http://docker${requestPath}`).searchParams.get("name") ?? "";
+      if (name === "okkey-api-1-okkey-prev") {
+        if (options.onRename) {
+          return options.onRename(name);
+        }
+        return { status: 204, body: "" };
+      }
+      if (options.onRenameBack) {
+        return options.onRenameBack();
+      }
+      return { status: 204, body: "" };
+    }
+    if (requestPath.includes("/containers/create")) {
+      if (options.onCreate) {
+        return options.onCreate();
+      }
+      return { status: 201, body: JSON.stringify({ Id: "new-id" }) };
+    }
+    if (requestPath.includes("/containers/new-id/start")) {
+      if (options.onStartNew) {
+        return options.onStartNew();
+      }
+      return { status: 204, body: "" };
+    }
+    if (requestPath.includes("/containers/old/start")) {
+      if (options.onStartOld) {
+        return options.onStartOld();
+      }
+      return { status: 204, body: "" };
+    }
+    if (requestPath.includes("/containers/new-id/json")) {
+      return {
+        status: 200,
+        body: JSON.stringify({ State: { Running: true, Health: { Status: "healthy" } } }),
+      };
+    }
+    if (requestPath.includes("/containers/new-id") && method === "DELETE") {
+      return { status: 204, body: "" };
+    }
+    void body;
+    return { status: 204, body: "" };
+  };
+}
+
+test("docker replace restores the previous container when stop fails", async () => {
+  const calls: string[] = [];
+  const engine = createDockerApplyEngine(
+    dockerReplaceFixtureTransport({
+      calls,
+      onStop: async () => ({ status: 500, body: "stop failed" }),
+    }),
+  );
+  await assert.rejects(
+    () =>
+      engine.replaceContainer(
+        { id: "old", name: "okkey-api-1", service: "api", image: "old" },
+        "ghcr.io/example/enterprise-api:2.0.0",
+        { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /stop/);
+      assert.equal(error.message.includes("could not be restored"), false);
+      assert.equal(error.message.includes("was restored"), false);
+      return true;
+    },
+  );
+  assert.equal(calls.some((call) => call.includes("/rename?name=okkey-api-1-okkey-prev")), false);
+  assert.equal(calls.some((call) => call.includes("/containers/create")), false);
+  assert.ok(calls.some((call) => call.endsWith("/old/start")));
+});
+
+test("docker replace restores the previous container when rename fails", async () => {
+  const calls: string[] = [];
+  const engine = createDockerApplyEngine(
+    dockerReplaceFixtureTransport({
+      calls,
+      onRename: async () => ({ status: 500, body: "rename failed" }),
+    }),
+  );
+  await assert.rejects(
+    () =>
+      engine.replaceContainer(
+        { id: "old", name: "okkey-api-1", service: "api", image: "old" },
+        "ghcr.io/example/enterprise-api:2.0.0",
+        { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /rename/);
+      assert.equal(error.message.includes("could not be restored"), false);
+      return true;
+    },
+  );
+  assert.equal(calls.some((call) => call.includes("/containers/create")), false);
+  assert.ok(calls.some((call) => call.endsWith("/old/start")));
+});
+
+test("docker replace restores the previous container when start of the new container fails", async () => {
+  const calls: string[] = [];
+  const engine = createDockerApplyEngine(
+    dockerReplaceFixtureTransport({
+      calls,
+      onStartNew: async () => ({ status: 500, body: "start failed" }),
+    }),
+  );
+  await assert.rejects(
+    () =>
+      engine.replaceContainer(
+        { id: "old", name: "okkey-api-1", service: "api", image: "old" },
+        "ghcr.io/example/enterprise-api:2.0.0",
+        { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /start/);
+      assert.equal(error.message.includes("could not be restored"), false);
+      return true;
+    },
+  );
+  assert.ok(calls.some((call) => call.includes("DELETE") && call.includes("new-id")));
+  assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1") && !call.includes("okkey-prev")));
+  assert.ok(calls.some((call) => call.endsWith("/old/start")));
+});
+
+test("docker replace reports when rollback itself fails after a bad start", async () => {
+  const calls: string[] = [];
+  const engine = createDockerApplyEngine(
+    dockerReplaceFixtureTransport({
+      calls,
+      onStartNew: async () => ({ status: 500, body: "start failed" }),
+      onStartOld: async () => ({ status: 500, body: "old start failed" }),
+    }),
+  );
+  await assert.rejects(
+    () =>
+      engine.replaceContainer(
+        { id: "old", name: "okkey-api-1", service: "api", image: "old" },
+        "ghcr.io/example/enterprise-api:2.0.0",
+        { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /could not be restored/);
+      assert.match(error.message, /previous container remains stopped/);
+      assert.equal(error.message.includes("was restored"), false);
+      assert.equal(error.message.includes("old start failed"), false);
+      return true;
+    },
+  );
+  assert.ok(calls.some((call) => call.includes("DELETE") && call.includes("new-id")));
+  assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1") && !call.includes("okkey-prev")));
 });
 
 test("userProvidedEnv keeps only compose overrides against the old image", () => {
