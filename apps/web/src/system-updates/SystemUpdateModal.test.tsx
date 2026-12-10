@@ -499,6 +499,31 @@ describe("system update popup", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows LICENSE_KEY_MISSING when apply is rejected before a job starts", async () => {
+    const message = formatWebMessage("en", "web.systemUpdate.error.LICENSE_KEY_MISSING");
+    fetchMock.mockImplementation(async (url: string) => {
+      const target = String(url);
+      if (target.endsWith("/system/updates/apply")) {
+        return json(
+          {
+            error: "LICENSE_KEY_MISSING",
+            message:
+              "OKKEY_LICENSE_KEY is not set. Add it to .env, restart api and update-agent, then retry the enterprise update. Nothing was changed",
+          },
+          400,
+        );
+      }
+      throw new Error(`unexpected ${target}`);
+    });
+    const enterprise = update("enterprise", "3.0.0", { minCoreVersion: "1.0.0" });
+    renderModal(status({ updates: [enterprise], currentVersion: "1.0.0" }));
+    fireEvent.click(screen.getByTestId("system-update-apply-enterprise"));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(
+      screen.queryByText("The update feed rejected this installation's credentials. Nothing was applied."),
+    ).toBeNull();
+  });
+
   it("lets one component update on its own when the core is already new enough", async () => {
     const core = update("okkey", "2.1.0");
     const enterprise = update("enterprise", "3.0.0", { minCoreVersion: "2.0.0" });
@@ -626,6 +651,44 @@ describe("system update popup", () => {
     );
     expect(screen.queryByText("Enterprise could not be checked.")).toBeNull();
     expect(screen.getByRole("heading", { name: "Online update" })).toBeInTheDocument();
+  });
+
+  it("shows LICENSE_KEY_MISSING instead of FEED_UNAUTHORIZED when the key is unset", () => {
+    const message = formatWebMessage("en", "web.systemUpdate.error.LICENSE_KEY_MISSING");
+    expect(message).toMatch(/OKKEY_LICENSE_KEY/);
+    expect(message).toMatch(/\.env/);
+    expect(message).toMatch(/Nothing was changed/);
+    expect(message).not.toMatch(/credentials|rejected/i);
+    expect(formatWebMessage("ru", "web.systemUpdate.error.LICENSE_KEY_MISSING")).toMatch(
+      /OKKEY_LICENSE_KEY/,
+    );
+
+    const value = status({ updates: [] });
+    value.components = [
+      {
+        component: "okkey",
+        installedVersion: "1.0.0",
+        update: null,
+        checkError: null,
+        feedConfigured: true,
+        minCoreVersion: null,
+        releaseNotesUrl: null,
+      },
+      {
+        component: "enterprise",
+        installedVersion: "1.0.0",
+        update: null,
+        checkError: "LICENSE_KEY_MISSING",
+        feedConfigured: true,
+        minCoreVersion: null,
+        releaseNotesUrl: null,
+      },
+    ];
+    renderModal(value);
+    expect(screen.getByTestId("system-update-check-error-enterprise")).toHaveTextContent(message);
+    expect(
+      screen.queryByText("The update feed rejected this installation's credentials. Nothing was applied."),
+    ).toBeNull();
   });
 
   it("maps specific feed check and apply error codes to EN and RU messages", () => {

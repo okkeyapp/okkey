@@ -1,5 +1,5 @@
 import type { QueryExecutor } from "../storage/postgres.ts";
-import { SystemUpdateError } from "./errors.ts";
+import { licenseKeyMissingError, SystemUpdateError } from "./errors.ts";
 import { downloadSignedPackage, fetchUpdateFeed, type FeedFetch } from "./feed.ts";
 import { createUpdateFeedCache } from "./feed-cache.ts";
 import {
@@ -32,7 +32,8 @@ export type ComponentCheckError =
   | "FEED_UNAUTHORIZED"
   | "FEED_REDIRECT_FORBIDDEN"
   | "FEED_TOO_MANY_REDIRECTS"
-  | "LICENSE_EXPIRED";
+  | "LICENSE_EXPIRED"
+  | "LICENSE_KEY_MISSING";
 
 const COMPONENT_CHECK_ERRORS = new Set<string>([
   "FEED_FETCH_FAILED",
@@ -41,6 +42,7 @@ const COMPONENT_CHECK_ERRORS = new Set<string>([
   "FEED_REDIRECT_FORBIDDEN",
   "FEED_TOO_MANY_REDIRECTS",
   "LICENSE_EXPIRED",
+  "LICENSE_KEY_MISSING",
 ]);
 
 /** One component in the system-update popup. A check failure stays on this row. */
@@ -310,6 +312,22 @@ export function buildFeedRequestHeaders(
   return { "X-Okkey-License-Key": licenseKey };
 }
 
+/**
+ * Fail closed before contacting the configured enterprise license feed when
+ * `OKKEY_LICENSE_KEY` is unset. Avoids a misleading FEED_UNAUTHORIZED (502)
+ * from an anonymous request that the license host rejects.
+ */
+export function assertEnterpriseFeedLicenseKey(
+  options: Pick<SystemUpdateServiceOptions, "enterpriseFeedUrl" | "enterpriseLicenseKey">,
+): void {
+  if ((options.enterpriseFeedUrl ?? "").trim() === "") {
+    return;
+  }
+  if ((options.enterpriseLicenseKey ?? "").trim() === "") {
+    throw licenseKeyMissingError();
+  }
+}
+
 function licenseHostOrigin(enterpriseFeedUrl: string): string | null {
   const trimmed = enterpriseFeedUrl.trim();
   if (trimmed === "") {
@@ -371,6 +389,9 @@ async function readFeed(
     return { component, configured, document: null, error: null };
   }
   try {
+    if (component === "enterprise") {
+      assertEnterpriseFeedLicenseKey(options);
+    }
     const headers = buildFeedRequestHeaders(feedUrl, options);
     const document = await load(feedUrl, headers);
     return { component, configured: true, document, error: null };
@@ -548,6 +569,9 @@ async function resolveApplyDocument(
       "FEED_UNAVAILABLE",
       "No update feed is configured. Select an offline package file.",
     );
+  }
+  if (input.component === "enterprise") {
+    assertEnterpriseFeedLicenseKey(options);
   }
   const feedHeaders = buildFeedRequestHeaders(feedUrl, options);
   const feed = await fetchUpdateFeed(feedUrl, options.isolated, fetchImpl, feedHeaders);

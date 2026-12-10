@@ -5,7 +5,7 @@
  * POST /v1/enterprise-updates/registry-token with X-Okkey-License-Key →
  * { token, username, expiresIn, registry, scopes }.
  */
-import { SystemUpdateError } from "../system-updates/errors.ts";
+import { LICENSE_KEY_MISSING_MESSAGE, SystemUpdateError } from "../system-updates/errors.ts";
 import type {
   RegistryAccessHint,
   RegistryPullCredentials,
@@ -81,8 +81,7 @@ export function parseRegistryAccessHint(value: unknown): RegistryAccessHint | un
   }
 }
 
-export const LICENSE_KEY_MISSING_MESSAGE =
-  "OKKEY_LICENSE_KEY is not set. Add it to .env, restart api and update-agent, then retry the enterprise update. Nothing was changed";
+export { LICENSE_KEY_MISSING_MESSAGE };
 
 export async function resolveEnterprisePullCredentials(input: {
   existing?: RegistryPullCredentials;

@@ -22,12 +22,14 @@ import {
 } from "../src/system-updates/package-format.ts";
 import { createHttpUpdateAgentClient } from "../src/system-updates/agent-client.ts";
 import {
+  assertEnterpriseFeedLicenseKey,
   buildFeedRequestHeaders,
   createSystemUpdateService,
   visibleUpdates,
   type UpdateAgentClient,
   type UpdateJob,
 } from "../src/system-updates/service.ts";
+import { LICENSE_KEY_MISSING_MESSAGE } from "../src/system-updates/errors.ts";
 import { compareVersions, coreSatisfiesMinimum, shouldShowUpdate } from "../src/system-updates/versions.ts";
 import {
   applyVerifiedCorePackage,
@@ -294,6 +296,7 @@ test("one feed can fail while the other component still reports an update", asyn
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/feed.json",
     enterpriseFeedUrl: "http://updates.internal/enterprise.json",
+    enterpriseLicenseKey: "test-license-key",
     isolated: false,
     fetchImpl,
     agent,
@@ -320,6 +323,7 @@ test("one feed can fail while the other component still reports an update", asyn
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/missing-core.json",
     enterpriseFeedUrl: "http://updates.internal/enterprise-feed.json",
+    enterpriseLicenseKey: "test-license-key",
     isolated: false,
     fetchImpl: async (url: string) => {
       seen.push(url);
@@ -505,6 +509,7 @@ test("apply sends the license header to the license host and omits it for other 
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/feed.json",
     enterpriseFeedUrl: "http://license.internal/enterprise.json",
+    enterpriseLicenseKey: "",
     isolated: false,
     feedCacheTtlMs: 0,
     fetchImpl: async (url, init) => {
@@ -523,11 +528,16 @@ test("apply sends the license header to the license host and omits it for other 
     agent,
     isAdmin: async () => true,
   });
-  await withoutKey.apply("owner", { source: "feed", component: "enterprise" });
-  assert.deepEqual(
-    requests.map((entry) => entry.licenseHeader),
-    [null, null],
+  await assert.rejects(
+    () => withoutKey.apply("owner", { source: "feed", component: "enterprise" }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "LICENSE_KEY_MISSING");
+      assert.equal(error.statusCode, 400);
+      return true;
+    },
   );
+  assert.deepEqual(requests, [], "missing license key must not contact the enterprise feed");
 
   requests.length = 0;
   const thirdPartyPackage = createSystemUpdateService({
@@ -806,6 +816,149 @@ test("cross-origin packageUrl downloads without the license key and still verifi
   ]);
 });
 
+test("enterprise feed without OKKEY_LICENSE_KEY is LICENSE_KEY_MISSING and never calls the feed", async () => {
+  assert.throws(
+    () =>
+      assertEnterpriseFeedLicenseKey({
+        enterpriseFeedUrl: "https://license.example/enterprise.json",
+        enterpriseLicenseKey: "",
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "LICENSE_KEY_MISSING");
+      assert.equal(error.statusCode, 400);
+      assert.equal(error.message, LICENSE_KEY_MISSING_MESSAGE);
+      return true;
+    },
+  );
+  assert.doesNotThrow(() =>
+    assertEnterpriseFeedLicenseKey({
+      enterpriseFeedUrl: "https://license.example/enterprise.json",
+      enterpriseLicenseKey: "present",
+    }),
+  );
+  assert.doesNotThrow(() =>
+    assertEnterpriseFeedLicenseKey({
+      enterpriseFeedUrl: "",
+      enterpriseLicenseKey: "",
+    }),
+  );
+
+  let feedCalls = 0;
+  const service = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "https://license.example/enterprise.json",
+    enterpriseLicenseKey: "",
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url) => {
+      feedCalls += 1;
+      if (String(url).includes("license.example")) {
+        return new Response("denied", { status: 401 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent: {
+      async start() {
+        throw new Error("agent must not start without a license key");
+      },
+      async get() {
+        return null;
+      },
+    },
+    isAdmin: async () => true,
+  });
+
+  const status = await service.statusFor("owner");
+  assert.equal(
+    status.components.find((row) => row.component === "enterprise")?.checkError,
+    "LICENSE_KEY_MISSING",
+  );
+  assert.equal(status.components.find((row) => row.component === "okkey")?.checkError, null);
+  // Core feed may be fetched; the enterprise license host must not be contacted.
+  assert.equal(
+    feedCalls,
+    1,
+    "only the core feed should be requested when the license key is missing",
+  );
+
+  await assert.rejects(
+    () => service.apply("owner", { source: "feed", component: "enterprise" }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "LICENSE_KEY_MISSING");
+      assert.equal(error.statusCode, 400);
+      assert.equal(error.message, LICENSE_KEY_MISSING_MESSAGE);
+      assert.match(error.message, /OKKEY_LICENSE_KEY/);
+      assert.equal(error.message.includes("license-key"), false);
+      return true;
+    },
+  );
+  assert.equal(feedCalls, 1, "apply must not call the enterprise feed without a license key");
+});
+
+test("enterprise feed with a key that the host rejects stays FEED_UNAUTHORIZED", async () => {
+  const licenseKey = "rejected-license-key-do-not-log";
+  let enterpriseFeedCalls = 0;
+  const service = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "https://license.example/enterprise.json",
+    enterpriseLicenseKey: licenseKey,
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url, init) => {
+      const headers = new Headers(init?.headers);
+      if (String(url).includes("license.example")) {
+        enterpriseFeedCalls += 1;
+        assert.equal(headers.get("X-Okkey-License-Key"), licenseKey);
+        return new Response("denied", { status: 401 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent: {
+      async start() {
+        throw new Error("unused");
+      },
+      async get() {
+        return null;
+      },
+    },
+    isAdmin: async () => true,
+  });
+
+  const status = await service.statusFor("owner");
+  assert.equal(
+    status.components.find((row) => row.component === "enterprise")?.checkError,
+    "FEED_UNAUTHORIZED",
+  );
+  assert.equal(enterpriseFeedCalls, 1);
+  assert.equal(JSON.stringify(status).includes(licenseKey), false);
+
+  await assert.rejects(
+    () => service.apply("owner", { source: "feed", component: "enterprise" }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "FEED_UNAUTHORIZED");
+      assert.equal(error.statusCode, 502);
+      assert.equal(String(error.message).includes(licenseKey), false);
+      return true;
+    },
+  );
+  assert.equal(enterpriseFeedCalls, 2);
+});
+
 test("feed unauthorized and package download failures use stable error codes", async () => {
   await assert.rejects(
     () =>
@@ -966,6 +1119,7 @@ test("an invalid enterprise feed does not drop the core update", async () => {
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/feed.json",
     enterpriseFeedUrl: "http://updates.internal/enterprise.json",
+    enterpriseLicenseKey: "test-license-key",
     isolated: false,
     fetchImpl: async (url: string) => {
       if (url.endsWith("/enterprise.json")) {
@@ -1061,6 +1215,7 @@ test("enterprise feed pull credentials go to the update agent and not to the bro
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/feed.json",
     enterpriseFeedUrl: "http://updates.internal/enterprise.json",
+    enterpriseLicenseKey: "test-license-key",
     isolated: false,
     fetchImpl: async (url: string) => {
       if (url.endsWith("/enterprise.json")) {
