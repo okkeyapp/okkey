@@ -2454,6 +2454,132 @@ test("compose gives the docker socket to the update agent only", () => {
   }
 });
 
+test("compose passes optional OKKEY_LICENSE_KEY to api and update-agent only", () => {
+  const yaml = readFileSync(
+    new URL("../../../deploy/docker/docker-compose.prod.yml", import.meta.url),
+    "utf8",
+  );
+  const envExample = readFileSync(
+    new URL("../../../deploy/docker/.env.example", import.meta.url),
+    "utf8",
+  );
+  const api = serviceBlock(yaml, "api");
+  const worker = serviceBlock(yaml, "worker");
+  const web = serviceBlock(yaml, "web");
+  const agent = serviceBlock(yaml, "update-agent");
+  const licenseLine = /OKKEY_LICENSE_KEY:\s*\$\{OKKEY_LICENSE_KEY:-\}/;
+  assert.match(api, licenseLine);
+  assert.match(agent, licenseLine);
+  assert.equal(licenseLine.test(worker), false);
+  assert.equal(licenseLine.test(web), false);
+  assert.match(envExample, /# OKKEY_LICENSE_KEY=/);
+  assert.match(envExample, /Optional enterprise license key/i);
+});
+
+test("enterprise apply with registryAccess and no license key fails closed", async () => {
+  const keys = generateUpdateKeyPair();
+  const signed = signOfflinePackage(enterprisePayload(), keys.privateKeyPem);
+  const envDir = mkdtempSync(path.join(tmpdir(), "okkey-update-"));
+  const envFile = path.join(envDir, ".env");
+  const originalEnv = "OKKEY_IMAGE_TAG=1.4.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\n";
+  writeFileSync(envFile, originalEnv);
+  const calls: string[] = [];
+  const logs: string[] = [];
+  const restoreLogs = captureLogs(logs);
+  const previousLicense = process.env.OKKEY_LICENSE_KEY;
+  delete process.env.OKKEY_LICENSE_KEY;
+  try {
+    const agent = createUpdateAgent({
+      token: "secret",
+      publicKeyPem: generateUpdateKeyPair().publicKeyPem,
+      enterprisePublicKeyPem: keys.publicKeyPem,
+      isolated: false,
+      project: "okkey",
+      envFilePath: envFile,
+      engine: recordingEngine(calls),
+      verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
+    });
+    const finished = await postJob(agent, {
+      ...signed,
+      registryAccess: {
+        registry: "license.okkey.io",
+        tokenUrl: "https://license.okkey.io/v1/enterprise-updates/registry-token",
+      },
+    });
+    await agent.settle();
+    assert.equal(finished.job.status, "failed");
+    assert.equal(finished.job.errorCode, "LICENSE_KEY_MISSING");
+    assert.match(finished.job.errorMessage ?? "", /OKKEY_LICENSE_KEY/);
+    assert.match(finished.job.errorMessage ?? "", /\.env/);
+    assert.match(finished.job.errorMessage ?? "", /Nothing was changed/);
+    assert.equal(calls.some((call) => call === "pull"), false);
+    assert.equal(calls.some((call) => call.startsWith("replace:")), false);
+    assert.equal(readFileSync(envFile, "utf8"), originalEnv);
+    assert.equal(readFileSync(envFile, "utf8").includes("OKKEY_LICENSE_KEY="), false);
+    assert.equal(logs.join("\n").includes("OKKEY_LICENSE_KEY="), false);
+  } finally {
+    restoreLogs();
+    if (previousLicense === undefined) {
+      delete process.env.OKKEY_LICENSE_KEY;
+    } else {
+      process.env.OKKEY_LICENSE_KEY = previousLicense;
+    }
+  }
+});
+
+test("enterprise apply never persists OKKEY_LICENSE_KEY into the install .env", async () => {
+  const keys = generateUpdateKeyPair();
+  const signed = signOfflinePackage(enterprisePayload(), keys.privateKeyPem);
+  const envDir = mkdtempSync(path.join(tmpdir(), "okkey-update-"));
+  const envFile = path.join(envDir, ".env");
+  writeFileSync(envFile, "OKKEY_IMAGE_TAG=1.4.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\n");
+  const licenseKey = "license-key-must-not-persist-504";
+  const password = "pull-token-not-a-pat-504";
+  const logs: string[] = [];
+  const restoreLogs = captureLogs(logs);
+  const previousLicense = process.env.OKKEY_LICENSE_KEY;
+  process.env.OKKEY_LICENSE_KEY = licenseKey;
+  try {
+    const agent = createUpdateAgent({
+      token: "secret",
+      publicKeyPem: generateUpdateKeyPair().publicKeyPem,
+      enterprisePublicKeyPem: keys.publicKeyPem,
+      isolated: false,
+      project: "okkey",
+      envFilePath: envFile,
+      engine: {
+        ...recordingEngine([]),
+        async pullImage() {
+          // existing credentials satisfy the pull; license key must stay out of .env
+        },
+      },
+      verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
+    });
+    const finished = await postJob(agent, {
+      ...signed,
+      registryCredentials: { server: "ghcr.io", username: "okkey-pull", password },
+      registryAccess: {
+        registry: "ghcr.io",
+        tokenUrl: "https://license.okkey.io/v1/enterprise-updates/registry-token",
+      },
+    });
+    await agent.settle();
+    assert.equal(finished.job.status, "succeeded");
+    const env = readFileSync(envFile, "utf8");
+    assert.equal(env.includes("OKKEY_LICENSE_KEY="), false);
+    assert.equal(env.includes(licenseKey), false);
+    assertNoCredentialLeak(`${logs.join("\n")}\n${env}\n${JSON.stringify(finished.job)}`, licenseKey);
+    assertNoCredentialLeak(`${logs.join("\n")}\n${env}\n${JSON.stringify(finished.job)}`, password);
+  } finally {
+    restoreLogs();
+    if (previousLicense === undefined) {
+      delete process.env.OKKEY_LICENSE_KEY;
+    } else {
+      process.env.OKKEY_LICENSE_KEY = previousLicense;
+    }
+  }
+});
+
 test("compose runs update-agent as root with an agent healthcheck (not api :4000)", () => {
   const yaml = readFileSync(
     new URL("../../../deploy/docker/docker-compose.prod.yml", import.meta.url),

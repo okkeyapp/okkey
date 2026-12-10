@@ -2114,6 +2114,7 @@
   "web.systemUpdate.error.PACKAGE_TOO_MANY_REDIRECTS": "De pakketdownload heeft te vaak doorgestuurd. Er is niets toegepast.",
   "web.systemUpdate.error.PACKAGE_DOWNLOAD_FAILED": "Het pakket kon niet vanaf de host worden gedownload. Er is niets toegepast.",
   "web.systemUpdate.error.LICENSE_EXPIRED": "De enterprise-licentie is verlopen.",
+  "web.systemUpdate.error.LICENSE_KEY_MISSING": "OKKEY_LICENSE_KEY is niet ingesteld. Zet deze in .env, herstart api en update-agent, en probeer opnieuw. Er is niets gewijzigd.",
   "web.systemUpdate.error.UPDATE_AGENT_UNAVAILABLE": "De update-agent is niet beschikbaar. Er is niets toegepast.",
   "web.systemUpdate.error.ENTERPRISE_APPLY_UNAVAILABLE": "De enterprise-pakketondertekening is gecontroleerd, maar deze installatie kan de enterprise-module niet toepassen. Okkey is niet gewijzigd.",
   "web.systemUpdate.error.CORE_UPDATE_REQUIRED": "Werk eerst de core bij. Dit enterprise-pakket vereist een nieuwere core, dus er is niets gewijzigd.",

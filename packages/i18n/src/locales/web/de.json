@@ -2114,6 +2114,7 @@
   "web.systemUpdate.error.PACKAGE_TOO_MANY_REDIRECTS": "Der Paketdownload hat zu oft umgeleitet. Nichts wurde angewendet.",
   "web.systemUpdate.error.PACKAGE_DOWNLOAD_FAILED": "Das Paket konnte nicht von seinem Host heruntergeladen werden. Nichts wurde angewendet.",
   "web.systemUpdate.error.LICENSE_EXPIRED": "Die Enterprise-Lizenz ist abgelaufen.",
+  "web.systemUpdate.error.LICENSE_KEY_MISSING": "OKKEY_LICENSE_KEY ist nicht gesetzt. Tragen Sie ihn in .env ein, starten Sie api und update-agent neu und versuchen Sie es erneut. Nichts wurde geändert.",
   "web.systemUpdate.error.UPDATE_AGENT_UNAVAILABLE": "Der Update-Agent ist nicht verfügbar. Nichts wurde angewendet.",
   "web.systemUpdate.error.ENTERPRISE_APPLY_UNAVAILABLE": "Die Enterprise-Paketsignatur wurde geprüft, aber diese Installation kann das Enterprise-Modul nicht anwenden. Okkey wurde nicht geändert.",
   "web.systemUpdate.error.CORE_UPDATE_REQUIRED": "Aktualisieren Sie zuerst den Core. Dieses Enterprise-Paket benötigt einen neueren Core, daher wurde nichts geändert.",

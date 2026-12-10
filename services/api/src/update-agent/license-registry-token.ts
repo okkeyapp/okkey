@@ -81,6 +81,9 @@ export function parseRegistryAccessHint(value: unknown): RegistryAccessHint | un
   }
 }
 
+export const LICENSE_KEY_MISSING_MESSAGE =
+  "OKKEY_LICENSE_KEY is not set. Add it to .env, restart api and update-agent, then retry the enterprise update. Nothing was changed";
+
 export async function resolveEnterprisePullCredentials(input: {
   existing?: RegistryPullCredentials;
   access?: RegistryAccessHint;
@@ -99,6 +102,12 @@ export async function resolveEnterprisePullCredentials(input: {
   const env = input.env ?? process.env;
   const licenseKey = (input.licenseKey ?? env[LICENSE_KEY_ENV] ?? "").trim();
   if (!licenseKey) {
+    // Feed registryAccess means a standard enterprise install must exchange
+    // OKKEY_LICENSE_KEY for a pull token. Offline/anonymous paths without a
+    // hint keep working (FREE / air-gap with local images).
+    if (input.access?.registry || input.access?.tokenUrl) {
+      throw new SystemUpdateError(400, "LICENSE_KEY_MISSING", LICENSE_KEY_MISSING_MESSAGE);
+    }
     return undefined;
   }
   const now = input.now ?? Date.now;

@@ -2114,6 +2114,7 @@
   "web.systemUpdate.error.PACKAGE_TOO_MANY_REDIRECTS": "O download do pacote redirecionou vezes demais. Nada foi aplicado.",
   "web.systemUpdate.error.PACKAGE_DOWNLOAD_FAILED": "Não foi possível baixar o pacote do host. Nada foi aplicado.",
   "web.systemUpdate.error.LICENSE_EXPIRED": "A licença empresarial expirou.",
+  "web.systemUpdate.error.LICENSE_KEY_MISSING": "OKKEY_LICENSE_KEY não está definido. Adicione-o ao .env, reinicie api e update-agent e tente novamente. Nada foi alterado.",
   "web.systemUpdate.error.UPDATE_AGENT_UNAVAILABLE": "O agente de atualização não está disponível. Nada foi aplicado.",
   "web.systemUpdate.error.ENTERPRISE_APPLY_UNAVAILABLE": "A assinatura do pacote empresarial foi verificada, mas esta instalação não pode aplicar o módulo empresarial. Okkey não foi alterado.",
   "web.systemUpdate.error.CORE_UPDATE_REQUIRED": "Atualize o núcleo primeiro. Este pacote empresarial precisa de um núcleo mais novo, então nada foi alterado.",
