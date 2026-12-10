@@ -180,6 +180,9 @@ jobs:
       - name: Run extension tests
         run: yarn --cwd apps/extension test
 
+      - name: Run desktop shell security tests
+        run: yarn test:desktop
+
       - name: Run packages/import tests
         run: yarn --cwd packages/import test
 
