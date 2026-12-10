@@ -37,15 +37,12 @@ test("WEBAUTHN_ORIGINS can include Tauri desktop origins via configuration", () 
     },
     () => {
       const cfg = loadConfig();
-      assert.equal(cfg.webauthnOrigins.includes("http://localhost:5173"), true);
+      const allowed = new Set(cfg.webauthnOrigins);
+      assert.equal(allowed.has("http://localhost:5173"), true);
       for (const origin of TAURI_DESKTOP_ORIGINS) {
-        assert.equal(
-          cfg.webauthnOrigins.includes(origin),
-          true,
-          `expected ${origin} in webauthnOrigins`,
-        );
+        assert.equal(allowed.has(origin), true, `expected ${origin} in webauthnOrigins`);
       }
-      assert.equal(cfg.webauthnOrigins.includes("https://evil.example"), false);
+      assert.equal(allowed.has("https://evil.example"), false);
     },
   );
 });
@@ -59,8 +56,9 @@ test("WebAuthn origin allow-list stays closed unless desktop origins are configu
     () => {
       const cfg = loadConfig();
       assert.deepEqual(cfg.webauthnOrigins, ["http://localhost:5173"]);
+      const allowed = new Set(cfg.webauthnOrigins);
       for (const origin of TAURI_DESKTOP_ORIGINS) {
-        assert.equal(cfg.webauthnOrigins.includes(origin), false);
+        assert.equal(allowed.has(origin), false);
       }
     },
   );
@@ -74,5 +72,5 @@ test("test config helper can pin desktop WebAuthn origins for ceremonies", () =>
     "https://tauri.localhost",
     "http://localhost:5173",
   ]);
-  assert.equal(cfg.webauthnOrigins.includes("https://random.example"), false);
+  assert.equal(new Set(cfg.webauthnOrigins).has("https://random.example"), false);
 });
