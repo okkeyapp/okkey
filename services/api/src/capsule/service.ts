@@ -986,6 +986,16 @@ export class CapsuleService {
       const requester = await this.users.findById(requesterUserId);
       sessionRecipientEmail = requester?.email;
     }
+    // Resolve workspace policy before taking the capsule row lock so the
+    // locked transaction only uses the transaction client.
+    const capsuleWorkspace = await this.db.query<{ workspace_id: string }>(
+      "SELECT workspace_id FROM capsules WHERE id = $1",
+      [capsuleId],
+    );
+    if (!capsuleWorkspace[0]) {
+      throw new CapsuleServiceError("CAPSULE_NOT_FOUND", 404, "capsule not found");
+    }
+    await this.assertWorkspaceCapsulesEnabled(capsuleWorkspace[0].workspace_id);
     return this.db.transaction(async (tx) => {
       const rows = await tx.query<CapsuleRow>(
         `
@@ -1004,7 +1014,6 @@ export class CapsuleService {
       if (!capsule) {
         throw new CapsuleServiceError("CAPSULE_NOT_FOUND", 404, "capsule not found");
       }
-      await this.assertWorkspaceCapsulesEnabled(capsule.workspace_id);
       ensureCapsuleAccessible(capsule);
       const { approvalRequestId } = await this.assertOpenAccess(tx, capsule, {
         password,

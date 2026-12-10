@@ -2967,10 +2967,25 @@ test("compose runs update-agent as root with an agent healthcheck (not api :4000
   assert.match(agent, /OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP:/);
   assert.match(agent, /OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER:/);
   assert.equal(agent.includes("OKKEY_ALLOW_CANDIDATE:"), false);
-  // Inherited api HEALTHCHECK probes :4000; override must probe the agent port.
+  // Inherited api HEALTHCHECK probes :4000 /ready; override must probe the agent port.
   assert.match(agent, /127\.0\.0\.1:8090/);
   assert.equal(agent.includes("4000/health"), false);
+  assert.equal(agent.includes("4000/ready"), false);
   assert.match(agent, /r\.status===401/);
+});
+
+test("api image and compose healthchecks probe /ready (DB-backed)", () => {
+  const yaml = readFileSync(
+    new URL("../../../deploy/docker/docker-compose.prod.yml", import.meta.url),
+    "utf8",
+  );
+  const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  const api = serviceBlock(yaml, "api");
+  assert.match(api, /127\.0\.0\.1:4000\/ready/);
+  assert.equal(api.includes("4000/health"), false);
+  assert.match(api, /start_period:\s*40s/);
+  assert.match(dockerfile, /4000\/ready/);
+  assert.equal(dockerfile.includes("4000/health"), false);
 });
 
 function assertNoCredentialLeak(blob: string, secret: string): void {

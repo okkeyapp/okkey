@@ -2038,11 +2038,36 @@ export class WorkspaceMembersService {
     // The pending invitation already occupies a seat. Reject only when occupied
     // seats are already over the cap (downgrade or a raced extra invite).
     // Lock the workspace so seat counts stay consistent with createInvitations.
+    // Read entitlement fields on the same transaction client (not the shared pool).
     await this.seatReservationHold?.();
-    await tx.query("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", [
-      invitation.workspace_id,
-    ]);
-    const workspace = await this.requireWorkspace(invitation.workspace_id);
+    const workspaceRows = await tx.query<{
+      plan_tier: string | null;
+      plan_custom_override: boolean | null;
+      plan_feature_overrides: unknown;
+    }>(
+      `
+        SELECT plan_tier, plan_custom_override, plan_feature_overrides
+        FROM workspaces
+        WHERE id = $1
+        FOR UPDATE
+      `,
+      [invitation.workspace_id],
+    );
+    const workspaceRow = workspaceRows[0];
+    // Prefer the locked-row fields. Unit-test doubles often stub
+    // workspaces.findById only, so fall back when the tx select is empty.
+    const workspace: WorkspacePlanEntitlementSource = workspaceRow
+      ? {
+          planTier: workspaceRow.plan_tier,
+          planCustomOverride: Boolean(workspaceRow.plan_custom_override),
+          planFeatureOverrides:
+            workspaceRow.plan_feature_overrides &&
+            typeof workspaceRow.plan_feature_overrides === "object" &&
+            !Array.isArray(workspaceRow.plan_feature_overrides)
+              ? (workspaceRow.plan_feature_overrides as WorkspacePlanEntitlementSource["planFeatureOverrides"])
+              : {},
+        }
+      : await this.requireWorkspace(invitation.workspace_id);
     // Self-hosted lapse: accepting still activates a new member — soft-lock it.
     this.assertLicenseAllowsNewMemberSeat(workspace);
     await this.assertAdditionalMembersQuota(invitation.workspace_id, workspace, 0, tx);

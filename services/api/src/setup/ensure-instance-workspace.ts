@@ -35,6 +35,9 @@ export async function ensureSelfHostedInstanceWorkspace(
   }
 
   return input.db.transaction(async (tx) => {
+    // Instance cleanup can outlast the API pool statement timeout.
+    await tx.query("SET LOCAL statement_timeout = 0");
+    await tx.query("SET LOCAL idle_in_transaction_session_timeout = 0");
     await tx.query("SELECT pg_advisory_xact_lock($1, $2)", [
       INSTANCE_WORKSPACE_ADVISORY_LOCK_KEY1,
       INSTANCE_WORKSPACE_ADVISORY_LOCK_KEY2,

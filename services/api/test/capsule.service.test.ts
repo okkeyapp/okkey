@@ -310,3 +310,99 @@ test("createCapsule compat mode continues when actor has no PQ capability", asyn
       err instanceof Error && err.message === "db called after capability check",
   );
 });
+
+test("openCapsule runs workspace policy check before the locked transaction", async () => {
+  const capsuleId = "1156820912149501";
+  const workspaceId = "1000000000000000001";
+  let insideTransaction = false;
+  let poolQueriesDuringTransaction = 0;
+  const txQueries: string[] = [];
+
+  const service = new CapsuleService({
+    db: {
+      query: async <T>(sql: string) => {
+        if (insideTransaction) {
+          poolQueriesDuringTransaction += 1;
+          throw new Error(`pool query during transaction: ${sql}`);
+        }
+        if (/FROM\s+capsules/i.test(sql) && /workspace_id/i.test(sql)) {
+          return [{ workspace_id: workspaceId }] as T[];
+        }
+        if (/FROM\s+workspaces/i.test(sql) && /capsule_policies/i.test(sql)) {
+          return [{ capsule_policies: { allow_mode: "all" } }] as T[];
+        }
+        throw new Error(`unexpected pool query: ${sql}`);
+      },
+      transaction: async (fn) => {
+        insideTransaction = true;
+        try {
+          const tx = {
+            query: async <T>(sql: string) => {
+              txQueries.push(sql);
+              if (/FROM\s+capsules/i.test(sql) && /FOR UPDATE/i.test(sql)) {
+                return [
+                  {
+                    id: capsuleId,
+                    workspace_id: workspaceId,
+                    creator_id: "1000000000000000003",
+                    type: "item",
+                    encrypted_payload: Buffer.from(
+                      JSON.stringify({
+                        crypto_version: 2,
+                        algorithm: "opaque",
+                        payload: Buffer.from("cipher").toString("base64"),
+                        meta: {},
+                      }),
+                    ),
+                    encrypted_metadata: null,
+                    owner_key_wrap: null,
+                    access_policy: {},
+                    expires_at: null,
+                    state: "active",
+                    activate_at: null,
+                    deactivate_at: null,
+                    delete_at: null,
+                    view_limit: null,
+                    view_count: 0,
+                    view_limit_action: "deactivate",
+                    password_attempt_limit: null,
+                    approval_required: false,
+                    created_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                  },
+                ] as T[];
+              }
+              if (/FROM\s+capsule_files/i.test(sql)) {
+                return [] as T[];
+              }
+              if (/UPDATE\s+capsules/i.test(sql)) {
+                return [] as T[];
+              }
+              throw new Error(`unexpected tx query: ${sql}`);
+            },
+          };
+          return await fn(tx);
+        } finally {
+          insideTransaction = false;
+        }
+      },
+    },
+    redis: {
+      setIfNotExistsWithTtl: async () => true,
+      incr: async () => 1,
+      ttl: async () => 60,
+      expire: async () => true,
+    },
+    objectStorage: {
+      putObject: async () => {},
+      getObject: async () => null,
+    },
+    config: createTestApiConfig(),
+  });
+
+  const opened = await service.openCapsule(capsuleId, "127.0.0.1");
+  assert.equal(opened.capsuleId, capsuleId);
+  assert.equal(opened.viewCount, 1);
+  assert.equal(poolQueriesDuringTransaction, 0);
+  assert.ok(txQueries.some((sql) => /FOR UPDATE/i.test(sql)));
+});
