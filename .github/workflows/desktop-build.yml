@@ -103,7 +103,16 @@ jobs:
         run: yarn build:desktop
 
       - name: Set short commit SHA
-        run: echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+        # On pull_request, GITHUB_SHA is the ephemeral merge commit; prefer the
+        # PR head so the artifact name matches the commit shown on the PR.
+        run: |
+          set -euo pipefail
+          if [[ -n "${{ github.event.pull_request.head.sha }}" ]]; then
+            full_sha="${{ github.event.pull_request.head.sha }}"
+          else
+            full_sha="${GITHUB_SHA}"
+          fi
+          echo "SHORT_SHA=${full_sha:0:7}" >> "$GITHUB_ENV"
 
       - name: Upload desktop Linux debug binary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
