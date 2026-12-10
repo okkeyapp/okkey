@@ -262,7 +262,10 @@ export interface ApiConfig {
   /** WebAuthn relying party ID (e.g. localhost or app.okkey.app). */
   webauthnRpId: string;
   webauthnRpName: string;
-  /** Allowed browser origins for WebAuthn ceremonies (comma-separated env). */
+  /**
+   * Allowed browser/desktop origins for WebAuthn ceremonies (comma-separated env).
+   * Include Tauri webview origins when the desktop client enrolls or asserts passkeys.
+   */
   webauthnOrigins: string[];
   webauthnChallengeTtlSeconds: number;
   /**
@@ -612,7 +615,11 @@ export function loadConfig(): ApiConfig {
     defaultWorkspacePlanTier,
     port: parsePort(process.env.PORT),
     logLevel: process.env.LOG_LEVEL ?? "info",
-    /** Comma-separated browser origins, or `*` (reflects request Origin when listed). */
+    /**
+     * Comma-separated browser/desktop origins, or `*` (dev only).
+     * For the Tauri desktop client include `tauri://localhost`,
+     * `http://tauri.localhost`, and `https://tauri.localhost` as needed.
+     */
     corsOrigin: process.env.CORS_ORIGIN ?? "*",
     databaseUrl:
       process.env.DATABASE_URL ?? "postgresql://okkey:okkey@localhost:5432/okkey",

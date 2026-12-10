@@ -1,58 +1,118 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import {
-  DESKTOP_DEV_API_BASE_URL,
-  getConfiguredServerUrl,
+const root = dirname(fileURLToPath(import.meta.url));
+const desktopRoot = join(root, "..");
+const srcUrl = pathToFileURL(join(desktopRoot, "src", "serverUrl.ts")).href;
+
+const {
+  SERVER_URL_HTTPS_REQUIRED_ERROR,
+  SERVER_URL_INVALID_ERROR,
+  SERVER_URL_REQUIRED_ERROR,
+  __setServerUrlStoreForTests,
+  clearServerUrl,
+  getServerUrl,
+  isLoopbackHostname,
   normalizeServerUrl,
-} from "../src/serverUrl.mjs";
-import {
-  DESKTOP_DEVICE_CHANNEL,
-  buildDesktopRuntimeConfig,
-  buildDesktopRuntimeConfigScript,
-} from "../src/runtimeConfig.mjs";
+  setServerUrl,
+  tryNormalizeServerUrl,
+} = await import(srcUrl);
 
-test("getConfiguredServerUrl falls back to local API in development", () => {
-  assert.equal(getConfiguredServerUrl({}), DESKTOP_DEV_API_BASE_URL);
-  assert.equal(
-    getConfiguredServerUrl({ OKKEY_API_BASE_URL: "   " }),
-    DESKTOP_DEV_API_BASE_URL,
+test("isLoopbackHostname only accepts localhost and 127.0.0.1", () => {
+  assert.equal(isLoopbackHostname("localhost"), true);
+  assert.equal(isLoopbackHostname("127.0.0.1"), true);
+  assert.equal(isLoopbackHostname("LOCALHOST"), true);
+  assert.equal(isLoopbackHostname("example.com"), false);
+  assert.equal(isLoopbackHostname("localhost.example.com"), false);
+  assert.equal(isLoopbackHostname("192.168.1.1"), false);
+});
+
+test("normalizeServerUrl requires a value and http(s) only", () => {
+  assert.throws(() => normalizeServerUrl(""), (err) => err.message === SERVER_URL_REQUIRED_ERROR);
+  assert.throws(
+    () => normalizeServerUrl("   "),
+    (err) => err.message === SERVER_URL_REQUIRED_ERROR,
+  );
+  assert.throws(
+    () => normalizeServerUrl("ftp://files.example"),
+    (err) => err.message === SERVER_URL_INVALID_ERROR,
+  );
+  assert.throws(
+    () => normalizeServerUrl("https://user:pass@vault.example"),
+    (err) => err.message === SERVER_URL_INVALID_ERROR,
   );
 });
 
-test("getConfiguredServerUrl prefers OKKEY_API_BASE_URL", () => {
+test("normalizeServerUrl requires https except for loopback http", () => {
+  assert.equal(normalizeServerUrl("https://vault.example.com"), "https://vault.example.com");
   assert.equal(
-    getConfiguredServerUrl({
-      OKKEY_API_BASE_URL: "https://vault.example.com/",
-      OKKEY_API_PUBLIC_URL: "https://other.example.com",
-      VITE_API_BASE_URL: "http://localhost:9999",
-    }),
-    "https://vault.example.com",
+    normalizeServerUrl("https://vault.example.com/api/"),
+    "https://vault.example.com/api",
+  );
+  assert.equal(normalizeServerUrl("vault.example.com"), "https://vault.example.com");
+  assert.equal(normalizeServerUrl("http://localhost:4000"), "http://localhost:4000");
+  assert.equal(normalizeServerUrl("http://127.0.0.1:4000/"), "http://127.0.0.1:4000");
+  assert.throws(
+    () => normalizeServerUrl("http://vault.example.com"),
+    (err) => err.message === SERVER_URL_HTTPS_REQUIRED_ERROR,
+  );
+  assert.throws(
+    () => normalizeServerUrl("http://192.168.0.10:4000"),
+    (err) => err.message === SERVER_URL_HTTPS_REQUIRED_ERROR,
   );
 });
 
-test("normalizeServerUrl rejects unsafe or invalid values", () => {
-  assert.equal(normalizeServerUrl("undefined"), null);
-  assert.equal(normalizeServerUrl("ftp://x"), null);
-  assert.equal(normalizeServerUrl('https://evil.example/"'), null);
-  assert.equal(normalizeServerUrl("https://ok.example/api/v1/"), "https://ok.example/api/v1");
+test("tryNormalizeServerUrl returns null for empty input", () => {
+  assert.equal(tryNormalizeServerUrl(""), null);
+  assert.equal(tryNormalizeServerUrl("  "), null);
+  assert.equal(tryNormalizeServerUrl("https://okkey.example"), "https://okkey.example");
 });
 
-test("runtime config injects Desktop channel and absolute API URL", () => {
-  const config = buildDesktopRuntimeConfig({
-    OKKEY_API_BASE_URL: "http://127.0.0.1:4000",
-  });
-  assert.deepEqual(config, {
-    apiBaseUrl: "http://127.0.0.1:4000",
-    channel: DESKTOP_DEVICE_CHANNEL,
-  });
+test("getServerUrl/setServerUrl use the injected store and re-validate", async () => {
+  const memory = {
+    value: null,
+    async get() {
+      return this.value;
+    },
+    async set(url) {
+      this.value = url;
+    },
+    async clear() {
+      this.value = null;
+    },
+  };
+  __setServerUrlStoreForTests(memory);
 
-  const script = buildDesktopRuntimeConfigScript({
-    OKKEY_API_BASE_URL: "http://127.0.0.1:4000",
-  });
-  assert.match(script, /window\.__OKKEY_RUNTIME__/);
-  assert.match(script, /Desktop/);
-  assert.match(script, /http:\/\/127\.0\.0\.1:4000/);
-  assert.equal(script.includes("masterPassword"), false);
-  assert.equal(script.includes("vaultKey"), false);
+  assert.equal(await getServerUrl(), null);
+  assert.equal(await setServerUrl("https://api.example.com/"), "https://api.example.com");
+  assert.equal(await getServerUrl(), "https://api.example.com");
+  assert.equal(memory.value, "https://api.example.com");
+
+  await assert.rejects(
+    () => setServerUrl("http://evil.example"),
+    (err) => err.message === SERVER_URL_HTTPS_REQUIRED_ERROR,
+  );
+  assert.equal(await getServerUrl(), "https://api.example.com");
+
+  await clearServerUrl();
+  assert.equal(await getServerUrl(), null);
+  __setServerUrlStoreForTests(null);
+});
+
+test("desktop package exposes the typed serverUrl module path", () => {
+  const pkg = JSON.parse(readFileSync(join(desktopRoot, "package.json"), "utf8"));
+  assert.equal(pkg.name, "@okkey/desktop");
+  assert.equal(
+    readFileSync(join(desktopRoot, "src", "serverUrl.ts"), "utf8").includes("export async function getServerUrl"),
+    true,
+  );
+  // Login/unlock must use this module; the temporary TSK-85 .mjs accessor is gone.
+  assert.equal(pkg.exports?.["./serverUrl"], "./src/serverUrl.ts");
+  assert.throws(
+    () => readFileSync(join(desktopRoot, "src", "serverUrl.mjs"), "utf8"),
+    (err) => err && err.code === "ENOENT",
+  );
 });
