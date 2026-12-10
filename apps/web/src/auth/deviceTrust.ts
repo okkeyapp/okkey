@@ -15,7 +15,7 @@ import { loadSplitKeyShareWrapKey } from "@okkey/vault";
 
 import { readStoredLocale } from "../locale/localeStorage";
 import { bytesToBase64, base64ToBytes } from "./base64";
-import { parseBrowserEnvironment } from "./browserEnvironment";
+import { clientAppVersion, parseClientBrowserEnvironment } from "./browserEnvironment";
 import {
   clearDeviceSigningKey,
   ensureDeviceSigningPublicKey,
@@ -157,7 +157,7 @@ function trustedApprovers(devices: DeviceListItemDto[] | undefined): DeviceListI
 }
 
 function browserBindMetadata() {
-  const env = parseBrowserEnvironment(
+  const env = parseClientBrowserEnvironment(
     typeof navigator !== "undefined" ? navigator.userAgent : "",
   );
   return {
@@ -165,7 +165,7 @@ function browserBindMetadata() {
     platform: env.platform,
     os_name: env.osName,
     os_version: env.osVersion,
-    app_version: "web",
+    app_version: clientAppVersion(),
     client_type: env.clientType,
     user_agent: env.userAgent,
   };
@@ -276,7 +276,7 @@ export async function resolveDeviceTrust(
   core: CoreApiClient,
   userId: string,
 ): Promise<DeviceTrustSnapshot> {
-  const env = parseBrowserEnvironment(
+  const env = parseClientBrowserEnvironment(
     typeof navigator !== "undefined" ? navigator.userAgent : "",
   );
   const fingerprint = getOrCreateDeviceFingerprint();
@@ -772,7 +772,7 @@ export async function registerCurrentBrowserDevice(
   },
 ): Promise<DeviceRegisterResponseDto> {
   await initCrypto();
-  const env = parseBrowserEnvironment(
+  const env = parseClientBrowserEnvironment(
     typeof navigator !== "undefined" ? navigator.userAgent : "",
   );
   // Prefer structured identity from UA; argument is kept for callers/tests.
@@ -812,7 +812,7 @@ export async function registerCurrentBrowserDevice(
     platform: env.platform,
     os_name: env.osName,
     os_version: env.osVersion,
-    app_version: "web",
+    app_version: clientAppVersion(),
     client_type: env.clientType,
     user_agent: env.userAgent,
     locale: readStoredLocale(),

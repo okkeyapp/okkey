@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "identifier": "app.okkey.desktop",
   "build": {
-    "beforeDevCommand": "yarn --cwd ../web dev",
+    "beforeDevCommand": "node ./scripts/run-web-dev.mjs",
     "devUrl": "http://localhost:5173",
     "beforeBuildCommand": "node ./scripts/build-frontend.mjs",
     "frontendDist": "../../web/dist"

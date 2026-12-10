@@ -22,10 +22,13 @@ fn navigation_guard_plugin<R: Runtime>() -> TauriPlugin<R> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // TODO(desktop): server URL / CORS / origin handling for packaged builds.
-    // TODO(desktop): login / unlock / vault reading via shared web UI + Vault SDK.
+    // Login / unlock / read-only vault: shared apps/web UI + Vault SDK (TSK-85).
+    // Server URL for the webview comes from apps/desktop/src/serverUrl.mjs
+    // (env/dev fallback written into dist/config.js + Vite env). TSK-499 owns
+    // persisted server URL settings, CORS, and WebAuthn origin — swap the
+    // accessor there later; do not implement those here.
     // TODO(desktop): SSH agent and passkeys provider IPC (keep allowlist empty until then).
-    // TODO(desktop): offline mode / OS secure storage / SQLite — shell-only for now.
+    // TODO(desktop): offline mode / OS secure storage / SQLite.
     // TODO(desktop): CI packaging for macOS / Windows / Linux.
 
     tauri::Builder::default()

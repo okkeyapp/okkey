@@ -94,7 +94,18 @@ test("tauri.conf CSP is present and capabilities stay permission-empty", () => {
 
 test("desktop shell reuses apps/web instead of a forked frontend tree", () => {
   const conf = readJson(tauriConfPath);
-  assert.match(conf.build.beforeDevCommand, /cwd \.\.\/web/);
+  assert.match(conf.build.beforeDevCommand, /run-web-dev\.mjs/);
   assert.match(conf.build.beforeBuildCommand, /build-frontend\.mjs/);
   assert.equal(conf.build.frontendDist, "../../web/dist");
+});
+
+test("desktop server URL accessor stays isolated for TSK-499 swap", () => {
+  const accessorPath = join(desktopRoot, "src", "serverUrl.mjs");
+  const source = readFileSync(accessorPath, "utf8");
+  assert.match(source, /export function getConfiguredServerUrl/);
+  assert.match(source, /TSK-499/);
+  // Accessor must not take secrets as inputs or persist key material.
+  assert.equal(/\bmasterPassword\b/.test(source), false);
+  assert.equal(/\bvaultKey\b/.test(source), false);
+  assert.equal(/localStorage|indexedDB/.test(source), false);
 });

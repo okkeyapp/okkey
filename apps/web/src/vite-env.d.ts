@@ -56,6 +56,11 @@ declare module "@okkey-enterprise/recovery-crypto-wasm";
 interface ImportMetaEnv {
   /** Core API origin, e.g. http://localhost:4000 (must not be the Vite dev URL). */
   readonly VITE_API_BASE_URL?: string;
+  /**
+   * Optional device channel override for embedded shells (desktop `tauri dev` / build).
+   * Ordinary browser sessions leave this unset.
+   */
+  readonly VITE_OKKEY_DEVICE_CHANNEL?: string;
   /** Set to "true" to show dev-only nav links in production builds. */
   readonly VITE_SHOW_DEV_LINKS?: string;
   /** Load enterprise web modules (default: false). */
