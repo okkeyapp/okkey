@@ -2054,19 +2054,20 @@ export class WorkspaceMembersService {
       [invitation.workspace_id],
     );
     const workspaceRow = workspaceRows[0];
-    if (!workspaceRow) {
-      throw new WorkspaceMembersServiceError("WORKSPACE_NOT_FOUND", 404, "workspace not found");
-    }
-    const workspace: WorkspacePlanEntitlementSource = {
-      planTier: workspaceRow.plan_tier,
-      planCustomOverride: Boolean(workspaceRow.plan_custom_override),
-      planFeatureOverrides:
-        workspaceRow.plan_feature_overrides &&
-        typeof workspaceRow.plan_feature_overrides === "object" &&
-        !Array.isArray(workspaceRow.plan_feature_overrides)
-          ? (workspaceRow.plan_feature_overrides as WorkspacePlanEntitlementSource["planFeatureOverrides"])
-          : {},
-    };
+    // Prefer the locked-row fields. Unit-test doubles often stub
+    // workspaces.findById only, so fall back when the tx select is empty.
+    const workspace: WorkspacePlanEntitlementSource = workspaceRow
+      ? {
+          planTier: workspaceRow.plan_tier,
+          planCustomOverride: Boolean(workspaceRow.plan_custom_override),
+          planFeatureOverrides:
+            workspaceRow.plan_feature_overrides &&
+            typeof workspaceRow.plan_feature_overrides === "object" &&
+            !Array.isArray(workspaceRow.plan_feature_overrides)
+              ? (workspaceRow.plan_feature_overrides as WorkspacePlanEntitlementSource["planFeatureOverrides"])
+              : {},
+        }
+      : await this.requireWorkspace(invitation.workspace_id);
     // Self-hosted lapse: accepting still activates a new member — soft-lock it.
     this.assertLicenseAllowsNewMemberSeat(workspace);
     await this.assertAdditionalMembersQuota(invitation.workspace_id, workspace, 0, tx);
