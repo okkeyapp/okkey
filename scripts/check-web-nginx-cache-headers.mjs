@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * TSK-511: web SPA nginx must revalidate index.html / SPA routes and
- * long-cache hashed /assets/*; shared headers include must be wired so
- * nested add_header does not drop security headers.
+ * TSK-511 / TSK-514: web SPA nginx must revalidate index.html / SPA routes,
+ * long-cache hashed /assets/* and short-cache icons on successful responses
+ * only, and must not attach long-lived Cache-Control to 404s for those paths.
+ * Shared headers include must be wired so nested add_header does not drop
+ * security headers.
  *
  * Usage:
  *   node scripts/check-web-nginx-cache-headers.mjs
@@ -45,6 +47,16 @@ function assertNotMatch(haystack, regex, label) {
   }
 }
 
+function cacheControlLooksLongLived(value) {
+  if (!value) return false;
+  const normalized = String(value).toLowerCase();
+  if (normalized.includes("immutable")) return true;
+  const maxAge = normalized.match(/max-age\s*=\s*(\d+)/);
+  if (!maxAge) return false;
+  // Anything at or above one day is treated as a long cache for error responses.
+  return Number(maxAge[1]) >= 86400;
+}
+
 // --- Static source checks ---
 const nginxConf = read("apps/web/docker/nginx.conf");
 const headersInc = read("apps/web/docker/okkey-headers.inc");
@@ -63,11 +75,30 @@ assertNotMatch(
 
 assertIncludes(nginxConf, "include /etc/nginx/okkey-headers.inc;", "nginx.conf");
 assertIncludes(nginxConf, "location ^~ /assets/", "nginx.conf");
+
+// Long-lived Cache-Control must be success-only (no `always`) for assets/icons.
 assertMatch(
   nginxConf,
-  /location\s+\^\~\s+\/assets\/\s*\{[^}]*add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable"\s+always;/s,
-  "nginx.conf /assets/",
+  /location\s+\^\~\s+\/assets\/\s*\{[^}]*add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable";/s,
+  "nginx.conf /assets/ success Cache-Control",
 );
+assertNotMatch(
+  nginxConf,
+  /location\s+\^\~\s+\/assets\/\s*\{[^}]*add_header\s+Cache-Control\s+"public,\s*max-age=31536000,\s*immutable"\s+always;/s,
+  "nginx.conf /assets/ must not use always on immutable Cache-Control",
+);
+assertMatch(
+  nginxConf,
+  /location\s+~\*\s+\\\.\(png\|jpg\|jpeg\|gif\|svg\|ico\|woff2\?\)\$\s*\{[^}]*add_header\s+Cache-Control\s+"public,\s*max-age=86400";/s,
+  "nginx.conf icons success Cache-Control",
+);
+assertNotMatch(
+  nginxConf,
+  /location\s+~\*\s+\\\.\(png\|jpg\|jpeg\|gif\|svg\|ico\|woff2\?\)\$\s*\{[^}]*add_header\s+Cache-Control\s+"public,\s*max-age=86400"\s+always;/s,
+  "nginx.conf icons must not use always on Cache-Control",
+);
+
+// SPA / revalidate paths keep no-cache|no-store with always (TSK-511).
 assertMatch(
   nginxConf,
   /location\s+\/\s*\{[^}]*add_header\s+Cache-Control\s+"no-cache"\s+always;[^}]*try_files\s+\$uri\s+\$uri\/\s+\/index\.html;/s,
@@ -105,6 +136,9 @@ for (const match of locationBlocks) {
 
 if (!headersInc.includes("Nested `location` blocks")) {
   fail("okkey-headers.inc: missing footgun documentation for nested add_header");
+}
+if (!headersInc.includes("long-lived Cache-Control")) {
+  fail("okkey-headers.inc: missing guidance against long-lived Cache-Control with always");
 }
 
 if (process.exitCode) {
@@ -264,6 +298,24 @@ http {
           `${item.path}: Cache-Control expected ${JSON.stringify(item.cache)}, got ${JSON.stringify(cacheControl)}`,
         );
       }
+    }
+
+    const missingAsset = await fetchHeaders(`http://127.0.0.1:${port}/assets/index-NOPE.js`);
+    if (missingAsset.statusCode !== 404) {
+      fail(`/assets/index-NOPE.js: expected HTTP 404, got ${missingAsset.statusCode}`);
+    } else if (cacheControlLooksLongLived(missingAsset.headers["cache-control"])) {
+      fail(
+        `/assets/index-NOPE.js: 404 must not use immutable/long max-age Cache-Control, got ${JSON.stringify(missingAsset.headers["cache-control"])}`,
+      );
+    }
+
+    const missingIcon = await fetchHeaders(`http://127.0.0.1:${port}/missing-icon.ico`);
+    if (missingIcon.statusCode !== 404) {
+      fail(`/missing-icon.ico: expected HTTP 404, got ${missingIcon.statusCode}`);
+    } else if (cacheControlLooksLongLived(missingIcon.headers["cache-control"])) {
+      fail(
+        `/missing-icon.ico: 404 must not use long Cache-Control, got ${JSON.stringify(missingIcon.headers["cache-control"])}`,
+      );
     }
 
     if (!process.exitCode) {
