@@ -81,6 +81,7 @@ const CHECK_ERROR_KEYS = new Set([
   "FEED_REDIRECT_FORBIDDEN",
   "FEED_TOO_MANY_REDIRECTS",
   "LICENSE_EXPIRED",
+  "LICENSE_KEY_MISSING",
 ]);
 
 export default function SystemUpdateModal({
