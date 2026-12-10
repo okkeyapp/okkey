@@ -234,17 +234,33 @@ export async function applyVerifiedCorePackage(input: {
         }
       }
     } catch (error) {
+      const rollbackLeftovers: string[] = [];
       for (const item of [...replaced].reverse()) {
         try {
           await item.rollback();
-        } catch {
+        } catch (rollbackError) {
           // Keep going so a later service can still return to the previous image.
+          rollbackLeftovers.push(replaceFailureMessage(rollbackError));
         }
       }
       if (error instanceof SystemUpdateError) {
-        throw error;
+        if (rollbackLeftovers.length === 0 || mentionsRestoreOutcome(error.message)) {
+          throw error;
+        }
+        throw new SystemUpdateError(
+          error.statusCode,
+          error.code,
+          `${error.message}. The previous version could not be restored (${rollbackLeftovers.join("; ")})`,
+        );
       }
       const message = error instanceof Error ? error.message : "apply failed";
+      if (rollbackLeftovers.length > 0) {
+        throw new SystemUpdateError(
+          500,
+          "APPLY_FAILED",
+          `Apply failed (${message}). The previous version could not be restored (${rollbackLeftovers.join("; ")})`,
+        );
+      }
       throw new SystemUpdateError(
         500,
         "APPLY_FAILED",
@@ -254,6 +270,25 @@ export async function applyVerifiedCorePackage(input: {
   } finally {
     await prepared.cleanup();
   }
+}
+
+/** True when the message already states whether the previous version was restored. */
+export function mentionsRestoreOutcome(message: string): boolean {
+  return (
+    message.includes("was restored") ||
+    message.includes("could not be restored") ||
+    message.includes("Nothing was changed")
+  );
+}
+
+export function replaceFailureMessage(error: unknown): string {
+  if (error instanceof SystemUpdateError) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  return "rollback failed";
 }
 
 export function nodeEnvFileEngine(engine: Omit<UpdateApplyEngine, "readEnvFile" | "writeEnvFile">): UpdateApplyEngine {

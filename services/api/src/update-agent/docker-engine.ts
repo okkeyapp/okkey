@@ -255,6 +255,8 @@ export function createDockerApplyEngine(
       const inspect = JSON.parse(inspectResponse.body) as Inspect;
       const previousName = (inspect.Name ?? container.name).replace(/^\//, "");
       const parkedName = `${previousName}-okkey-prev`;
+      // Default to running when Docker omits State so rollback still restarts the service.
+      const wasRunning = inspect.State?.Running ?? true;
 
       const oldImageRef = (inspect.Image ?? inspect.Config?.Image ?? "").trim();
       if (!oldImageRef) {
@@ -267,10 +269,17 @@ export function createDockerApplyEngine(
       const oldImage = await inspectImage(api, oldImageRef, container.service);
       const newImage = await inspectImage(api, image, container.service);
 
-      await dockerOk(api, "POST", `/containers/${container.id}/stop?t=20`);
-      await dockerOk(api, "POST", `/containers/${container.id}/rename?name=${encodeURIComponent(parkedName)}`);
+      let renamed = false;
       let createdId = "";
       try {
+        // Stop, rename, create, and start are all guarded so any failure rolls back.
+        await dockerAcceptNotModified(api, "POST", `/containers/${container.id}/stop?t=20`);
+        await dockerOk(
+          api,
+          "POST",
+          `/containers/${container.id}/rename?name=${encodeURIComponent(parkedName)}`,
+        );
+        renamed = true;
         const created = await api.request(
           "POST",
           `/containers/create?name=${encodeURIComponent(previousName)}`,
@@ -296,25 +305,43 @@ export function createDockerApplyEngine(
           await waitUntilHealthy(api, createdId, container.service, healthTimeoutMs, healthPollMs);
         }
       } catch (error) {
-        if (createdId) {
-          await api.request("DELETE", `/containers/${createdId}?force=1`);
+        const leftover = await restorePreviousContainer({
+          api,
+          containerId: container.id,
+          createdId,
+          renamed,
+          previousName,
+          parkedName,
+          wasRunning,
+        });
+        if (leftover) {
+          const cause = replaceFailureCause(error);
+          throw new SystemUpdateError(
+            500,
+            "APPLY_FAILED",
+            `Apply failed for ${container.service} (${cause}). The previous version could not be restored (${leftover})`,
+          );
         }
-        await api.request(
-          "POST",
-          `/containers/${container.id}/rename?name=${encodeURIComponent(previousName)}`,
-        );
-        await api.request("POST", `/containers/${container.id}/start`);
         throw error;
       }
       return {
         rollback: async () => {
-          await api.request("DELETE", `/containers/${createdId}?force=1`);
-          await dockerOk(
+          const leftover = await restorePreviousContainer({
             api,
-            "POST",
-            `/containers/${container.id}/rename?name=${encodeURIComponent(previousName)}`,
-          );
-          await dockerOk(api, "POST", `/containers/${container.id}/start`);
+            containerId: container.id,
+            createdId,
+            renamed: true,
+            previousName,
+            parkedName,
+            wasRunning,
+          });
+          if (leftover) {
+            throw new SystemUpdateError(
+              500,
+              "APPLY_FAILED",
+              `Rollback failed for ${container.service}. The previous version could not be restored (${leftover})`,
+            );
+          }
         },
         commit: async () => {
           await dockerOk(api, "DELETE", `/containers/${container.id}?force=1`);
@@ -644,6 +671,76 @@ async function dockerOk(api: DockerApiClient, method: string, path: string): Pro
   if (response.status >= 300) {
     throw new SystemUpdateError(502, "APPLY_FAILED", `Docker ${method} ${path} failed`);
   }
+}
+
+/** Docker returns 304 when stop/start is a no-op for the current state. */
+async function dockerAcceptNotModified(
+  api: DockerApiClient,
+  method: string,
+  path: string,
+): Promise<void> {
+  const response = await api.request(method, path);
+  if (response.status >= 300 && response.status !== 304) {
+    throw new SystemUpdateError(502, "APPLY_FAILED", `Docker ${method} ${path} failed`);
+  }
+}
+
+function replaceFailureCause(error: unknown): string {
+  if (isSystemUpdateError(error)) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message;
+  }
+  return "apply failed";
+}
+
+/**
+ * Undo a partial replaceContainer. Returns a leftover description when restore
+ * did not fully succeed; callers must not claim "previous version was restored".
+ */
+async function restorePreviousContainer(input: {
+  api: DockerApiClient;
+  containerId: string;
+  createdId: string;
+  renamed: boolean;
+  previousName: string;
+  parkedName: string;
+  wasRunning: boolean;
+}): Promise<string | null> {
+  const leftovers: string[] = [];
+  if (input.createdId) {
+    const removed = await input.api.request("DELETE", `/containers/${input.createdId}?force=1`);
+    if (removed.status >= 300 && removed.status !== 404) {
+      leftovers.push("new container could not be removed");
+    }
+  }
+
+  let nameRestored = !input.renamed;
+  if (input.renamed) {
+    const renamedBack = await input.api.request(
+      "POST",
+      `/containers/${input.containerId}/rename?name=${encodeURIComponent(input.previousName)}`,
+    );
+    if (renamedBack.status >= 300) {
+      leftovers.push(`previous container remains named ${input.parkedName}`);
+    } else {
+      nameRestored = true;
+    }
+  }
+
+  if (input.wasRunning) {
+    const started = await input.api.request("POST", `/containers/${input.containerId}/start`);
+    if (started.status >= 300 && started.status !== 304) {
+      leftovers.push(
+        nameRestored
+          ? "previous container remains stopped"
+          : `previous container remains stopped as ${input.parkedName}`,
+      );
+    }
+  }
+
+  return leftovers.length > 0 ? leftovers.join("; ") : null;
 }
 
 async function waitUntilHealthy(
