@@ -129,6 +129,16 @@ export interface ApiConfig {
    * Migrations clear this with SET LOCAL for the migration transaction.
    */
   pgStatementTimeoutMs: number;
+  /**
+   * Enable TCP keepalive on pg Pool sockets.
+   * Env: `PG_POOL_KEEPALIVE` (default true).
+   */
+  pgPoolKeepAlive: boolean;
+  /**
+   * Delay before the first TCP keepalive probe (ms).
+   * Env: `PG_POOL_KEEPALIVE_INITIAL_DELAY_MS` (default 10000).
+   */
+  pgPoolKeepAliveInitialDelayMillis: number;
   redisUrl: string;
   authCodeTtlSeconds: number;
   authResendCooldownSeconds: number;
@@ -649,6 +659,11 @@ export function loadConfig(): ApiConfig {
       60_000,
     ),
     pgStatementTimeoutMs: parseNonNegativeInt(process.env.PG_STATEMENT_TIMEOUT_MS, 120_000),
+    pgPoolKeepAlive: parseBoolean(process.env.PG_POOL_KEEPALIVE, true),
+    pgPoolKeepAliveInitialDelayMillis: parseNonNegativeInt(
+      process.env.PG_POOL_KEEPALIVE_INITIAL_DELAY_MS,
+      10_000,
+    ),
     redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
     authCodeTtlSeconds: parsePositiveInt(process.env.AUTH_CODE_TTL_SECONDS, 300),
     authResendCooldownSeconds: parsePositiveInt(

@@ -66,6 +66,8 @@ export function createTestApiConfig(overrides: Partial<ApiConfig> = {}): ApiConf
     pgPoolConnectionTimeoutMillis: 10_000,
     pgIdleInTransactionSessionTimeoutMs: 60_000,
     pgStatementTimeoutMs: 120_000,
+    pgPoolKeepAlive: true,
+    pgPoolKeepAliveInitialDelayMillis: 10_000,
     redisUrl: "",
     authCodeTtlSeconds: 300,
     authResendCooldownSeconds: 60,

@@ -209,7 +209,7 @@ jobs:
           nohup yarn dev:api:serve > /tmp/okkey-api.log 2>&1 &
           echo $! > /tmp/okkey-api.pid
           for i in $(seq 1 90); do
-            if curl -sf http://127.0.0.1:4000/health >/dev/null; then
+            if curl -sf http://127.0.0.1:4000/ready >/dev/null; then
               echo "API is up"
               exit 0
             fi

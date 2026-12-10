@@ -60,6 +60,8 @@ export async function createStorageLayer(
     connectionTimeoutMillis: config.pgPoolConnectionTimeoutMillis,
     idleInTransactionSessionTimeoutMs: config.pgIdleInTransactionSessionTimeoutMs,
     statementTimeoutMs: config.pgStatementTimeoutMs,
+    keepAlive: config.pgPoolKeepAlive,
+    keepAliveInitialDelayMillis: config.pgPoolKeepAliveInitialDelayMillis,
   });
   const redis = await RedisCache.connect(config.redisUrl);
   const objectStorage = new LocalObjectStorage();

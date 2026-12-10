@@ -242,7 +242,7 @@ CMD ["/usr/local/bin/node", "--experimental-strip-types", "services/api/src/inde
 FROM runtime AS api
 # Exec-form only: scratch/distroless has no /bin/sh. Compose uses the same node fetch probe.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --retries=12 \
-  CMD ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:4000/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  CMD ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:4000/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["/usr/local/bin/node", "--experimental-strip-types", "services/api/src/index.ts"]
 
 FROM runtime AS worker
