@@ -112,6 +112,23 @@ export interface ApiConfig {
   logLevel: string;
   corsOrigin: string;
   databaseUrl: string;
+  /**
+   * pg Pool: how long to wait for a free client (`connectionTimeoutMillis`).
+   * Env: `PG_POOL_CONNECTION_TIMEOUT_MS` (default 10000).
+   */
+  pgPoolConnectionTimeoutMillis: number;
+  /**
+   * Postgres `idle_in_transaction_session_timeout` for pool clients (ms).
+   * Env: `PG_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS` (default 60000).
+   * Migrations clear this with SET LOCAL for the migration transaction.
+   */
+  pgIdleInTransactionSessionTimeoutMs: number;
+  /**
+   * Postgres `statement_timeout` for pool clients (ms). `0` disables.
+   * Env: `PG_STATEMENT_TIMEOUT_MS` (default 120000).
+   * Migrations clear this with SET LOCAL for the migration transaction.
+   */
+  pgStatementTimeoutMs: number;
   redisUrl: string;
   authCodeTtlSeconds: number;
   authResendCooldownSeconds: number;
@@ -616,6 +633,15 @@ export function loadConfig(): ApiConfig {
     corsOrigin: process.env.CORS_ORIGIN ?? "*",
     databaseUrl:
       process.env.DATABASE_URL ?? "postgresql://okkey:okkey@localhost:5432/okkey",
+    pgPoolConnectionTimeoutMillis: parsePositiveInt(
+      process.env.PG_POOL_CONNECTION_TIMEOUT_MS,
+      10_000,
+    ),
+    pgIdleInTransactionSessionTimeoutMs: parseNonNegativeInt(
+      process.env.PG_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS,
+      60_000,
+    ),
+    pgStatementTimeoutMs: parseNonNegativeInt(process.env.PG_STATEMENT_TIMEOUT_MS, 120_000),
     redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
     authCodeTtlSeconds: parsePositiveInt(process.env.AUTH_CODE_TTL_SECONDS, 300),
     authResendCooldownSeconds: parsePositiveInt(

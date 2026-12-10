@@ -16,6 +16,24 @@ export interface QueryExecutor {
   query<T>(sql: string, params?: unknown[]): Promise<T[]>;
 }
 
+/** Optional pool settings applied when opening a Postgres connection pool. */
+export interface PostgresPoolOptions {
+  /** pg Pool `max` (default 10). */
+  max?: number;
+  /** How long to wait for a free pool client (ms). */
+  connectionTimeoutMillis?: number;
+  /**
+   * Postgres `idle_in_transaction_session_timeout` in ms.
+   * Ends sessions that stay idle inside an open transaction.
+   */
+  idleInTransactionSessionTimeoutMs?: number;
+  /**
+   * Postgres `statement_timeout` in ms. `0` disables the limit.
+   * Migrations clear this for the migration transaction via SET LOCAL.
+   */
+  statementTimeoutMs?: number;
+}
+
 export class PostgresDatabase implements QueryExecutor {
   private readonly pool: PgPoolLike;
 
@@ -23,12 +41,15 @@ export class PostgresDatabase implements QueryExecutor {
     this.pool = pool;
   }
 
-  static async connect(databaseUrl: string): Promise<PostgresDatabase> {
-    let PoolCtor: new (opts: { connectionString: string }) => PgPoolLike;
+  static async connect(
+    databaseUrl: string,
+    poolOptions: PostgresPoolOptions = {},
+  ): Promise<PostgresDatabase> {
+    let PoolCtor: new (opts: Record<string, unknown>) => PgPoolLike;
 
     try {
       const pgModule = (await import("pg")) as {
-        Pool: new (opts: { connectionString: string }) => PgPoolLike;
+        Pool: new (opts: Record<string, unknown>) => PgPoolLike;
       };
       PoolCtor = pgModule.Pool;
     } catch {
@@ -37,7 +58,23 @@ export class PostgresDatabase implements QueryExecutor {
       );
     }
 
-    const pool = new PoolCtor({ connectionString: databaseUrl });
+    const connectionTimeoutMillis = poolOptions.connectionTimeoutMillis ?? 10_000;
+    const idleInTransactionSessionTimeoutMs =
+      poolOptions.idleInTransactionSessionTimeoutMs ?? 60_000;
+    const statementTimeoutMs = poolOptions.statementTimeoutMs ?? 120_000;
+    const max = poolOptions.max ?? 10;
+
+    const startupOptions = [
+      `-c idle_in_transaction_session_timeout=${Math.max(0, idleInTransactionSessionTimeoutMs)}`,
+      `-c statement_timeout=${Math.max(0, statementTimeoutMs)}`,
+    ].join(" ");
+
+    const pool = new PoolCtor({
+      connectionString: databaseUrl,
+      max,
+      connectionTimeoutMillis,
+      options: startupOptions,
+    });
     // An idle client closed by the server (restart, pg_terminate_backend, DROP
     // DATABASE) emits `error`. Without a listener the process crashes, including
     // the next test that happens to be running.
