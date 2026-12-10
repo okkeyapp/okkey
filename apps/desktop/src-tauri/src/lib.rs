@@ -10,13 +10,15 @@
 
 mod server_url;
 
-use okkey_desktop_security::{is_navigation_allowed, runtime_injection_script};
+use okkey_desktop_security::{
+    is_navigation_allowed, next_shell_window_label, runtime_injection_script, MAIN_WINDOW_LABEL,
+    SWAP_WINDOW_LABEL,
+};
 use server_url::{clear_server_url, get_server_url, load_server_url, set_server_url};
 use tauri::plugin::{Builder as PluginBuilder, TauriPlugin};
 use tauri::{AppHandle, Manager, Runtime, Url, WebviewWindow, WebviewWindowBuilder};
 
 const SETTINGS_PAGE: &str = "/okkey-desktop-server-settings.html";
-const MAIN_WINDOW_LABEL: &str = "main";
 
 fn navigation_guard_plugin<R: Runtime>() -> TauriPlugin<R> {
     PluginBuilder::new("okkey-navigation-guard")
@@ -38,7 +40,7 @@ fn url_with_path(window: &WebviewWindow<impl Runtime>, path: &str) -> Result<Url
     Ok(url)
 }
 
-fn main_window_config<R: Runtime>(
+fn main_window_config_template<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<tauri::utils::config::WindowConfig, String> {
     app.config()
@@ -50,15 +52,23 @@ fn main_window_config<R: Runtime>(
         .ok_or_else(|| "main window config missing".to_string())
 }
 
-/// Build the main window with an initialization script so reloads keep the API URL.
+fn current_shell_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+    app.get_webview_window(MAIN_WINDOW_LABEL)
+        .or_else(|| app.get_webview_window(SWAP_WINDOW_LABEL))
+}
+
+/// Build a shell window with an initialization script so reloads keep the API URL.
 ///
 /// `initialization_script` is fixed at webview creation. When `server-url.json`
-/// changes, destroy and recreate the window so the next load/reload sees the new value.
-fn create_main_window<R: Runtime>(
+/// changes, create a replacement window (alternate label) before destroying the
+/// previous one so Tauri never sees zero windows and exits.
+fn create_shell_window<R: Runtime>(
     app: &AppHandle<R>,
+    label: &str,
     server_url: Option<&str>,
 ) -> Result<WebviewWindow<R>, String> {
-    let config = main_window_config(app)?;
+    let mut config = main_window_config_template(app)?;
+    config.label = label.to_string();
     let mut builder =
         WebviewWindowBuilder::from_config(app, &config).map_err(|err| err.to_string())?;
     if let Some(url) = server_url {
@@ -67,11 +77,8 @@ fn create_main_window<R: Runtime>(
     builder.build().map_err(|err| err.to_string())
 }
 
-fn destroy_main_window_if_present<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    if let Some(existing) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-        existing.destroy().map_err(|err| err.to_string())?;
-    }
-    Ok(())
+fn destroy_window_if_present<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    window.destroy().map_err(|err| err.to_string())
 }
 
 fn show_server_settings_window<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
@@ -80,30 +87,40 @@ fn show_server_settings_window<R: Runtime>(window: &WebviewWindow<R>) -> Result<
         .map_err(|err| err.to_string())
 }
 
+/// Recreate the shell with a fresh initialization script for `server_url`.
+///
+/// Order matters: build the replacement first, then destroy the previous window.
+/// Destroy-first leaves zero windows and Tauri exits before the SPA can open.
 fn open_web_ui_with_server_url<R: Runtime>(
     app: &AppHandle<R>,
     server_url: &str,
 ) -> Result<(), String> {
-    destroy_main_window_if_present(app)?;
-    let window = create_main_window(app, Some(server_url))?;
+    let previous = current_shell_window(app);
+    let next_label = next_shell_window_label(previous.as_ref().map(|window| window.label()));
+    let window = create_shell_window(app, next_label, Some(server_url))?;
     window
         .navigate(url_with_path(&window, "/")?)
         .map_err(|err| err.to_string())?;
+    if let Some(previous) = previous {
+        // Best-effort: the replacement is already live, so a destroy failure
+        // must not undo a successful continue.
+        let _ = destroy_window_if_present(&previous);
+    }
     Ok(())
 }
 
 fn apply_stored_or_settings<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    destroy_main_window_if_present(app)?;
+    // Startup: no window exists yet (`create: false` in tauri.conf.json).
     match load_server_url(app)? {
         Some(ref server_url) => {
-            let window = create_main_window(app, Some(server_url))?;
+            let window = create_shell_window(app, MAIN_WINDOW_LABEL, Some(server_url))?;
             window
                 .navigate(url_with_path(&window, "/")?)
                 .map_err(|err| err.to_string())?;
             Ok(())
         }
         None => {
-            let window = create_main_window(app, None)?;
+            let window = create_shell_window(app, MAIN_WINDOW_LABEL, None)?;
             show_server_settings_window(&window)
         }
     }
@@ -111,9 +128,7 @@ fn apply_stored_or_settings<R: Runtime>(app: &AppHandle<R>) -> Result<(), String
 
 #[tauri::command]
 fn show_server_settings(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW_LABEL)
-        .ok_or_else(|| "main window missing".to_string())?;
+    let window = current_shell_window(&app).ok_or_else(|| "main window missing".to_string())?;
     show_server_settings_window(&window)
 }
 
@@ -145,8 +160,10 @@ pub fn run() {
         .setup(|app| {
             if let Err(err) = apply_stored_or_settings(app.handle()) {
                 eprintln!("desktop server URL bootstrap failed: {err}");
-                let _ = destroy_main_window_if_present(app.handle());
-                if let Ok(window) = create_main_window(app.handle(), None) {
+                if let Some(existing) = current_shell_window(app.handle()) {
+                    let _ = destroy_window_if_present(&existing);
+                }
+                if let Ok(window) = create_shell_window(app.handle(), MAIN_WINDOW_LABEL, None) {
                     let _ = show_server_settings_window(&window);
                 }
             }

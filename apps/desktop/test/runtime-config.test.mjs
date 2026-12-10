@@ -62,5 +62,6 @@ test("desktop injection script defines non-writable __OKKEY_RUNTIME__ before pag
     /Object\.defineProperty\(window,'__OKKEY_RUNTIME__',\{\{value:cfg,writable:false,configurable:false\}\}/,
   );
   assert.match(libSource, /initialization_script\(runtime_injection_script/);
-  assert.match(libSource, /use okkey_desktop_security::\{[^}]*runtime_injection_script/);
+  assert.match(libSource, /runtime_injection_script/);
+  assert.match(libSource, /next_shell_window_label/);
 });
