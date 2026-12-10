@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const script = join(root, "scripts/check-web-nginx-cache-headers.mjs");
 
-test("web nginx cache headers (TSK-511)", () => {
+test("web nginx cache headers (TSK-511 / TSK-514)", () => {
   const nginx = spawnSync("sh", ["-c", "command -v nginx"], { encoding: "utf8" });
   const args = nginx.status === 0 ? [script, "--with-nginx"] : [script];
   const result = spawnSync(process.execPath, args, {
