@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-window",
+  "description": "Main Okkey window. No custom IPC in the shell-only step; keep the permission list empty until a desktop feature needs it.",
+  "windows": ["main"],
+  "permissions": []
+}

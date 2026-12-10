@@ -1,0 +1,18 @@
+{
+  "name": "@okkey/desktop",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Okkey desktop shell (Tauri). Reuses apps/web in the webview.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build --debug --no-bundle",
+    "build:release": "tauri build --no-bundle",
+    "tauri": "tauri",
+    "test": "node --test test/*.test.mjs && cargo test -p okkey-desktop-security --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.11.5"
+  }
+}
