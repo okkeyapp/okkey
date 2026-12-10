@@ -177,6 +177,13 @@ jobs:
           yarn --cwd apps/web vite build
           node scripts/check-web-prod-api-base.mjs --require-dist
 
+      - name: Assert web nginx SPA cache headers (TSK-511)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx-light
+          node scripts/check-web-nginx-cache-headers.mjs --with-nginx
+
       - name: Run extension tests
         run: yarn --cwd apps/extension test
 
