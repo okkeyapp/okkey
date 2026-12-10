@@ -29,9 +29,15 @@ function isNavigationAllowed(rawUrl, policy) {
   return policy.allowedOrigins.includes(originKey(rawUrl));
 }
 
-test("security policy keep IPC allowlist empty for shell step", () => {
+test("security policy allowlists only server-url IPC commands", () => {
   const policy = readJson(policyPath);
-  assert.deepEqual(policy.ipc.allowedCommands, []);
+  assert.deepEqual(policy.ipc.allowedCommands, [
+    "get_server_url",
+    "set_server_url",
+    "clear_server_url",
+    "show_server_settings",
+    "continue_with_server_url",
+  ]);
   assert.equal(
     policy.allowedOrigins.some((origin) => origin === "http://localhost:5173"),
     true,
@@ -63,7 +69,7 @@ test("navigation allowlist accepts web UI origins and rejects strangers", () => 
   assert.equal(isNavigationAllowed("file:///etc/passwd", policy), false);
 });
 
-test("tauri.conf CSP is present and capabilities stay permission-empty", () => {
+test("tauri.conf CSP allows https API hosts and server-url capability is narrow", () => {
   const conf = readJson(tauriConfPath);
   const capability = readJson(capabilityPath);
 
@@ -77,19 +83,17 @@ test("tauri.conf CSP is present and capabilities stay permission-empty", () => {
   assert.match(String(csp["default-src"]), /'self'/);
   assert.match(String(csp["object-src"]), /'none'/);
   assert.match(String(csp["frame-ancestors"]), /'none'/);
+  assert.match(String(csp["connect-src"]), /https:/);
 
   const devCsp = conf.app.security.devCsp;
   assert.ok(devCsp, "dev CSP must be configured for the Vite origin");
   assert.match(String(devCsp["connect-src"]), /localhost/);
+  assert.match(String(devCsp["connect-src"]), /https:/);
 
   assert.deepEqual(conf.app.security.capabilities, ["main-window"]);
   assert.equal(capability.identifier, "main-window");
   assert.deepEqual(capability.windows, ["main"]);
-  assert.deepEqual(
-    capability.permissions,
-    [],
-    "shell step must not grant IPC permissions",
-  );
+  assert.deepEqual(capability.permissions, ["core:default", "allow-server-url"]);
 });
 
 test("desktop shell reuses apps/web instead of a forked frontend tree", () => {

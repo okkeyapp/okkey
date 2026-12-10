@@ -1,10 +1,10 @@
 use serde::Deserialize;
 
-/// IPC commands the web UI may invoke. Empty for the shell-only step.
+/// IPC commands the web UI may invoke. Keep this allowlist minimal.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IpcAllowlist {
-    /// Explicit command names. Keep empty until a desktop feature needs IPC.
+    /// Explicit command names (server URL store / settings only for TSK-499).
     pub allowed_commands: Vec<String>,
 }
 
@@ -30,15 +30,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn embedded_policy_parses_and_keeps_ipc_empty() {
+    fn embedded_policy_parses_and_allowlists_server_url_ipc() {
         let policy = load_embedded_policy();
         assert!(
             !policy.allowed_origins.is_empty(),
             "origins must list Vite and asset URLs"
         );
-        assert!(
-            policy.ipc.allowed_commands.is_empty(),
-            "shell step must not expose custom IPC commands yet"
+        assert_eq!(
+            policy.ipc.allowed_commands,
+            vec![
+                "get_server_url".to_string(),
+                "set_server_url".to_string(),
+                "clear_server_url".to_string(),
+                "show_server_settings".to_string(),
+                "continue_with_server_url".to_string(),
+            ]
         );
         assert!(
             policy

@@ -35,4 +35,13 @@ const build = spawnSync("yarn", ["--cwd", webRoot, "vite", "build"], {
   env: process.env,
   shell: false,
 });
-process.exit(build.status ?? 1);
+if (build.status !== 0) {
+  process.exit(build.status ?? 1);
+}
+
+const prepare = spawnSync(process.execPath, [join(desktopRoot, "scripts", "prepare-server-settings.mjs")], {
+  cwd: desktopRoot,
+  stdio: "inherit",
+  env: process.env,
+});
+process.exit(prepare.status ?? 1);

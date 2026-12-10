@@ -7,6 +7,12 @@
     "https://tauri.localhost"
   ],
   "ipc": {
-    "allowedCommands": []
+    "allowedCommands": [
+      "get_server_url",
+      "set_server_url",
+      "clear_server_url",
+      "show_server_settings",
+      "continue_with_server_url"
+    ]
   }
 }
