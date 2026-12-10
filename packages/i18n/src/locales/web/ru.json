@@ -2114,6 +2114,7 @@
   "web.systemUpdate.error.PACKAGE_TOO_MANY_REDIRECTS": "Загрузка пакета перенаправляла слишком много раз. Ничего не применено.",
   "web.systemUpdate.error.PACKAGE_DOWNLOAD_FAILED": "Не удалось скачать пакет с его хоста. Ничего не применено.",
   "web.systemUpdate.error.LICENSE_EXPIRED": "Срок лицензии Enterprise истёк.",
+  "web.systemUpdate.error.LICENSE_KEY_MISSING": "OKKEY_LICENSE_KEY не задан. Добавьте его в .env, перезапустите api и update-agent, затем повторите. Ничего не изменено.",
   "web.systemUpdate.error.UPDATE_AGENT_UNAVAILABLE": "Агент обновлений недоступен. Ничего не применено.",
   "web.systemUpdate.error.ENTERPRISE_APPLY_UNAVAILABLE": "Подпись пакета Enterprise проверена, но эта установка не может применить модуль Enterprise. Okkey не изменён.",
   "web.systemUpdate.error.CORE_UPDATE_REQUIRED": "Сначала обновите ядро. Этому пакету Enterprise нужна более новая версия ядра, поэтому ничего не изменено.",

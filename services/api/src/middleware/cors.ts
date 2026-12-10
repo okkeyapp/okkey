@@ -80,6 +80,8 @@ export function createCorsMiddleware(corsOriginConfig: string): Middleware {
   return async (ctx, next) => {
     const allowOrigin = resolveAllowOrigin(corsOriginConfig, getHeader(ctx.req, "origin"));
     if (allowOrigin !== undefined) {
+      // Echo an exact allowlisted Origin only. Never pair `*` with credentials.
+      // Intentionally omit Access-Control-Allow-Credentials (Bearer headers only).
       ctx.res.setHeader("Access-Control-Allow-Origin", allowOrigin);
       ctx.res.setHeader("Vary", "Origin");
     }

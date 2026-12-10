@@ -2113,6 +2113,7 @@
   "web.systemUpdate.error.PACKAGE_REDIRECT_FORBIDDEN": "Le téléchargement du package a redirigé vers un autre hôte, la requête a donc été arrêtée. Rien n’a été appliqué.",
   "web.systemUpdate.error.PACKAGE_TOO_MANY_REDIRECTS": "Le téléchargement du package a trop redirigé. Rien n’a été appliqué.",
   "web.systemUpdate.error.PACKAGE_DOWNLOAD_FAILED": "Le package n’a pas pu être téléchargé depuis son hôte. Rien n’a été appliqué.",
+  "web.systemUpdate.error.LICENSE_KEY_MISSING": "OKKEY_LICENSE_KEY n’est pas défini. Ajoutez-le dans .env, redémarrez api et update-agent, puis réessayez. Rien n’a été modifié.",
   "web.systemUpdate.error.LICENSE_EXPIRED": "La licence Enterprise a expiré.",
   "web.systemUpdate.error.UPDATE_AGENT_UNAVAILABLE": "L’agent de mise à jour n’est pas disponible. Rien n’a été appliqué.",
   "web.systemUpdate.error.ENTERPRISE_APPLY_UNAVAILABLE": "La signature du package Enterprise a été vérifiée, mais cette installation ne peut pas appliquer le module Enterprise. Okkey n’a pas été modifié.",

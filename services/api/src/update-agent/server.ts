@@ -21,7 +21,7 @@ import { applyVerifiedCorePackage, nodeEnvFileEngine, type UpdateApplyEngine } f
 import { applyVerifiedOfflineBundle } from "./bundle-apply.ts";
 import type { CosignRunner, VerifiedImageDigests } from "./cosign-verify.ts";
 import { applyVerifiedEnterprisePackage } from "./enterprise-apply.ts";
-import { resolveEnterprisePullCredentials } from "./license-registry-token.ts";
+import { LICENSE_KEY_ENV } from "./license-registry-token.ts";
 import { credentialSecrets, scrubSecrets } from "./registry-auth.ts";
 
 export type UpdateAgentOptions = {
@@ -122,10 +122,6 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     job.progress = 60;
     try {
       if (payload.component === "enterprise") {
-        registryCredentials = await resolveEnterprisePullCredentials({
-          existing: registryCredentials,
-          access: registryAccess,
-        });
         secrets = credentialSecrets(registryCredentials);
         await applyVerifiedEnterprisePackage({
           payload,
@@ -135,6 +131,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           isolated: options.isolated,
           coreVersionHint: options.coreVersion ?? "",
           registryCredentials,
+          registryAccess,
           allowedRegistry: registryAccess?.registry ?? registryCredentials?.server,
           runCosign: options.runCosign,
           verifiedDigests: options.verifiedDigests,
@@ -239,9 +236,10 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
 
   function fail(job: StoredJob, error: unknown, fallback: string, secrets: readonly string[] = []): void {
     job.status = "failed";
+    const redacted = [...secrets, ...licenseKeySecrets()];
     if (isSystemUpdateError(error)) {
       job.errorCode = error.code;
-      job.errorMessage = scrubSecrets(error.message, secrets);
+      job.errorMessage = scrubSecrets(error.message, redacted);
       return;
     }
     job.errorCode = fallback;
@@ -249,7 +247,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
       error instanceof Error
         ? error.message
         : "Verification or apply failed. The previous version was kept",
-      secrets,
+      redacted,
     );
   }
 
@@ -386,4 +384,10 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify(body));
+}
+
+/** License key material that must never appear in job errors or logs. */
+function licenseKeySecrets(env: NodeJS.ProcessEnv = process.env): string[] {
+  const key = (env[LICENSE_KEY_ENV] ?? "").trim();
+  return key.length >= 6 ? [key] : [];
 }

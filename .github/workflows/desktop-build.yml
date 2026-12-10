@@ -1,0 +1,103 @@
+# Build the Tauri desktop shell on Linux (debug, no installer/bundle).
+#
+# Runs on PR/push when apps/desktop or its shared inputs change. Verifies the
+# Rust shell + embedded web frontend compile together. Does not sign, package,
+# or publish artifacts.
+name: Desktop Build
+
+on:
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - "apps/web/**"
+      - "packages/**"
+      - "rust/**"
+      - "rust-toolchain.toml"
+      - "package.json"
+      - "yarn.lock"
+      - "scripts/**"
+      - ".github/workflows/desktop-build.yml"
+  push:
+    branches:
+      - dev
+    paths:
+      - "apps/desktop/**"
+      - "apps/web/**"
+      - "packages/**"
+      - "rust/**"
+      - "rust-toolchain.toml"
+      - "package.json"
+      - "yarn.lock"
+      - "scripts/**"
+      - ".github/workflows/desktop-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-linux:
+    name: desktop-linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      RUST_TOOLCHAIN: 1.86.0
+      WASM_PACK_VERSION: 0.13.1
+      CARGO_NET_RETRY: "10"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "25"
+          cache: yarn
+          cache-dependency-path: |
+            yarn.lock
+            apps/desktop/yarn.lock
+
+      - name: Bootstrap crypto-wasm path for Yarn
+        run: node scripts/ensure-crypto-wasm-dist.mjs
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            rust/crypto-engine -> target
+            apps/desktop/src-tauri -> target
+          shared-key: desktop-linux
+
+      - name: Install wasm-pack
+        run: bash scripts/ci/install-wasm-pack.sh
+
+      - name: Install workspace dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build crypto WASM
+        # apps/web Vite aliases @okkey/crypto-wasm to packages/crypto/dist.
+        run: yarn build:wasm
+
+      - name: Build desktop app (debug, no bundle)
+        # yarn build:desktop installs apps/desktop deps, then
+        # `tauri build --debug --no-bundle` (frontend via beforeBuildCommand).
+        run: yarn build:desktop
