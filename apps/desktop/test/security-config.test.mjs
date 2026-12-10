@@ -15,6 +15,13 @@ const capabilityPath = join(
   "main-window.json",
 );
 const libRsPath = join(desktopRoot, "src-tauri", "src", "lib.rs");
+const runtimeConfigPath = join(
+  desktopRoot,
+  "src-tauri",
+  "security",
+  "src",
+  "runtime_config.rs",
+);
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -105,12 +112,39 @@ test("desktop shell reuses apps/web instead of a forked frontend tree", () => {
 });
 
 test("runtime inject uses getServerUrl-backed apiBaseUrl and Desktop channel", () => {
+  const runtimeConfig = readFileSync(runtimeConfigPath, "utf8");
   const libRs = readFileSync(libRsPath, "utf8");
-  assert.match(libRs, /fn runtime_injection_script/);
-  assert.match(libRs, /apiBaseUrl/);
-  assert.match(libRs, /channel:\\\"Desktop\\\"/);
+  assert.match(runtimeConfig, /fn runtime_injection_script/);
+  assert.match(runtimeConfig, /apiBaseUrl/);
+  assert.match(runtimeConfig, /channel:\\\"Desktop\\\"/);
+  assert.match(libRs, /runtime_injection_script/);
   assert.match(libRs, /load_server_url/);
   // Must not bake a second URL store or env-only accessor into the shell.
   assert.equal(libRs.includes("getConfiguredServerUrl"), false);
   assert.equal(libRs.includes("serverUrl.mjs"), false);
+});
+
+test("main window is created in Rust so initialization_script can inject runtime config", () => {
+  const conf = readJson(tauriConfPath);
+  const main = conf.app.windows.find((window) => window.label === "main");
+  assert.ok(main, "main window config must exist");
+  assert.equal(
+    main.create,
+    false,
+    "create:false lets setup attach initialization_script before every load/reload",
+  );
+
+  const libSource = readFileSync(libRsPath, "utf8");
+  assert.match(libSource, /initialization_script\(/);
+  assert.match(libSource, /runtime_injection_script/);
+  assert.equal(
+    /win\.eval\(&script\)/.test(libSource),
+    false,
+    "post-navigation eval retry injection must be removed",
+  );
+  assert.equal(
+    /for delay_ms in \[0_u64, 50, 200, 500\]/.test(libSource),
+    false,
+    "eval retry delay loop must be removed",
+  );
 });
