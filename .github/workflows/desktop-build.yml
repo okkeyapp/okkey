@@ -1,8 +1,8 @@
 # Build the Tauri desktop shell on Linux (debug, no installer/bundle).
 #
 # Runs on PR/push when apps/desktop or its shared inputs change. Verifies the
-# Rust shell + embedded web frontend compile together. Does not sign, package,
-# or publish artifacts.
+# Rust shell + embedded web frontend compile together and uploads the debug
+# binary as a CI artifact. Does not sign or produce installers.
 name: Desktop Build
 
 on:
@@ -101,3 +101,14 @@ jobs:
         # yarn build:desktop installs apps/desktop deps, then
         # `tauri build --debug --no-bundle` (frontend via beforeBuildCommand).
         run: yarn build:desktop
+
+      - name: Set short commit SHA
+        run: echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Upload desktop Linux debug binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-linux-debug-${{ env.SHORT_SHA }}
+          path: apps/desktop/src-tauri/target/debug/okkey-desktop
+          if-no-files-found: error
+          retention-days: 7
