@@ -32,10 +32,23 @@ function isNavigationAllowed(rawUrl, policy) {
 test("security policy keep IPC allowlist empty for shell step", () => {
   const policy = readJson(policyPath);
   assert.deepEqual(policy.ipc.allowedCommands, []);
-  assert.ok(policy.allowedOrigins.includes("http://localhost:5173"));
-  assert.ok(policy.allowedOrigins.includes("https://tauri.localhost"));
-  assert.ok(
-    !policy.allowedOrigins.some((origin) => origin.includes(":4000")),
+  assert.equal(
+    policy.allowedOrigins.some((origin) => origin === "http://localhost:5173"),
+    true,
+  );
+  assert.equal(
+    policy.allowedOrigins.some((origin) => origin === "https://tauri.localhost"),
+    true,
+  );
+  assert.equal(
+    policy.allowedOrigins.some((origin) => {
+      try {
+        return new URL(origin).port === "4000";
+      } catch {
+        return false;
+      }
+    }),
+    false,
     "API must not be a navigation origin",
   );
 });
