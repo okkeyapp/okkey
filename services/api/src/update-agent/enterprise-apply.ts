@@ -4,6 +4,7 @@ import {
   ENTERPRISE_COMPOSE_SERVICES,
   ENTERPRISE_IMAGE_SERVICES,
   type OfflinePackagePayload,
+  type RegistryAccessHint,
   type RegistryPullCredentials,
 } from "../system-updates/package-format.ts";
 import { coreSatisfiesMinimum } from "../system-updates/versions.ts";
@@ -22,6 +23,7 @@ import {
   type CosignRunner,
   type VerifiedImageDigests,
 } from "./cosign-verify.ts";
+import { LICENSE_KEY_ENV, resolveEnterprisePullCredentials } from "./license-registry-token.ts";
 import { credentialSecrets, scrubSecrets } from "./registry-auth.ts";
 
 type EnterpriseTarget = {
@@ -55,6 +57,8 @@ export async function applyVerifiedEnterprisePackage(input: {
   isolated: boolean;
   coreVersionHint: string;
   registryCredentials?: RegistryPullCredentials;
+  /** Non-secret feed hint; exchanged for a pull token via OKKEY_LICENSE_KEY. */
+  registryAccess?: RegistryAccessHint;
   /**
    * When set (from feed registryAccess), pull credentials are attached only
    * for images on this registry host.
@@ -114,7 +118,19 @@ export async function applyVerifiedEnterprisePackage(input: {
     targets.push({ packageService, composeService, container, image });
   }
 
-  const secrets = credentialSecrets(input.registryCredentials);
+  const processEnv = input.processEnv ?? process.env;
+  // Resolve after early guards so CORE_UPDATE_REQUIRED / missing services win first.
+  // When the feed carries registryAccess, a missing OKKEY_LICENSE_KEY fails closed
+  // with LICENSE_KEY_MISSING before any pull or .env rewrite.
+  const registryCredentials = await resolveEnterprisePullCredentials({
+    existing: input.registryCredentials,
+    access: input.registryAccess,
+    env: processEnv,
+  });
+  const secrets = [
+    ...credentialSecrets(registryCredentials),
+    ...licenseKeySecrets(processEnv),
+  ];
   const previousEnv = await input.engine.readEnvFile(input.envFilePath);
 
   for (const target of targets) {
@@ -127,8 +143,12 @@ export async function applyVerifiedEnterprisePackage(input: {
         );
       }
     } else {
-      await input.engine.pullImage(target.image, input.registryCredentials, {
-        allowedRegistry: input.allowedRegistry?.trim() || undefined,
+      await input.engine.pullImage(target.image, registryCredentials, {
+        allowedRegistry:
+          input.allowedRegistry?.trim() ||
+          input.registryAccess?.registry ||
+          registryCredentials?.server ||
+          undefined,
       });
     }
   }
@@ -153,10 +173,10 @@ export async function applyVerifiedEnterprisePackage(input: {
         envFileContents: previousEnv,
         engine: input.engine,
         runCosign: input.runCosign,
-        registryCredentials: input.registryCredentials,
+        registryCredentials,
         isolated: input.isolated,
         offlineMaterial: prepared.material,
-        processEnv: input.processEnv,
+        processEnv,
       }));
 
     let envWritten = false;
@@ -168,8 +188,12 @@ export async function applyVerifiedEnterprisePackage(input: {
       for (const target of targets) {
         next = setEnvValue(next, COMPOSE_IMAGE_ENV_KEYS[target.composeService], imageRepository(target.image));
       }
+      // Never persist the license key or registry pull secrets into /okkey/.env.
       if (secrets.some((secret) => secret.length >= 6 && next.includes(secret))) {
         throw new SystemUpdateError(500, "APPLY_FAILED", "Refusing to store registry credentials");
+      }
+      if (envGainedLicenseKey(previousEnv, next)) {
+        throw new SystemUpdateError(500, "APPLY_FAILED", "Refusing to store OKKEY_LICENSE_KEY");
       }
       await input.engine.writeEnvFile(input.envFilePath, next);
       envWritten = true;
@@ -265,4 +289,16 @@ function readEnvValue(contents: string, key: string): string {
     }
   }
   return "";
+}
+
+function licenseKeySecrets(env: NodeJS.ProcessEnv): string[] {
+  const key = (env[LICENSE_KEY_ENV] ?? "").trim();
+  return key.length >= 6 ? [key] : [];
+}
+
+/** True when apply would newly introduce OKKEY_LICENSE_KEY into the install .env. */
+function envGainedLicenseKey(previous: string, next: string): boolean {
+  const before = readEnvValue(previous, LICENSE_KEY_ENV);
+  const after = readEnvValue(next, LICENSE_KEY_ENV);
+  return after !== "" && before === "";
 }

@@ -7,12 +7,17 @@ import { isSystemUpdateError } from "../src/system-updates/errors.ts";
 import { parseUpdateFeed } from "../src/system-updates/package-format.ts";
 import {
   clearLicenseRegistryTokenCache,
+  LICENSE_KEY_MISSING_MESSAGE,
   resolveEnterprisePullCredentials,
 } from "../src/update-agent/license-registry-token.ts";
 import { classifyImagePullFailure } from "../src/update-agent/docker-engine.ts";
 
 const LICENSE_KEY = "license-key-core-486";
 const PULL_TOKEN = "short-lived-core-registry-token-486";
+const ACCESS = {
+  registry: "license.okkey.io",
+  tokenUrl: "https://license.okkey.io/v1/enterprise-updates/registry-token",
+} as const;
 
 async function startTokenServer(
   handler: (req: IncomingMessage, res: ServerResponse) => void,
@@ -116,12 +121,62 @@ test("401 from registry-token becomes REGISTRY_LICENSE_REJECTED", async () => {
       (error: unknown) =>
         isSystemUpdateError(error) &&
         error.code === "REGISTRY_LICENSE_REJECTED" &&
-        error.statusCode === 401,
+        error.statusCode === 401 &&
+        !error.message.includes(LICENSE_KEY),
     );
   } finally {
     clearLicenseRegistryTokenCache();
     await server.close();
   }
+});
+
+test("missing OKKEY_LICENSE_KEY with registryAccess is LICENSE_KEY_MISSING", async () => {
+  clearLicenseRegistryTokenCache();
+  await assert.rejects(
+    () =>
+      resolveEnterprisePullCredentials({
+        access: ACCESS,
+        env: {},
+      }),
+    (error: unknown) =>
+      isSystemUpdateError(error) &&
+      error.code === "LICENSE_KEY_MISSING" &&
+      error.statusCode === 400 &&
+      error.message === LICENSE_KEY_MISSING_MESSAGE &&
+      error.message.includes("OKKEY_LICENSE_KEY") &&
+      error.message.includes(".env") &&
+      error.message.includes("Nothing was changed"),
+  );
+});
+
+test("missing license key without registryAccess stays optional", async () => {
+  clearLicenseRegistryTokenCache();
+  const credentials = await resolveEnterprisePullCredentials({ env: {} });
+  assert.equal(credentials, undefined);
+});
+
+test("existing pull credentials skip the license key exchange", async () => {
+  clearLicenseRegistryTokenCache();
+  let fetched = false;
+  const credentials = await resolveEnterprisePullCredentials({
+    existing: {
+      server: "license.okkey.io",
+      username: "okkey",
+      password: PULL_TOKEN,
+    },
+    access: ACCESS,
+    env: {},
+    fetchImpl: (async () => {
+      fetched = true;
+      throw new Error("must not fetch");
+    }) as typeof fetch,
+  });
+  assert.equal(fetched, false);
+  assert.deepEqual(credentials, {
+    server: "license.okkey.io",
+    username: "okkey",
+    password: PULL_TOKEN,
+  });
 });
 
 test("classifyImagePullFailure maps denied and unavailable responses", () => {

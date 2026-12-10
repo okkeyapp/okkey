@@ -2113,6 +2113,7 @@
   "web.systemUpdate.error.PACKAGE_REDIRECT_FORBIDDEN": "La descarga del paquete redirigió a otro host, por lo que se detuvo la solicitud. No se aplicó nada.",
   "web.systemUpdate.error.PACKAGE_TOO_MANY_REDIRECTS": "La descarga del paquete redirigió demasiadas veces. No se aplicó nada.",
   "web.systemUpdate.error.PACKAGE_DOWNLOAD_FAILED": "No se pudo descargar el paquete desde su host. No se aplicó nada.",
+  "web.systemUpdate.error.LICENSE_KEY_MISSING": "OKKEY_LICENSE_KEY no está configurada. Añádala a .env, reinicie api y update-agent, y vuelva a intentarlo. No se cambió nada.",
   "web.systemUpdate.error.LICENSE_EXPIRED": "La licencia empresarial ha caducado.",
   "web.systemUpdate.error.UPDATE_AGENT_UNAVAILABLE": "El agente de actualización no está disponible. No se aplicó nada.",
   "web.systemUpdate.error.ENTERPRISE_APPLY_UNAVAILABLE": "Se comprobó la firma del paquete empresarial, pero esta instalación no puede aplicar el módulo empresarial. Okkey no se modificó.",

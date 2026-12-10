@@ -152,6 +152,8 @@ services:
       OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_UPDATE_AGENT_URL: http://update-agent:8090
       OKKEY_UPDATE_AGENT_TOKEN: ${OKKEY_UPDATE_AGENT_TOKEN:-}
+      # Optional. Enterprise feed + registry-token auth (X-Okkey-License-Key). Leave empty for FREE.
+      OKKEY_LICENSE_KEY: ${OKKEY_LICENSE_KEY:-}
       # 0 = ignore X-Forwarded-For (TCP peer). Set 1 when api sits behind deploy/docker/proxy nginx.
       # Keep the host publish on 127.0.0.1 so a forged XFF cannot hit the API from the LAN/WAN.
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
@@ -267,6 +269,9 @@ services:
       OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_VERSION: ${OKKEY_IMAGE_TAG:-1.0.0-beta.4}
       OKKEY_UPDATE_ISOLATED: ${OKKEY_UPDATE_ISOLATED:-false}
+      # Optional. Exchanges for a short-lived enterprise registry pull token. Leave empty for FREE.
+      # Process env only — never written back to /okkey/.env by the agent.
+      OKKEY_LICENSE_KEY: ${OKKEY_LICENSE_KEY:-}
       OKKEY_COMPOSE_PROJECT: ${OKKEY_COMPOSE_PROJECT:-okkey}
       OKKEY_INSTALL_DIR: /okkey
       DOCKER_SOCKET: /var/run/docker.sock
