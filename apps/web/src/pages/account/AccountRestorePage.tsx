@@ -55,7 +55,7 @@ import { useAuthVault } from "../../auth/AuthVaultContext";
 import { base64ToBytes, bytesToBase64 } from "../../auth/base64";
 import { loginKeyBase64 } from "../../auth/loginKeyWire";
 import { readLocalProfile } from "../../auth/localProfileStorage";
-import { parseBrowserEnvironment } from "../../auth/browserEnvironment";
+import { parseClientBrowserEnvironment } from "../../auth/browserEnvironment";
 import { registerCurrentBrowserDevice } from "../../auth/deviceTrust";
 import { getOrCreateDeviceFingerprint } from "../../auth/deviceFingerprint";
 import { readVaultBundle, writeVaultBundle } from "../../auth/localVaultBundle";
@@ -93,7 +93,7 @@ export default function AccountRestorePage() {
   } = useAuthVault();
 
   const browserEnv = useMemo(
-    () => parseBrowserEnvironment(typeof navigator !== "undefined" ? navigator.userAgent : ""),
+    () => parseClientBrowserEnvironment(typeof navigator !== "undefined" ? navigator.userAgent : ""),
     [],
   );
   const deviceFingerprint = useMemo(() => getOrCreateDeviceFingerprint(), []);

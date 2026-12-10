@@ -26,10 +26,13 @@ fn navigation_guard_plugin<R: Runtime>() -> TauriPlugin<R> {
 }
 
 fn runtime_injection_script(server_url: &str) -> String {
-    // Inject before the web app boots so `getApiBaseUrl()` sees the desktop choice.
+    // Inject before the web app boots so `getApiBaseUrl()` / device channel see
+    // the desktop choice. `apiBaseUrl` comes from persisted `getServerUrl()`
+    // (apps/desktop/src/serverUrl.ts ↔ this module). `channel: "Desktop"` makes
+    // fingerprints use the `desktop_app-…` prefix.
     let encoded = serde_json::to_string(server_url).unwrap_or_else(|_| "\"\"".into());
     format!(
-        "(function(){{var cfg={{apiBaseUrl:{encoded}}};Object.defineProperty(window,'__OKKEY_RUNTIME__',{{value:cfg,writable:false,configurable:false}});}})();"
+        "(function(){{var cfg={{apiBaseUrl:{encoded},channel:\"Desktop\"}};Object.defineProperty(window,'__OKKEY_RUNTIME__',{{value:cfg,writable:false,configurable:false}});}})();"
     )
 }
 
@@ -103,10 +106,12 @@ fn continue_with_server_url(app: AppHandle) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // TODO(desktop): login / unlock / vault reading via shared web UI + Vault SDK.
+    // Login / unlock / read-only vault: shared apps/web UI + Vault SDK (TSK-85).
+    // Server URL / CORS / WebAuthn origin: apps/desktop/src/serverUrl.ts + Rust
+    // persistence (TSK-499). Runtime inject sets apiBaseUrl from getServerUrl()
+    // and channel Desktop for device identity.
     // TODO(desktop): SSH agent and passkeys provider IPC (keep allowlist narrow).
-    // TODO(desktop): offline mode / OS secure storage / SQLite — shell-only for now.
-    // TODO(desktop): CI packaging for macOS / Windows / Linux.
+    // TODO(desktop): offline mode / OS secure storage / SQLite.
 
     tauri::Builder::default()
         .plugin(navigation_guard_plugin())

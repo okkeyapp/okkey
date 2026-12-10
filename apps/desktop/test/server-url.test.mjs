@@ -109,4 +109,10 @@ test("desktop package exposes the typed serverUrl module path", () => {
     readFileSync(join(desktopRoot, "src", "serverUrl.ts"), "utf8").includes("export async function getServerUrl"),
     true,
   );
+  // Login/unlock must use this module; the temporary TSK-85 .mjs accessor is gone.
+  assert.equal(pkg.exports?.["./serverUrl"], "./src/serverUrl.ts");
+  assert.throws(
+    () => readFileSync(join(desktopRoot, "src", "serverUrl.mjs"), "utf8"),
+    (err) => err && err.code === "ENOENT",
+  );
 });

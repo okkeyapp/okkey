@@ -39,6 +39,11 @@ function memoryStorage(initial?: Record<string, string>) {
 }
 
 describe("getOrCreateDeviceFingerprint", () => {
+  afterEach(() => {
+    delete window.__OKKEY_RUNTIME__;
+    vi.unstubAllGlobals();
+  });
+
   it("gives a new profile a stable install id under the user-agent prefix", () => {
     vi.stubGlobal("navigator", { userAgent: CHROME_MAC });
     const storage = memoryStorage();
@@ -100,6 +105,17 @@ describe("getOrCreateDeviceFingerprint", () => {
 
     expect(getOrCreateDeviceFingerprint()).toBe(COARSE);
     expect(storage.snapshot().get(DEVICE_FINGERPRINT_KEY)).toBe(COARSE);
+  });
+
+  it("uses desktop_app fingerprint prefix when runtime channel is Desktop", () => {
+    window.__OKKEY_RUNTIME__ = { channel: "Desktop", apiBaseUrl: "http://localhost:4000" };
+    vi.stubGlobal("navigator", { userAgent: CHROME_MAC });
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+
+    const fingerprint = getOrCreateDeviceFingerprint();
+    expect(fingerprint.startsWith("desktop_app-")).toBe(true);
+    expect(fingerprint.includes("web_app-")).toBe(false);
   });
 });
 

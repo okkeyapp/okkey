@@ -39,7 +39,7 @@ import { useAuthVault } from "../../auth/AuthVaultContext";
 import { finalizePendingVaultBundle } from "../../auth/localVaultBundle";
 import { bytesToBase64 } from "../../auth/base64";
 import { getOrCreateDeviceFingerprint } from "../../auth/deviceFingerprint";
-import { parseBrowserEnvironment } from "../../auth/browserEnvironment";
+import { clientAppVersion, parseClientBrowserEnvironment } from "../../auth/browserEnvironment";
 import { ensureDeviceSigningPublicKey } from "../../auth/deviceSigningKey";
 import { useLocale } from "../../locale/LocaleContext";
 import { AUTH_EMAIL_PATH } from "../../routes/paths";
@@ -200,7 +200,7 @@ export default function AuthRegistrationPage() {
 
       const personalWorkspaceName = t("auth.registration.personalWorkspaceName");
       const personalVaultName = t("web.workspaceSettings.vaults.personal.title");
-      const browserEnv = parseBrowserEnvironment(navigator.userAgent ?? "");
+      const browserEnv = parseClientBrowserEnvironment(navigator.userAgent ?? "");
 
       const body: RegisterCompleteRequestDto = {
         auth_state_id: registrationAuthStateId,
@@ -225,7 +225,7 @@ export default function AuthRegistrationPage() {
         platform: browserEnv.platform,
         os_name: browserEnv.osName,
         os_version: browserEnv.osVersion,
-        app_version: "web",
+        app_version: clientAppVersion(),
         client_type: browserEnv.clientType,
         user_agent: browserEnv.userAgent,
         metadata: { crypto_capable: true },

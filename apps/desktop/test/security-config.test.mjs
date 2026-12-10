@@ -14,6 +14,7 @@ const capabilityPath = join(
   "capabilities",
   "main-window.json",
 );
+const libRsPath = join(desktopRoot, "src-tauri", "src", "lib.rs");
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -98,7 +99,18 @@ test("tauri.conf CSP allows https API hosts and server-url capability is narrow"
 
 test("desktop shell reuses apps/web instead of a forked frontend tree", () => {
   const conf = readJson(tauriConfPath);
-  assert.match(conf.build.beforeDevCommand, /cwd \.\.\/web/);
+  assert.match(conf.build.beforeDevCommand, /run-web-dev\.mjs/);
   assert.match(conf.build.beforeBuildCommand, /build-frontend\.mjs/);
   assert.equal(conf.build.frontendDist, "../../web/dist");
+});
+
+test("runtime inject uses getServerUrl-backed apiBaseUrl and Desktop channel", () => {
+  const libRs = readFileSync(libRsPath, "utf8");
+  assert.match(libRs, /fn runtime_injection_script/);
+  assert.match(libRs, /apiBaseUrl/);
+  assert.match(libRs, /channel:\\\"Desktop\\\"/);
+  assert.match(libRs, /load_server_url/);
+  // Must not bake a second URL store or env-only accessor into the shell.
+  assert.equal(libRs.includes("getConfiguredServerUrl"), false);
+  assert.equal(libRs.includes("serverUrl.mjs"), false);
 });
