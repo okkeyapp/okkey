@@ -60,10 +60,33 @@ function createLoggerStub() {
   };
 }
 
-function listMigrationSqlFiles(): string[] {
-  return readdirSync(migrationsDir)
+function listMigrationSqlFiles(dir: string = migrationsDir): string[] {
+  return readdirSync(dir)
     .filter((name) => /^\d{4}_.+\.sql$/i.test(name))
     .sort((left, right) => left.localeCompare(right));
+}
+
+/**
+ * Next free `NNNN_…sql` name after the highest numbered file already present.
+ * Used for intentional broken-probe files so a real N+1 on `dev` cannot collide.
+ */
+function nextBrokenProbeMigrationFilename(
+  existingFilenames: readonly string[],
+  suffix = "tsk81_broken_probe.sql",
+): string {
+  let highest = 0;
+  for (const name of existingFilenames) {
+    const match = /^(\d{4})_/i.exec(name);
+    if (!match) {
+      continue;
+    }
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value > highest) {
+      highest = value;
+    }
+  }
+  const next = String(highest + 1).padStart(4, "0");
+  return `${next}_${suffix}`;
 }
 
 function loadPreviousReleaseFixture(): PreviousReleaseFixture {
@@ -318,6 +341,33 @@ function assertExactOnce(filenames: readonly string[], expected: readonly string
   assert.equal(new Set(filenames).size, filenames.length);
 }
 
+test("nextBrokenProbeMigrationFilename is one past the highest numbered file", () => {
+  assert.equal(
+    nextBrokenProbeMigrationFilename([
+      "0001_init.sql",
+      "0064_vault_event_version.sql",
+    ]),
+    "0065_tsk81_broken_probe.sql",
+  );
+  assert.equal(
+    nextBrokenProbeMigrationFilename([
+      "0001_init.sql",
+      "0065_real.sql",
+      "0064_vault_event_version.sql",
+    ]),
+    "0066_tsk81_broken_probe.sql",
+  );
+  assert.equal(
+    nextBrokenProbeMigrationFilename([
+      "0001_init.sql",
+      "0065_real.sql",
+      "0066_also_real.sql",
+    ]),
+    "0067_tsk81_broken_probe.sql",
+  );
+  assert.equal(nextBrokenProbeMigrationFilename([]), "0001_tsk81_broken_probe.sql");
+});
+
 test("previous-release migration pins are immutable on this branch", () => {
   const fixture = loadPreviousReleaseFixture();
   const pinned = assertPinnedMigrationsImmutable(fixture);
@@ -492,10 +542,11 @@ test("broken migration rolls back its migrate transaction; earlier committed fil
   t.after(() => {
     rmSync(brokenDir, { recursive: true, force: true });
   });
-  for (const filename of listMigrationSqlFiles()) {
+  const currentFiles = listMigrationSqlFiles();
+  for (const filename of currentFiles) {
     copyFileSync(path.join(migrationsDir, filename), path.join(brokenDir, filename));
   }
-  const brokenName = "0065_tsk81_broken_probe.sql";
+  const brokenName = nextBrokenProbeMigrationFilename(currentFiles);
   writeFileSync(
     path.join(brokenDir, brokenName),
     "-- intentional failure for TSK-81 negative coverage\nSELECT 1/0;\n",
