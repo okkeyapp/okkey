@@ -13,6 +13,9 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    include: ["src/entrypoints/popup/**/*.test.tsx"],
+    include: [
+      "src/entrypoints/popup/**/*.test.tsx",
+      "src/components/settings/**/*.test.tsx",
+    ],
   },
 });

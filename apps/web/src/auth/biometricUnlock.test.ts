@@ -257,4 +257,36 @@ describe("tryUnlockWithBiometrics", () => {
       code: "prf_unavailable",
     });
   });
+
+  it("unlocks offline from local PRF result and local wrap without network/API calls", async () => {
+    writeBioUnlockWrap(USER, {
+      credentialIdB64: Buffer.from([1, 2, 3]).toString("base64url"),
+      ciphertextB64: "cipher-b64",
+      prfSaltB64: Buffer.alloc(32, 3).toString("base64"),
+    });
+    const prfBytes = new Uint8Array(32).fill(5);
+    const fetchSpy = vi.fn(() => {
+      throw new Error("network must not be used for offline biometric unlock");
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    vi.stubGlobal("navigator", {
+      credentials: {
+        get: vi.fn(async () => ({
+          getClientExtensionResults: () => ({
+            prf: { results: { first: prfBytes.buffer } },
+          }),
+        })),
+      },
+    });
+
+    const unlocked = await tryUnlockWithBiometrics(USER);
+    expect(unlocked.ok).toBe(true);
+    if (unlocked.ok) {
+      expect(unlocked.vaultKey).toEqual(new Uint8Array(32).fill(1));
+      expect(unlocked.passwordShareC).toEqual(new Uint8Array(32).fill(2));
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(deriveBioWrapKeyFromPrf).toHaveBeenCalledTimes(1);
+    expect(unwrapUnlockMaterialWithBioKey).toHaveBeenCalledTimes(1);
+  });
 });

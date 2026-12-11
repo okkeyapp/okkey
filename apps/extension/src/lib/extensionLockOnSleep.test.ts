@@ -7,7 +7,10 @@ import {
   vaultLockOnSleepMigrationKey,
 } from "@okkey/vault/vault-device-prefs";
 
-import { readExtensionDevicePrefs } from "./extensionVaultSession.ts";
+import {
+  writeExtensionBioUnlockWrap,
+} from "./extensionDeviceUnlockStore.ts";
+import { readExtensionDevicePrefs, writeExtensionDevicePrefs } from "./extensionVaultSession.ts";
 import { extensionVaultBundleStorageKey, writeExtensionVaultBundle } from "./vaultStorage.ts";
 
 const USER = "user-ext";
@@ -44,14 +47,20 @@ function installLocalStorage(): { store: Record<string, unknown>; writes: string
       for (const key of list) delete store[key];
     },
   };
-  const g = globalThis as { chrome?: { storage?: { local?: Area } } };
+  const g = globalThis as {
+    chrome?: { storage?: { local?: Area } };
+    browser?: { storage?: { local?: Area } };
+  };
+  // Prefs read chrome first; device-unlock store uses browser.storage.local.
   g.chrome = { storage: { local: area } };
+  g.browser = { storage: { local: area } };
   return { store, writes };
 }
 
 function clearChrome(): void {
-  const g = globalThis as { chrome?: unknown };
+  const g = globalThis as { chrome?: unknown; browser?: unknown };
   delete g.chrome;
+  delete g.browser;
 }
 
 const bundle = {
@@ -128,6 +137,58 @@ test("extension bundle created by this version keeps the new default", async () 
     assert.equal(prefs.lockOnDeviceSleep, false);
     assert.equal(store[vaultDevicePrefsKey(USER)], undefined);
     assert.equal(store[vaultLockOnSleepMigrationKey(USER)], "1");
+  } finally {
+    clearChrome();
+  }
+});
+
+test("readExtensionDevicePrefs clears biometricEnabled when a legacy wrapKeyB64 bio record is wiped", async () => {
+  const { store } = installLocalStorage();
+  const unlockKey = `okkey.vault.deviceUnlock.v1.u.${USER}`;
+  try {
+    await writeExtensionDevicePrefs(USER, {
+      lockOnDeviceSleep: false,
+      lockOnPopupClose: false,
+      clipboardClearSeconds: 0,
+      requireReauthZones: [],
+      pinEnabled: false,
+      biometricEnabled: true,
+    });
+    store[unlockKey] = JSON.stringify({
+      pin: null,
+      bio: {
+        credentialIdB64: "cred",
+        ciphertextB64: "cipher",
+        wrapKeyB64: "legacy-secret-key-material",
+      },
+    });
+    const prefs = await readExtensionDevicePrefs(USER);
+    assert.equal(prefs.biometricEnabled, false);
+    assert.equal(String(store[unlockKey]).includes("wrapKeyB64"), false);
+  } finally {
+    clearChrome();
+  }
+});
+
+test("readExtensionDevicePrefs keeps biometricEnabled when a PRF salt bio record is present", async () => {
+  const { store } = installLocalStorage();
+  try {
+    await writeExtensionDevicePrefs(USER, {
+      lockOnDeviceSleep: false,
+      lockOnPopupClose: false,
+      clipboardClearSeconds: 0,
+      requireReauthZones: [],
+      pinEnabled: false,
+      biometricEnabled: true,
+    });
+    await writeExtensionBioUnlockWrap(USER, {
+      credentialIdB64: "cred",
+      ciphertextB64: "cipher",
+      prfSaltB64: "salt",
+    });
+    const prefs = await readExtensionDevicePrefs(USER);
+    assert.equal(prefs.biometricEnabled, true);
+    assert.ok(store[vaultDevicePrefsKey(USER)]);
   } finally {
     clearChrome();
   }
