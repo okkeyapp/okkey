@@ -4,9 +4,11 @@ import { readFile } from "node:fs/promises";
 
 import {
   b64Encode,
+  decryptVaultItemPayload,
   ed25519Keypair,
   ed25519PublicToX25519,
   encryptHybrid,
+  encryptVaultItemPayload,
   generatePQKeys,
   generateSharedVaultKey,
   initCrypto,
@@ -126,4 +128,37 @@ test("legacy interim_static_v1 wrap still unwraps with Alice ECC", async () => {
 
 test("ed25519PublicToX25519 rejects wrong length", () => {
   assert.throws(() => ed25519PublicToX25519(new Uint8Array(31)), /32 bytes|ed25519/i);
+});
+
+test("shared vault key unwrap then item payload decrypt round-trips", async () => {
+  const vaultKey = await generateSharedVaultKey();
+  const recipientEd = ed25519Keypair();
+  const senderEd = ed25519Keypair();
+  const pq = generatePQKeys();
+
+  const wrapped = await wrapVaultKeyForRecipient({
+    vaultKey,
+    recipientUserId: "9876543210987654321",
+    senderPrivateKey: senderEd.slice(0, 32),
+    recipientPublicKey: recipientEd.slice(32, 64),
+    recipientPqPublicKey: pq.slice(2400),
+  });
+
+  const openedKey = await unwrapVaultKeyForSelf({
+    encryptedVaultKey: wrapped,
+    recipientPrivateKey: recipientEd.slice(0, 32),
+    recipientPqPrivateKey: pq.slice(0, 2400),
+  });
+  assert.deepEqual(openedKey, vaultKey);
+
+  const item = {
+    schemaVersion: 2,
+    categoryId: "login",
+    title: "Shared login",
+    fields: [{ id: "password", value: { kind: "password", password: "hunter2" } }],
+  };
+  const plaintext = new TextEncoder().encode(JSON.stringify(item));
+  const ciphertext = await encryptVaultItemPayload(openedKey, plaintext);
+  const openedItem = await decryptVaultItemPayload(openedKey, ciphertext);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(openedItem)), item);
 });

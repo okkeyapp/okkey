@@ -6,6 +6,26 @@ const tryUnlockWithMasterPassword = vi.hoisted(() =>
   vi.fn(async () => ({ ok: false as const, reason: "rejected" as const })),
 );
 
+const prefsState = vi.hoisted(() => ({
+  biometricEnabled: false,
+  pinEnabled: false,
+}));
+
+const unwrapUnlockMaterialWithPin = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error("bad pin");
+  }),
+);
+
+const readPinUnlockWrap = vi.hoisted(() =>
+  vi.fn(() => ({
+    crypto_version: 2,
+    algorithm: "xchacha20poly1305",
+    payload: "pin-wrap",
+    meta: {},
+  })),
+);
+
 vi.mock("../../locale/LocaleContext", () => ({
   useLocale: () => ({
     locale: "en" as const,
@@ -35,30 +55,55 @@ vi.mock("../../auth/AuthVaultContext", () => ({
     vaultUnlocked: false,
     touchActivity: vi.fn(),
     deviceTrustStatus: "trusted",
+    clientUpgradeRequired: false,
   }),
 }));
 
 vi.mock("../../auth/vaultDevicePrefs", () => ({
   readVaultDevicePrefs: () => ({
-    biometricEnabled: false,
-    pinEnabled: false,
+    biometricEnabled: prefsState.biometricEnabled,
+    pinEnabled: prefsState.pinEnabled,
   }),
+}));
+
+vi.mock("../../auth/vaultDeviceUnlockStore", () => ({
+  readPinUnlockWrap: (...args: unknown[]) => readPinUnlockWrap(...args),
 }));
 
 vi.mock("@okkey/crypto", () => ({
   initCrypto: vi.fn(async () => {}),
-  unwrapUnlockMaterialWithPin: vi.fn(),
+  unwrapUnlockMaterialWithPin: (...args: unknown[]) => unwrapUnlockMaterialWithPin(...args),
   wipeBytes: vi.fn(),
 }));
 
 import { clearMasterPasswordFailures } from "../../auth/masterPasswordRateLimit";
+import { clearPinFailures } from "../../auth/pinRateLimit";
 import UnlockPasswordPage from "./UnlockPasswordPage";
 
 describe("UnlockPasswordPage master password", () => {
   beforeEach(() => {
+    prefsState.biometricEnabled = false;
+    prefsState.pinEnabled = false;
     tryUnlockWithMasterPassword.mockClear();
     tryUnlockWithMasterPassword.mockResolvedValue({ ok: false, reason: "rejected" });
     clearMasterPasswordFailures("42");
+    clearPinFailures("42");
+  });
+
+  it("shows an incorrect-password error after one wrong attempt and keeps retry available", async () => {
+    render(
+      <MemoryRouter>
+        <UnlockPasswordPage />
+      </MemoryRouter>,
+    );
+    const password = await screen.findByLabelText("unlock.masterPassword");
+    const submit = screen.getByRole("button", { name: "unlock.submit" });
+    fireEvent.change(password, { target: { value: "wrong-password" } });
+    fireEvent.click(submit);
+
+    expect(await screen.findByText("unlock.errorIncorrectPassword")).toBeTruthy();
+    expect(tryUnlockWithMasterPassword).toHaveBeenCalledTimes(1);
+    expect(submit).toBeEnabled();
   });
 
   it("limits repeated wrong master passwords", async () => {
@@ -78,6 +123,77 @@ describe("UnlockPasswordPage master password", () => {
     }
     await waitFor(() => {
       expect(screen.getByText(/attempt|locked|limit/i)).toBeTruthy();
+    });
+  });
+
+  it("links to account restore from the lock screen", async () => {
+    render(
+      <MemoryRouter>
+        <UnlockPasswordPage />
+      </MemoryRouter>,
+    );
+    const link = await screen.findByRole("link", { name: "unlock.forgotPassword" });
+    expect(link.getAttribute("href")).toBe("/account/restore");
+  });
+});
+
+describe("UnlockPasswordPage PIN unlock", () => {
+  beforeEach(() => {
+    prefsState.biometricEnabled = false;
+    prefsState.pinEnabled = true;
+    tryUnlockWithMasterPassword.mockClear();
+    unwrapUnlockMaterialWithPin.mockClear();
+    unwrapUnlockMaterialWithPin.mockRejectedValue(new Error("bad pin"));
+    readPinUnlockWrap.mockClear();
+    readPinUnlockWrap.mockReturnValue({
+      crypto_version: 2,
+      algorithm: "xchacha20poly1305",
+      payload: "pin-wrap",
+      meta: {},
+    });
+    clearMasterPasswordFailures("42");
+    clearPinFailures("42");
+  });
+
+  it("locks PIN after five wrong attempts and still allows master-password unlock", async () => {
+    render(
+      <MemoryRouter>
+        <UnlockPasswordPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("unlock.pin")).toBeTruthy();
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      unwrapUnlockMaterialWithPin.mockClear();
+      const cells = Array.from({ length: 6 }, (_, index) =>
+        document.querySelector<HTMLInputElement>(`input[name="unlock-pin-${index}"]`),
+      );
+      expect(cells.every((cell) => cell !== null)).toBe(true);
+      for (const cell of cells) {
+        fireEvent.change(cell!, { target: { value: String((attempt % 9) + 1) } });
+      }
+      // First entry auto-submits; later entries need the unlock button because
+      // auto-submit stays off after the previous attempt finishes.
+      if (attempt > 0) {
+        fireEvent.click(screen.getByRole("button", { name: "unlock.submit" }));
+      }
+      await waitFor(() => {
+        expect(unwrapUnlockMaterialWithPin).toHaveBeenCalledTimes(1);
+      });
+    }
+
+    expect(await screen.findByText("unlock.pinLocked")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "unlock.useMasterPassword" }));
+    expect(await screen.findByLabelText("unlock.masterPassword")).toBeTruthy();
+    expect(tryUnlockWithMasterPassword).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("unlock.masterPassword"), {
+      target: { value: "correct horse battery" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "unlock.submit" }));
+    await waitFor(() => {
+      expect(tryUnlockWithMasterPassword).toHaveBeenCalledTimes(1);
     });
   });
 });
