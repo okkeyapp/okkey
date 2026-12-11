@@ -78,6 +78,14 @@ export default defineConfig(({ mode }) => {
     __dirname,
     "./src/monitoring-features/stubs/enterprise-monitoring-stub.ts",
   );
+  const enterpriseExternalSignInPath = path.resolve(
+    enterpriseRoot,
+    "web/external-signin/src/index.ts",
+  );
+  const enterpriseExternalSignInStubPath = path.resolve(
+    __dirname,
+    "./src/auth-features/stubs/enterprise-external-signin-stub.ts",
+  );
   const enterpriseAccountRecoveryPath = path.resolve(
     enterpriseRoot,
     "web/account-recovery/src/index.ts",
@@ -175,6 +183,10 @@ export default defineConfig(({ mode }) => {
         "@okkey-enterprise/monitoring": enterpriseModules
           ? enterpriseMonitoringPath
           : enterpriseMonitoringStubPath,
+        "@okkey-enterprise/external-signin":
+          enterpriseModules && fs.existsSync(enterpriseExternalSignInPath)
+            ? enterpriseExternalSignInPath
+            : enterpriseExternalSignInStubPath,
         "@okkey-enterprise/recovery-crypto": enterpriseModules
           ? enterpriseRecoveryCryptoPath
           : enterpriseRecoveryCryptoStubPath,

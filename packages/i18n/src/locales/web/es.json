@@ -1676,6 +1676,8 @@
   "auth.email.labelEmail": "Correo electrónico",
   "auth.email.placeholderEmail": "yo@ejemplo.com",
   "auth.email.submit": "Iniciar sesión",
+  "auth.email.ssoDivider": "o",
+  "auth.email.ssoSignIn": "Iniciar sesión con SSO",
   "auth.email.legalBeforeLink": "Al hacer clic en «Iniciar sesión», acepta nuestra ",
   "auth.email.privacyLink": "Política de privacidad",
   "auth.email.legalAfterLink": ".",
