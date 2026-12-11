@@ -3,6 +3,8 @@ import type { Logger } from "../logger.ts";
 /**
  * Context for {@link ApiEnterprisePlugin.onDevicePendingApproval}.
  * Non-secret fields only — never includes master password, tokens, or key material.
+ * Wrap *public* keys from the registration placeholder may be included so a plugin
+ * can seal a real share-B envelope to this device; private wrap keys stay on the client.
  */
 export type DevicePendingApprovalContext = {
   userId: string;
@@ -21,15 +23,36 @@ export type DevicePendingApprovalContext = {
   ip: string | null;
   /** Truncated User-Agent when known. */
   userAgent: string | null;
+  /**
+   * Wrap public keys extracted from the hybrid share-B placeholder stored at
+   * registration. Present when Core has a framed hybrid for this pending device.
+   * Plugins that auto-approve must seal `clientShare` to these keys.
+   */
+  deviceShareWrap: {
+    ed25519PublicKeyB64: string;
+    mlkemEncapsulationKeyB64: string;
+  } | null;
 };
 
 /**
  * Plugin decision for a device that would otherwise stay `pending_approval`.
- * `{ approve: true }` asks Core to trust the device via the normal approval path.
- * `undefined`, `{ approve: false }`, or a thrown/timed-out hook leave the device pending.
+ *
+ * `{ approve: true, clientShare }` asks Core to trust the device via
+ * `approvePendingWithClientShare` using the supplied hybrid share-B envelope
+ * (must be sealed to {@link DevicePendingApprovalContext.deviceShareWrap},
+ * must not reuse the registration placeholder).
+ *
+ * `undefined`, `{ approve: false }`, `{ approve: true }` without a usable
+ * `clientShare`, or a thrown/timed-out hook leave the device pending (fail closed).
  */
 export type DevicePendingApprovalDecision = {
   approve: boolean;
+  /**
+   * Base64 hybrid X25519+ML-KEM share-B envelope for this pending device.
+   * Required when `approve` is true. Core validates transport shape, recipient
+   * wrap keys, and non-reuse before writing trust.
+   */
+  clientShare?: string;
 };
 
 /** Default budget for a plugin `onDevicePendingApproval` hook before Core abandons waiting. */
@@ -97,15 +120,30 @@ function isApproveTrue(decision: DevicePendingApprovalDecision | void | null | u
 }
 
 /**
+ * Normalize a winning approve decision so callers always see a plain object.
+ * Preserves an optional `clientShare` string when present.
+ */
+export function normalizeDevicePendingApprovalDecision(
+  decision: DevicePendingApprovalDecision,
+): DevicePendingApprovalDecision {
+  const clientShare =
+    typeof decision.clientShare === "string" ? decision.clientShare : undefined;
+  return clientShare === undefined
+    ? { approve: true }
+    : { approve: true, clientShare };
+}
+
+/**
  * Ask every plugin that implements `onDevicePendingApproval`.
- * Returns true when any hook returns `{ approve: true }` within the timeout.
+ * Returns the first `{ approve: true, … }` decision within the timeout, or null.
  * Errors and timeouts are logged without sensitive detail and treated as not approved (fail closed).
  * Plugins are consulted sequentially; the first approve wins (later hooks are skipped).
+ * Core still fail-closes when the winning decision lacks a usable `clientShare`.
  */
 export async function evaluateDevicePendingApprovalHooks(
   ctx: DevicePendingApprovalContext,
   options: EvaluateDevicePendingApprovalOptions,
-): Promise<boolean> {
+): Promise<DevicePendingApprovalDecision | null> {
   const timeoutMs =
     typeof options.timeoutMs === "number" &&
     Number.isFinite(options.timeoutMs) &&
@@ -124,7 +162,7 @@ export async function evaluateDevicePendingApprovalHooks(
     } => typeof plugin.onDevicePendingApproval === "function",
   );
   if (hooks.length === 0) {
-    return false;
+    return null;
   }
 
   for (const plugin of hooks) {
@@ -133,8 +171,8 @@ export async function evaluateDevicePendingApprovalHooks(
         Promise.resolve(plugin.onDevicePendingApproval(ctx)),
         timeoutMs,
       );
-      if (isApproveTrue(decision)) {
-        return true;
+      if (isApproveTrue(decision) && decision) {
+        return normalizeDevicePendingApprovalDecision(decision);
       }
     } catch {
       // Do not log the thrown value: plugin errors may include secret-bearing text.
@@ -145,5 +183,5 @@ export async function evaluateDevicePendingApprovalHooks(
       });
     }
   }
-  return false;
+  return null;
 }
