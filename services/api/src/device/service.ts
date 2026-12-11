@@ -33,6 +33,11 @@ import {
   type DeviceBindChallengeStore,
 } from "./bind-proof.ts";
 import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
+import {
+  evaluateDevicePendingApprovalHooks,
+  sanitizeDevicePendingApprovalUserAgent,
+  type DevicePendingApprovalPluginHook,
+} from "../plugins/device-pending-approval.ts";
 import type {
   ApprovalStatusDevice,
   DeviceApprovalStatusService,
@@ -86,6 +91,7 @@ export interface DeviceServiceDeps {
         | "clearShareDelivery"
         | "readShareDelivery"
         | "confirmShareDelivery"
+        | "approvePendingWithClientShare"
       >
     >;
   config: Pick<ApiConfig, "deviceApprovalTtlSeconds" | "publicAppBaseUrl">;
@@ -101,6 +107,18 @@ export interface DeviceServiceDeps {
   bindChallenges?: DeviceBindChallengeStore;
   /** Optional security audit hook (enterprise plugin). */
   auditEvents?: AuditEventEmitter;
+  /**
+   * Enterprise plugins that may auto-approve a pending device registration.
+   * Absent / empty → open-core behaviour (device stays pending).
+   */
+  pendingApprovalPlugins?: readonly DevicePendingApprovalPluginHook[];
+  /** Override hook wait budget (tests). */
+  pendingApprovalTimeoutMs?: number;
+  /**
+   * Resolve organization / instance workspace id for the pending-approval hook.
+   * Return null when none applies.
+   */
+  resolveOrganizationId?: (userId: string) => Promise<string | null>;
   verifyDeviceSignature?: (publicKeyB64: string, message: Uint8Array, signatureB64: string) => boolean;
 }
 
@@ -241,6 +259,9 @@ export class DeviceService {
     signatureB64: string,
   ) => boolean;
   private readonly auditEvents?: AuditEventEmitter;
+  private readonly pendingApprovalPlugins: readonly DevicePendingApprovalPluginHook[];
+  private readonly pendingApprovalTimeoutMs?: number;
+  private readonly resolveOrganizationId?: (userId: string) => Promise<string | null>;
 
   constructor(deps: DeviceServiceDeps) {
     this.devices = deps.devices;
@@ -256,6 +277,9 @@ export class DeviceService {
       deps.bindChallenges ?? new MemoryDeviceBindChallengeStore(() => this.now().getTime());
     this.verifyDeviceSignature = deps.verifyDeviceSignature ?? verifyDeviceBindSignature;
     this.auditEvents = deps.auditEvents;
+    this.pendingApprovalPlugins = deps.pendingApprovalPlugins ?? [];
+    this.pendingApprovalTimeoutMs = deps.pendingApprovalTimeoutMs;
+    this.resolveOrganizationId = deps.resolveOrganizationId;
   }
 
   private emitDeviceAudit(input: {
@@ -273,6 +297,102 @@ export class DeviceService {
         now: this.now,
       }),
     );
+  }
+
+  /**
+   * Ask enterprise plugins whether to auto-approve a pending registration.
+   * On `{ approve: true }`, trusts the device with its registered share B via the
+   * same repository path as passkey client-share approval (audit + trusted status).
+   * Fail closed on missing hooks, false, errors, or approval write failure.
+   */
+  private async tryPluginPendingApproval(input: {
+    userId: string;
+    deviceId: string;
+    deviceShare: Uint8Array | null | undefined;
+    deviceType: string;
+    deviceName: string;
+    requestIp: string;
+    userAgent: string;
+  }): Promise<boolean> {
+    if (this.pendingApprovalPlugins.length === 0) {
+      return false;
+    }
+    if (!input.deviceShare || input.deviceShare.length === 0) {
+      return false;
+    }
+    if (typeof this.devices.approvePendingWithClientShare !== "function") {
+      return false;
+    }
+
+    let userEmail: string | null = null;
+    if (this.users) {
+      try {
+        const user = await this.users.findById(input.userId);
+        userEmail = user?.email?.trim() ? user.email.trim() : null;
+      } catch (error: unknown) {
+        this.log?.warn("[device] pending-approval user lookup failed", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    let organizationId: string | null = null;
+    if (this.resolveOrganizationId) {
+      try {
+        organizationId = await this.resolveOrganizationId(input.userId);
+      } catch (error: unknown) {
+        this.log?.warn("[device] pending-approval organization lookup failed", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    const ip = cleanString(input.requestIp, "");
+    const approve = await evaluateDevicePendingApprovalHooks(
+      {
+        userId: input.userId,
+        userEmail,
+        organizationId,
+        deviceId: input.deviceId,
+        deviceType: input.deviceType,
+        deviceName: input.deviceName,
+        ip: ip || null,
+        userAgent: sanitizeDevicePendingApprovalUserAgent(input.userAgent),
+      },
+      {
+        plugins: this.pendingApprovalPlugins,
+        logger: this.log,
+        timeoutMs: this.pendingApprovalTimeoutMs,
+      },
+    );
+    if (!approve) {
+      return false;
+    }
+
+    const now = this.now();
+    const ttlMs = this.config.deviceApprovalTtlSeconds * 1000;
+    const written = await this.devices.approvePendingWithClientShare({
+      userId: input.userId,
+      deviceId: input.deviceId,
+      deviceShare: input.deviceShare,
+      now: now.toISOString(),
+      pendingCreatedBefore: new Date(now.getTime() - ttlMs).toISOString(),
+      approvalMethod: "plugin",
+    });
+    if (written !== "approved") {
+      this.log?.warn("[device] plugin pending approval write failed", {
+        deviceId: input.deviceId,
+        result: written,
+      });
+      return false;
+    }
+
+    this.emitDeviceAudit({
+      type: "device.approved",
+      actorId: input.userId,
+      deviceId: input.deviceId,
+    });
+    return true;
   }
 
   async registerDevice(
@@ -404,6 +524,22 @@ export class DeviceService {
 
       if (result.status === "pending_approval") {
         await this.saveOneTimeKeysIfPresent(userId, result.deviceId, input);
+        const autoApproved = await this.tryPluginPendingApproval({
+          userId,
+          deviceId: result.deviceId,
+          deviceShare: record.deviceShare,
+          deviceType: cleanString(input.clientType, "unknown"),
+          deviceName: cleanString(input.deviceName, "Unknown device"),
+          requestIp,
+          userAgent: cleanString(input.userAgent, "unknown"),
+        });
+        if (autoApproved) {
+          return {
+            deviceId: result.deviceId,
+            status: "trusted",
+            created: result.created,
+          };
+        }
       }
 
       if (result.status === "pending_approval" && this.approvalStatus) {
