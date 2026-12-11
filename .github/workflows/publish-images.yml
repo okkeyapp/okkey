@@ -293,6 +293,7 @@ jobs:
 
       - name: Build and push by digest
         id: build
+        continue-on-error: true
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -323,7 +324,8 @@ jobs:
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.cache_scope }}-linux-amd64
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-amd64
+          # ignore-error: cache export flakes (e.g. BlobNotFound) must not fail after push.
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-amd64,ignore-error=true
           build-args: |
             NODE_VERSION=25
             RUST_TOOLCHAIN=1.86.0
@@ -332,12 +334,69 @@ jobs:
             OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}
           outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
 
+      - name: Build and push by digest (retry)
+        id: build-retry
+        if: steps.build.outcome == 'failure'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          labels: |
+            org.opencontainers.image.title=okkey-${{ matrix.image }}
+            org.opencontainers.image.description=Okkey Core ${{ matrix.image }} image
+            org.opencontainers.image.vendor=okkeyapp
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prep.outputs.revision }}
+            org.opencontainers.image.version=${{ needs.prep.outputs.image_version }}
+            org.opencontainers.image.created=${{ needs.prep.outputs.image_created }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+          annotations: |
+            index,manifest:org.opencontainers.image.title=okkey-${{ matrix.image }}
+            index,manifest:org.opencontainers.image.description=Okkey Core ${{ matrix.image }} image
+            index,manifest:org.opencontainers.image.vendor=okkeyapp
+            index,manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            index,manifest:org.opencontainers.image.revision=${{ needs.prep.outputs.revision }}
+            index,manifest:org.opencontainers.image.version=${{ needs.prep.outputs.image_version }}
+            index,manifest:org.opencontainers.image.created=${{ needs.prep.outputs.image_created }}
+            index,manifest:org.opencontainers.image.licenses=AGPL-3.0-or-later
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}-linux-amd64
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-amd64,ignore-error=true
+          build-args: |
+            NODE_VERSION=25
+            RUST_TOOLCHAIN=1.86.0
+            WASM_PACK_VERSION=0.13.1
+            OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}
+          outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Resolve build digest
+        id: build-result
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.build.outcome }}" == "success" ]]; then
+            digest="${{ steps.build.outputs.digest }}"
+          elif [[ "${{ steps.build-retry.outcome }}" == "success" ]]; then
+            digest="${{ steps.build-retry.outputs.digest }}"
+          else
+            echo "Build and push by digest failed on first attempt and retry" >&2
+            exit 1
+          fi
+          if [[ -z "${digest}" ]]; then
+            echo "missing image digest from successful build step" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
       - name: Assert OKKEY_GIT_SHA is baked into api/worker image
         if: matrix.image == 'api' || matrix.image == 'worker'
         shell: bash
         env:
           IMAGE: ${{ steps.img.outputs.name }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build-result.outputs.digest }}
           EXPECTED_SHA: ${{ needs.prep.outputs.revision }}
         run: |
           set -euo pipefail
@@ -357,7 +416,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
+          digest="${{ steps.build-result.outputs.digest }}"
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
@@ -423,6 +482,7 @@ jobs:
 
       - name: Build and push by digest
         id: build
+        continue-on-error: true
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -453,7 +513,8 @@ jobs:
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.cache_scope }}-linux-arm64
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-arm64
+          # ignore-error: cache export flakes (e.g. BlobNotFound) must not fail after push.
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-arm64,ignore-error=true
           build-args: |
             NODE_VERSION=25
             RUST_TOOLCHAIN=1.86.0
@@ -462,12 +523,69 @@ jobs:
             OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}
           outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
 
+      - name: Build and push by digest (retry)
+        id: build-retry
+        if: steps.build.outcome == 'failure'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/arm64
+          labels: |
+            org.opencontainers.image.title=okkey-${{ matrix.image }}
+            org.opencontainers.image.description=Okkey Core ${{ matrix.image }} image
+            org.opencontainers.image.vendor=okkeyapp
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prep.outputs.revision }}
+            org.opencontainers.image.version=${{ needs.prep.outputs.image_version }}
+            org.opencontainers.image.created=${{ needs.prep.outputs.image_created }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+          annotations: |
+            index,manifest:org.opencontainers.image.title=okkey-${{ matrix.image }}
+            index,manifest:org.opencontainers.image.description=Okkey Core ${{ matrix.image }} image
+            index,manifest:org.opencontainers.image.vendor=okkeyapp
+            index,manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            index,manifest:org.opencontainers.image.revision=${{ needs.prep.outputs.revision }}
+            index,manifest:org.opencontainers.image.version=${{ needs.prep.outputs.image_version }}
+            index,manifest:org.opencontainers.image.created=${{ needs.prep.outputs.image_created }}
+            index,manifest:org.opencontainers.image.licenses=AGPL-3.0-or-later
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}-linux-arm64
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-arm64,ignore-error=true
+          build-args: |
+            NODE_VERSION=25
+            RUST_TOOLCHAIN=1.86.0
+            WASM_PACK_VERSION=0.13.1
+            OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}
+          outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Resolve build digest
+        id: build-result
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.build.outcome }}" == "success" ]]; then
+            digest="${{ steps.build.outputs.digest }}"
+          elif [[ "${{ steps.build-retry.outcome }}" == "success" ]]; then
+            digest="${{ steps.build-retry.outputs.digest }}"
+          else
+            echo "Build and push by digest failed on first attempt and retry" >&2
+            exit 1
+          fi
+          if [[ -z "${digest}" ]]; then
+            echo "missing image digest from successful build step" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
       - name: Assert OKKEY_GIT_SHA is baked into api/worker image
         if: matrix.image == 'api' || matrix.image == 'worker'
         shell: bash
         env:
           IMAGE: ${{ steps.img.outputs.name }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build-result.outputs.digest }}
           EXPECTED_SHA: ${{ needs.prep.outputs.revision }}
         run: |
           set -euo pipefail
@@ -487,7 +605,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
+          digest="${{ steps.build-result.outputs.digest }}"
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
