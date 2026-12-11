@@ -17,6 +17,7 @@ import type {
 import type { PluginConfig } from "./plugin-config.ts";
 import type { CapsuleCrypto } from "../capsule/access-crypto.ts";
 import type { ApiEnterprisePluginWorkerContext } from "./plugin-worker-context.ts";
+import type { AuditEvent } from "./audit-events.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
@@ -27,7 +28,22 @@ export type {
   PluginConfig,
   CapsuleCrypto,
   ApiEnterprisePluginWorkerContext,
+  AuditEvent,
 };
+export type {
+  AuditEventEmitter,
+  AuditEventResult,
+  AuditEventTarget,
+  AuditEventType,
+  AuditTargetType,
+} from "./audit-events.ts";
+export {
+  AUDIT_EVENT_FORBIDDEN_FIELDS,
+  AUDIT_EVENT_HOOK_TIMEOUT_MS,
+  buildAuditEvent,
+  createAuditEventEmitter,
+  createNoopAuditEventEmitter,
+} from "./audit-events.ts";
 export { buildPluginConfig } from "./plugin-config.ts";
 export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
 
@@ -197,4 +213,13 @@ export interface ApiEnterprisePlugin {
     event: PluginOutboundMailDeadLetteredEvent,
     ctx?: ApiEnterprisePluginWorkerContext,
   ): void | Promise<void>;
+  /**
+   * Optional. Fired when Core completes a security-relevant action (login,
+   * device approval, member / vault access changes).
+   * Event never includes passwords, codes, tokens, key shares, or record content —
+   * only ids, types, result, and coarse request metadata.
+   * Called fire-and-forget with a short timeout; hook errors must not affect
+   * the request. Omit when unused (open core / older plugins).
+   */
+  onAuditEvent?(event: AuditEvent): void | Promise<void>;
 }

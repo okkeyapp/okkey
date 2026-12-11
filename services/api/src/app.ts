@@ -649,7 +649,7 @@ export function createApiApp(
     app.route(
       "POST",
       "/auth/session/bootstrap",
-      createAuthSessionBootstrapRoute(deps.twoFactorService),
+      createAuthSessionBootstrapRoute(deps.twoFactorService, config.trustedProxyHops),
     );
     app.route(
       "POST",

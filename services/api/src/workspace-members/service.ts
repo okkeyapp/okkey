@@ -31,6 +31,7 @@ import { ensureDefaultWorkspaceRoles } from "../workspace-roles/seed.ts";
 import { countOccupiedAdditionalMemberSeats } from "./additional-member-seats.ts";
 import { recipientPublicKeysAreValid } from "./recipientPublicKeys.ts";
 import { WorkspaceKeyServiceError } from "../workspace-key/service.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -192,6 +193,8 @@ export interface WorkspaceMembersServiceDeps {
       wraps: WorkspaceKeyRotationRequest["wraps"],
     ): Promise<{ nextVersion: number } | null>;
   };
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
 }
 
 function toIso(value: string | Date | null | undefined): string | null {
@@ -260,6 +263,7 @@ export class WorkspaceMembersService {
   private readonly config?: PlanEntitlementRuntimeConfig;
   private readonly resolveDeploymentMode: () => DeploymentMode;
   private readonly workspaceKeys: WorkspaceMembersServiceDeps["workspaceKeys"];
+  private readonly auditEvents?: AuditEventEmitter;
 
   constructor(deps: WorkspaceMembersServiceDeps) {
     this.db = deps.db;
@@ -275,6 +279,7 @@ export class WorkspaceMembersService {
     const mode = deps.deploymentMode;
     this.resolveDeploymentMode = typeof mode === "function" ? mode : () => mode;
     this.workspaceKeys = deps.workspaceKeys;
+    this.auditEvents = deps.auditEvents;
   }
 
   private async isOutboundMailActive(): Promise<boolean> {
@@ -738,6 +743,16 @@ export class WorkspaceMembersService {
     const deliveryStatus: InvitationDeliveryStatus = hasEmailInvite
       ? emailDeliveryStatus
       : "sent";
+    for (const row of created) {
+      this.auditEvents?.emit(
+        buildAuditEvent({
+          type: "workspace.member.invited",
+          actorId,
+          target: { id: row.invitationId, type: "workspace_invitation" },
+          result: "success",
+        }),
+      );
+    }
     return { created, deliveryStatus };
   }
 
@@ -1366,6 +1381,14 @@ export class WorkspaceMembersService {
       `,
       [workspaceId, targetUserId, roleId, actorId],
     );
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: "workspace.member.role_changed",
+        actorId,
+        target: { id: targetUserId, type: "workspace_member" },
+        result: "success",
+      }),
+    );
   }
 
   /** Not plan-gated: after downgrade, existing additional members must remain removable. */
@@ -1386,6 +1409,14 @@ export class WorkspaceMembersService {
     }
 
     await this.deleteMemberRecordsAndMaybeBlock(workspaceId, targetUserId);
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: "workspace.member.removed",
+        actorId,
+        target: { id: targetUserId, type: "workspace_member" },
+        result: "success",
+      }),
+    );
   }
 
   /**
@@ -1407,6 +1438,14 @@ export class WorkspaceMembersService {
       }
     }
     await this.deleteMemberRecordsAndMaybeBlock(workspaceId, targetUserId);
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: "workspace.member.removed",
+        actorId,
+        target: { id: targetUserId, type: "workspace_member" },
+        result: "success",
+      }),
+    );
   }
 
   async listPendingWorkspaceKeyRecipients(workspaceId: string, actorId: string): Promise<string[]> {

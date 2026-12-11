@@ -32,6 +32,7 @@ import {
   verifyDeviceBindWrapProof,
   type DeviceBindChallengeStore,
 } from "./bind-proof.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 import type {
   ApprovalStatusDevice,
   DeviceApprovalStatusService,
@@ -98,6 +99,8 @@ export interface DeviceServiceDeps {
   /** Issues the narrow approval-status credential when a device stays pending. */
   approvalStatus?: Pick<DeviceApprovalStatusService, "issue">;
   bindChallenges?: DeviceBindChallengeStore;
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
   verifyDeviceSignature?: (publicKeyB64: string, message: Uint8Array, signatureB64: string) => boolean;
 }
 
@@ -237,6 +240,7 @@ export class DeviceService {
     message: Uint8Array,
     signatureB64: string,
   ) => boolean;
+  private readonly auditEvents?: AuditEventEmitter;
 
   constructor(deps: DeviceServiceDeps) {
     this.devices = deps.devices;
@@ -251,6 +255,24 @@ export class DeviceService {
     this.bindChallenges =
       deps.bindChallenges ?? new MemoryDeviceBindChallengeStore(() => this.now().getTime());
     this.verifyDeviceSignature = deps.verifyDeviceSignature ?? verifyDeviceBindSignature;
+    this.auditEvents = deps.auditEvents;
+  }
+
+  private emitDeviceAudit(input: {
+    type: "device.approved" | "device.rejected";
+    actorId: string;
+    deviceId: string;
+    result?: "success" | "failure";
+  }): void {
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: input.type,
+        actorId: input.actorId,
+        target: { id: input.deviceId, type: "device" },
+        result: input.result ?? "success",
+        now: this.now,
+      }),
+    );
   }
 
   async registerDevice(
@@ -741,6 +763,11 @@ export class DeviceService {
       now: nowIso,
     });
     if (result === "confirmed") {
+      this.emitDeviceAudit({
+        type: "device.approved",
+        actorId: userId,
+        deviceId,
+      });
       return { deviceId, status: "trusted" };
     }
     if (result === "expired") {
@@ -958,7 +985,19 @@ export class DeviceService {
       rejectReason: input.reason ? cleanString(input.reason, "rejected by user") : undefined,
     });
 
-    return this.mapApprovalResult(input.action, result);
+    const mapped = this.mapApprovalResult(input.action, result);
+    if (
+      result.kind !== "already_trusted" &&
+      result.kind !== "already_revoked" &&
+      (mapped.status === "trusted" || mapped.status === "revoked")
+    ) {
+      this.emitDeviceAudit({
+        type: input.action === "approve" ? "device.approved" : "device.rejected",
+        actorId: input.userId,
+        deviceId: mapped.deviceId,
+      });
+    }
+    return mapped;
   }
 
   private mapApprovalResult(

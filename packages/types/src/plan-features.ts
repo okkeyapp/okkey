@@ -22,7 +22,8 @@ export type PlanFeature =
   | "filesInItems"
   | "filesInCapsules"
   | "monitoring"
-  | "storageQuotas";
+  | "storageQuotas"
+  | "auditLog";
 
 /** Per-feature overrides when {@link PlanCustomOverride.enabled} is true. */
 export type PlanFeatureOverrides = Partial<Record<PlanFeature, boolean>>;
@@ -91,6 +92,7 @@ export const ENTERPRISE_MODULE_FEATURES = [
   "accountRecovery",
   "trustedContacts",
   "monitoring",
+  "auditLog",
 ] as const satisfies readonly PlanFeature[];
 
 /**
@@ -250,6 +252,7 @@ export const PLAN_FEATURES: readonly PlanFeature[] = [
   "filesInCapsules",
   "monitoring",
   "storageQuotas",
+  "auditLog",
 ] as const;
 
 /**
@@ -274,6 +277,7 @@ const FREE_FEATURES = {
   filesInCapsules: false,
   monitoring: false,
   storageQuotas: true,
+  auditLog: false,
 } as const satisfies Record<PlanFeature, boolean>;
 
 const PREMIUM_FEATURES = {
@@ -313,12 +317,14 @@ const BUSINESS_FEATURES = {
  *   and the paid badge.
  * - TEAM / ENTERPRISE: PREMIUM plus capsule access settings, custom roles, and custom profiles.
  *   ENTERPRISE member and shared-vault quotas are unlimited; attachment storage numbers stay on the catalog.
+ *   `auditLog` is ENTERPRISE-only (off on FREE / PREMIUM / TEAM). Self-hosted modules on
+ *   resolve to the ENTERPRISE matrix when a verified license is present.
  */
 export const PLAN_FEATURE_MATRIX: Record<PlanTier, Record<PlanFeature, boolean>> = {
   FREE: { ...FREE_FEATURES },
   PREMIUM: { ...PREMIUM_FEATURES },
   TEAM: { ...BUSINESS_FEATURES },
-  ENTERPRISE: { ...BUSINESS_FEATURES },
+  ENTERPRISE: { ...BUSINESS_FEATURES, auditLog: true },
 };
 
 /**
