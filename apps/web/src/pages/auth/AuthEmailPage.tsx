@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { hasPlanFeature } from "@okkey/types";
 import { Alert, AlertDescription, AlertTitle, Button, Input } from "@okkey/ui";
+import externalSignInModule from "@okkey-enterprise/external-signin";
 
+import { isSignInSsoSlotVisible } from "../../auth-features/registry";
 import AppShellLayout from "../../components/app-shell/AppShellLayout";
 import OkkeyLogoMark from "../../components/app-shell/OkkeyLogoMark";
 import { useAuthVault } from "../../auth/AuthVaultContext";
@@ -24,7 +27,10 @@ import { useLocale } from "../../locale/LocaleContext";
 import { createSetupApiClient } from "../../setup/setupApi";
 import { emailStartErrorI18nKey } from "./emailStartErrors";
 import { shouldPromptMasterPasswordLogin } from "./masterPasswordLogin";
-import { webDeploymentMode } from "../../workspace/planEntitlements";
+import {
+  webDeploymentMode,
+  webPlanEntitlementOptions,
+} from "../../workspace/planEntitlements";
 
 function shouldSkipEmailCode(start: {
   authStateId?: string;
@@ -100,6 +106,13 @@ export default function AuthEmailPage() {
     }
     navigate(AUTH_OTP_PATH, { replace: true });
   }
+
+  const planHasSso = hasPlanFeature(undefined, "sso", webPlanEntitlementOptions(null));
+  const SignInWithSsoSlot = externalSignInModule.SignInWithSsoSlot;
+  const showSsoSlot = isSignInSsoSlotVisible({
+    slotRegistered: SignInWithSsoSlot != null,
+    planHasSso,
+  });
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -178,6 +191,14 @@ export default function AuthEmailPage() {
         <Button type="submit" variant="default" className="w-full" disabled={submitting}>
           {t("auth.email.submit")}
         </Button>
+        {showSsoSlot && SignInWithSsoSlot ? (
+          <div className="flex w-full flex-col gap-3" data-testid="auth-sso-slot">
+            <p className="text-center text-xs leading-4 text-copy-secondary">
+              {t("auth.email.ssoDivider")}
+            </p>
+            <SignInWithSsoSlot t={t} planHasSso={planHasSso} />
+          </div>
+        ) : null}
         <p className="text-center text-xs leading-4 text-copy-secondary">
           {t("auth.email.legalBeforeLink")}
           <Link

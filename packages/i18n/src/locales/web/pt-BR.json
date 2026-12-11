@@ -1676,6 +1676,8 @@
   "auth.email.labelEmail": "E-mail",
   "auth.email.placeholderEmail": "eu@exemplo.com",
   "auth.email.submit": "Entrar",
+  "auth.email.ssoDivider": "ou",
+  "auth.email.ssoSignIn": "Entrar com SSO",
   "auth.email.legalBeforeLink": "Ao clicar em \"Entrar\", você concorda com nossa ",
   "auth.email.privacyLink": "Política de Privacidade",
   "auth.email.legalAfterLink": ".",

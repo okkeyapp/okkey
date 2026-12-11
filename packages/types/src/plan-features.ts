@@ -23,7 +23,11 @@ export type PlanFeature =
   | "filesInCapsules"
   | "monitoring"
   | "storageQuotas"
-  | "auditLog";
+  | "auditLog"
+  /** External IdP first-factor (SSO). ENTERPRISE-only. */
+  | "sso"
+  /** Directory provisioning (SCIM). ENTERPRISE-only. */
+  | "scim";
 
 /** Per-feature overrides when {@link PlanCustomOverride.enabled} is true. */
 export type PlanFeatureOverrides = Partial<Record<PlanFeature, boolean>>;
@@ -93,6 +97,8 @@ export const ENTERPRISE_MODULE_FEATURES = [
   "trustedContacts",
   "monitoring",
   "auditLog",
+  "sso",
+  "scim",
 ] as const satisfies readonly PlanFeature[];
 
 /**
@@ -253,6 +259,8 @@ export const PLAN_FEATURES: readonly PlanFeature[] = [
   "monitoring",
   "storageQuotas",
   "auditLog",
+  "sso",
+  "scim",
 ] as const;
 
 /**
@@ -278,6 +286,8 @@ const FREE_FEATURES = {
   monitoring: false,
   storageQuotas: true,
   auditLog: false,
+  sso: false,
+  scim: false,
 } as const satisfies Record<PlanFeature, boolean>;
 
 const PREMIUM_FEATURES = {
@@ -317,14 +327,14 @@ const BUSINESS_FEATURES = {
  *   and the paid badge.
  * - TEAM / ENTERPRISE: PREMIUM plus capsule access settings, custom roles, and custom profiles.
  *   ENTERPRISE member and shared-vault quotas are unlimited; attachment storage numbers stay on the catalog.
- *   `auditLog` is ENTERPRISE-only (off on FREE / PREMIUM / TEAM). Self-hosted modules on
- *   resolve to the ENTERPRISE matrix when a verified license is present.
+ *   `auditLog`, `sso`, and `scim` are ENTERPRISE-only (off on FREE / PREMIUM / TEAM).
+ *   Self-hosted modules on resolve to the ENTERPRISE matrix when a verified license is present.
  */
 export const PLAN_FEATURE_MATRIX: Record<PlanTier, Record<PlanFeature, boolean>> = {
   FREE: { ...FREE_FEATURES },
   PREMIUM: { ...PREMIUM_FEATURES },
   TEAM: { ...BUSINESS_FEATURES },
-  ENTERPRISE: { ...BUSINESS_FEATURES, auditLog: true },
+  ENTERPRISE: { ...BUSINESS_FEATURES, auditLog: true, sso: true, scim: true },
 };
 
 /**

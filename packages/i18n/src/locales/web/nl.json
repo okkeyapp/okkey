@@ -1676,6 +1676,8 @@
   "auth.email.labelEmail": "E-mail",
   "auth.email.placeholderEmail": "ik@voorbeeld.com",
   "auth.email.submit": "Inloggen",
+  "auth.email.ssoDivider": "of",
+  "auth.email.ssoSignIn": "Inloggen met SSO",
   "auth.email.legalBeforeLink": "Door op \"Inloggen\" te klikken, gaat u akkoord met ons ",
   "auth.email.privacyLink": "Privacybeleid",
   "auth.email.legalAfterLink": ".",

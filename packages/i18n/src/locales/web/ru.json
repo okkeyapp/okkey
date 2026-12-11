@@ -1676,6 +1676,8 @@
   "auth.email.labelEmail": "Email",
   "auth.email.placeholderEmail": "me@example.com",
   "auth.email.submit": "Войти",
+  "auth.email.ssoDivider": "или",
+  "auth.email.ssoSignIn": "Войти через SSO",
   "auth.email.legalBeforeLink": "Нажимая «Войти», вы соглашаетесь с ",
   "auth.email.privacyLink": "Политикой конфиденциальности",
   "auth.email.legalAfterLink": ".",

@@ -1678,6 +1678,7 @@ export function createApiApp(
           onSessionRecoveryProved: (method) => {
             logger.info("session recovery proved", { method });
           },
+          authService: deps.authService,
         }),
       );
       if (plugin.capsuleAccessSettings) {
