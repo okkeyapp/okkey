@@ -26,17 +26,17 @@ function count(haystack, needle) {
 }
 
 test("publish workflow sets every OCI annotation key on labels, manifests, and the index", () => {
-  // Two arch builds × (config label + index,manifest annotation) + imagetools index.
+  // Two arch builds, each with one retry copy × (config label + index,manifest annotation) + imagetools index.
   for (const key of OCI_KEYS) {
-    assert.equal(count(workflow, key), 5, key);
+    assert.equal(count(workflow, key), 9, key);
   }
   assert.equal(
     count(workflow, "index,manifest:org.opencontainers.image.version="),
-    2,
+    4,
   );
   assert.equal(
     count(workflow, "index,manifest:org.opencontainers.image.created="),
-    2,
+    4,
   );
   assert.match(workflow, /add_ann org\.opencontainers\.image\.version /);
   assert.match(workflow, /add_ann org\.opencontainers\.image\.created /);
@@ -72,11 +72,16 @@ test("created timestamp format is RFC 3339 UTC and version is required", () => {
 
 test("v* tag images are signed keyless with SBOM and provenance kept", () => {
   assert.match(workflow, /tags:\s*\n\s*- "v\*"/);
-  assert.equal(count(workflow, "provenance: mode=max"), 2);
-  assert.equal(count(workflow, "sbom: true"), 2);
+  // First attempt plus one retry on each of amd64 and arm64.
+  assert.equal(count(workflow, "provenance: mode=max"), 4);
+  assert.equal(count(workflow, "sbom: true"), 4);
   assert.doesNotMatch(workflow, /provenance:\s*false/);
   assert.doesNotMatch(workflow, /sbom:\s*false/);
-  assert.doesNotMatch(workflow, /continue-on-error/);
+  // continue-on-error is only on the first digest build so a single retry can run.
+  assert.equal(count(workflow, "continue-on-error: true"), 2);
+  assert.match(workflow, /if: steps\.build\.outcome == 'failure'/);
+  assert.match(workflow, /id: build-retry/);
+  assert.match(workflow, /steps\.build-result\.outputs\.digest/);
 
   const signAt = workflow.indexOf("name: Sign images (cosign keyless OIDC)");
   assert.ok(signAt > 0);
@@ -113,7 +118,7 @@ test("api/worker image build bakes OKKEY_GIT_SHA from the publish revision", () 
   // inspect Config.Env on the pushed final image (not an intermediate stage).
   assert.equal(
     count(workflow, "OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}"),
-    2,
+    4,
   );
   assert.match(workflow, /Assert OKKEY_GIT_SHA is baked into api\/worker image/);
   assert.match(workflow, /OKKEY_GIT_SHA=\$\{EXPECTED_SHA\} not found in image Env/);

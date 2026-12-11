@@ -70,7 +70,13 @@ test("scan jobs sit between digest builds and manifest tags / cosign", () => {
   assert.match(workflow, /cron: "17 3 \* \* \*"/);
   assert.doesNotMatch(workflow, /pull_request:/);
   assert.doesNotMatch(workflow, /branches:\s*\n\s*- dev\b/);
-  assert.doesNotMatch(workflow, /continue-on-error/);
+  // Scan, merge, and sign stay fail-closed. The only continue-on-error uses
+  // are the first digest-build attempts, which exist so one retry can run.
+  assert.equal(workflow.split("continue-on-error").length - 1, 2);
+  assert.doesNotMatch(scanAmd, /continue-on-error/);
+  assert.doesNotMatch(scanArm, /continue-on-error/);
+  assert.doesNotMatch(merge, /continue-on-error/);
+  assert.doesNotMatch(gc, /continue-on-error/);
 });
 
 test("shared Trivy action fails on CRITICAL and HIGH and loads generated ignores", () => {
