@@ -13,6 +13,7 @@ import {
 import { deriveAes256KeyFromSessionSecret, openSecret, sealSecret } from "../crypto/server-aes.ts";
 import { wipeSecretBytes } from "../crypto/secret-lifecycle.ts";
 import { base32Encode, verifyTotpCode } from "../crypto/totp-rfc6238.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 import type { SessionService } from "../session/service.ts";
 import { incrementFixedWindow } from "../storage/fixed-window-counter.ts";
 import type { TwoFactorRepository, UsersRepository } from "../storage/repositories.ts";
@@ -59,6 +60,8 @@ export interface TwoFactorServiceDeps {
     | "sendTwoFactorBackupCodesRegeneratedBestEffort"
   >;
   now?: () => Date;
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
 }
 
 function enrollRedisKey(enrollmentId: string): string {
@@ -93,6 +96,7 @@ export class TwoFactorService {
     | "sendTwoFactorBackupCodesRegeneratedBestEffort"
   >;
   private readonly now: () => Date;
+  private readonly auditEvents?: AuditEventEmitter;
 
   constructor(deps: TwoFactorServiceDeps) {
     this.redis = deps.redis;
@@ -104,6 +108,27 @@ export class TwoFactorService {
     this.resolvePublicAppBaseUrl = deps.resolvePublicAppBaseUrl;
     this.emailTemplates = deps.emailTemplates;
     this.now = deps.now ?? (() => new Date());
+    this.auditEvents = deps.auditEvents;
+  }
+
+  private emitAudit(input: {
+    type: "auth.login" | "auth.two_factor";
+    actorId: string | null;
+    result: "success" | "failure";
+    ip?: string | null;
+    client?: string | null;
+  }): void {
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: input.type,
+        actorId: input.actorId,
+        target: input.actorId ? { id: input.actorId, type: "user" } : null,
+        result: input.result,
+        ip: input.ip,
+        client: input.client,
+        now: this.now,
+      }),
+    );
   }
 
   private appBaseUrl(): Promise<string> {
@@ -169,6 +194,8 @@ export class TwoFactorService {
 
   async bootstrapSessionAfterEmail(params: {
     authStateId: string;
+    requestIp?: string | null;
+    client?: string | null;
   }): Promise<{
     accessToken: string;
     expiresAt: string;
@@ -192,6 +219,13 @@ export class TwoFactorService {
     }
     const session = await this.sessionService.createSession(state.userId);
     await this.authService.removeAuthState(state.id);
+    this.emitAudit({
+      type: "auth.login",
+      actorId: state.userId,
+      result: "success",
+      ip: params.requestIp,
+      client: params.client,
+    });
     return {
       accessToken: session.accessToken,
       expiresAt: session.expiresAt,
@@ -204,6 +238,7 @@ export class TwoFactorService {
     authStateId: string;
     code: string;
     requestIp: string;
+    client?: string | null;
   }): Promise<{
     accessToken: string;
     expiresAt: string;
@@ -280,6 +315,13 @@ export class TwoFactorService {
 
     if (!totpOk && !backupOk) {
       await this.registerFailedVerifyAttempt(state.id);
+      this.emitAudit({
+        type: "auth.two_factor",
+        actorId: userId,
+        result: "failure",
+        ip: params.requestIp,
+        client: params.client,
+      });
       const norm = normalizeBackupCodeInput(trimmed);
       if (norm.length >= 8 && !/^\d{6}$/.test(trimmed)) {
         throw new TwoFactorError("TWO_FACTOR_BACKUP_INVALID", 400, "invalid backup code");
@@ -290,6 +332,13 @@ export class TwoFactorService {
     await this.clearVerifyAttempts(state.id);
     const session = await this.sessionService.createSession(userId);
     await this.authService.removeAuthState(state.id);
+    this.emitAudit({
+      type: "auth.login",
+      actorId: userId,
+      result: "success",
+      ip: params.requestIp,
+      client: params.client,
+    });
     return {
       accessToken: session.accessToken,
       expiresAt: session.expiresAt,

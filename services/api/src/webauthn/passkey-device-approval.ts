@@ -21,6 +21,7 @@ import {
   type AuthenticatorTransportFuture,
   type PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/server";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 import type { WebAuthnCredentialRecord, WebAuthnCredentialsRepository } from "./repository.ts";
 
 /** Must match `PASSKEY_SHARE_WRAP_OVERHEAD` / max length in `@okkey/crypto`. */
@@ -117,6 +118,8 @@ export interface PasskeyDeviceApprovalDeps {
   log?: Pick<Logger, "info" | "warn">;
   now?: () => Date;
   generateId?: () => string;
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
 }
 
 function challengeKey(id: string): string {
@@ -175,6 +178,7 @@ export class PasskeyDeviceApprovalService {
   private readonly log?: PasskeyDeviceApprovalDeps["log"];
   private readonly now: () => Date;
   private readonly generateId: () => string;
+  private readonly auditEvents?: AuditEventEmitter;
 
   constructor(deps: PasskeyDeviceApprovalDeps) {
     this.redis = deps.redis;
@@ -184,6 +188,7 @@ export class PasskeyDeviceApprovalService {
     this.log = deps.log;
     this.now = deps.now ?? (() => new Date());
     this.generateId = deps.generateId ?? (() => generateEntityId());
+    this.auditEvents = deps.auditEvents;
   }
 
   async shareWrapOptions(input: {
@@ -611,6 +616,16 @@ export class PasskeyDeviceApprovalService {
       await this.credentials.updateSignCount(credential.id, verified.newCounter);
       await this.redis.del(failKey);
       this.audit("approved", { ...input, credentialRowId: credential.id });
+      this.auditEvents?.emit(
+        buildAuditEvent({
+          type: "device.approved",
+          actorId: input.userId,
+          target: { id: input.deviceId, type: "device" },
+          result: "success",
+          ip: input.requestIp,
+          now: this.now,
+        }),
+      );
       return { deviceId: input.deviceId, status: "trusted" };
     }
     if (written === "expired") {

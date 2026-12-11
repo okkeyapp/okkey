@@ -48,6 +48,7 @@ import {
   enforceOperationSignature,
   OperationSignatureError,
 } from "../crypto/signature-requirement.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 
 export class VaultSharingServiceError extends Error {
   readonly code: string;
@@ -157,6 +158,8 @@ export interface VaultSharingServiceDeps {
   vaults: Pick<VaultsRepository, "findById" | "canReadVault">;
   config?: Partial<VaultSharingRuntimeConfig>;
   log?: Logger;
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
 }
 
 interface VaultAclMeta {
@@ -177,6 +180,7 @@ const ROTATION_REQUEST_FINGERPRINT_META_KEY = "rotation_request_fingerprint";
 export class VaultSharingService {
   private readonly db: VaultSharingServiceDeps["db"];
   private readonly vaults: VaultSharingServiceDeps["vaults"];
+  private readonly auditEvents?: AuditEventEmitter;
   private readonly config: VaultSharingRuntimeConfig;
   private readonly log: Logger | undefined;
 
@@ -185,6 +189,7 @@ export class VaultSharingService {
     this.vaults = deps.vaults;
     this.config = pickVaultSharingRuntimeConfig(deps.config);
     this.log = deps.log;
+    this.auditEvents = deps.auditEvents;
   }
 
   async getUserVaultKey(vaultId: string, userId: string): Promise<{ encryptedVaultKey: EncryptedBlob }> {
@@ -360,6 +365,14 @@ export class VaultSharingService {
       );
       await this.appendVaultEventTx(tx, vaultId, actorId, "VAULT_SHARE", normalizedPayloadBlob, input);
     });
+      this.auditEvents?.emit(
+        buildAuditEvent({
+          type: "vault.access.granted",
+          actorId,
+          target: { id: vaultId, type: "vault" },
+          result: "success",
+        }),
+      );
       recordCryptoOperationOutcome(this.log, {
         operation,
         deployEnv: this.config.deployEnv,
@@ -460,6 +473,7 @@ export class VaultSharingService {
       blob: payloadBlob,
     });
 
+    let revoked = false;
     await this.db.transaction(async (tx) => {
       const rotationGuard = await this.guardRotationAtomicityTx(
         tx,
@@ -537,7 +551,18 @@ export class VaultSharingService {
         payloadBlob,
         input,
       );
+      revoked = true;
     });
+      if (revoked) {
+        this.auditEvents?.emit(
+          buildAuditEvent({
+            type: "vault.access.revoked",
+            actorId,
+            target: { id: vaultId, type: "vault" },
+            result: "success",
+          }),
+        );
+      }
       recordCryptoOperationOutcome(this.log, {
         operation,
         deployEnv: this.config.deployEnv,

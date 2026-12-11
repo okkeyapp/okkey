@@ -49,6 +49,7 @@ test("hasPlanFeature: FREE baseline", () => {
   assert.equal(hasPlanFeature("FREE", "filesInCapsules"), false);
   assert.equal(hasPlanFeature("FREE", "monitoring"), false);
   assert.equal(hasPlanFeature("FREE", "storageQuotas"), true);
+  assert.equal(hasPlanFeature("FREE", "auditLog"), false);
   assert.equal(
     hasPlanFeature("FREE", "storageQuotas", { deploymentMode: "saas" }),
     true,
@@ -68,6 +69,7 @@ test("hasPlanFeature: PREMIUM personal paid", () => {
   assert.equal(hasPlanFeature("PREMIUM", "additionalWorkspaceMembers"), true);
   assert.equal(hasPlanFeature("PREMIUM", "customWorkspaceRoles"), false);
   assert.equal(hasPlanFeature("PREMIUM", "customWorkspaceProfiles"), false);
+  assert.equal(hasPlanFeature("PREMIUM", "auditLog"), false);
 });
 
 test("hasPlanFeature: legacy FAMILY reads as PREMIUM", () => {
@@ -98,6 +100,8 @@ test("hasPlanFeature: TEAM and ENTERPRISE unlock paid gates (regression)", () =>
     assert.equal(hasPlanFeature(tier, "trustedContacts"), true);
     assert.equal(hasPlanFeature(tier, "storageQuotas"), true);
   }
+  assert.equal(hasPlanFeature("TEAM", "auditLog"), false);
+  assert.equal(hasPlanFeature("ENTERPRISE", "auditLog"), true);
 });
 
 test("normalizePlanTier maps known tiers; fail-closed for unknown", () => {
@@ -290,6 +294,7 @@ test("self_hosted entitlements ignore plan_tier: modules off → FREE; modules o
     "accountRecovery",
     "trustedContacts",
     "monitoring",
+    "auditLog",
   ] as const) {
     assert.equal(planFeatureAccess("FREE", feature, modulesOn), "granted", feature);
     assert.equal(planFeatureAccess("ENTERPRISE", feature, modulesOn), "granted", feature);

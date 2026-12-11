@@ -1,4 +1,6 @@
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { sanitizeAuditClient } from "../plugins/audit-events.ts";
+import { requestClientIp } from "../request-ip.ts";
 import { SessionServiceError } from "../session/service.ts";
 import { TwoFactorError, type TwoFactorService } from "../two-factor/service.ts";
 
@@ -7,7 +9,10 @@ interface BootstrapBody {
   auth_state_id?: string;
 }
 
-export function createAuthSessionBootstrapRoute(twoFactorService: TwoFactorService): RouteHandler {
+export function createAuthSessionBootstrapRoute(
+  twoFactorService: TwoFactorService,
+  trustedProxyHops = 0,
+): RouteHandler {
   return async (ctx) => {
     let body: BootstrapBody;
     try {
@@ -30,6 +35,8 @@ export function createAuthSessionBootstrapRoute(twoFactorService: TwoFactorServi
     try {
       const result = await twoFactorService.bootstrapSessionAfterEmail({
         authStateId,
+        requestIp: requestClientIp(ctx.req, trustedProxyHops),
+        client: sanitizeAuditClient(getHeader(ctx.req, "user-agent")),
       });
       json(ctx.res, 200, {
         access_token: result.accessToken,
