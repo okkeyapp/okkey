@@ -2378,8 +2378,9 @@ export class DevicesRepository {
 
   /**
    * Mark a pending device trusted with the share the client unwrapped locally
-   * (passkey) or with the share already stored at registration (plugin policy).
-   * Does not read or copy any other row's device_share.
+   * (passkey) or with a plugin-supplied hybrid share-B envelope
+   * (`approvalMethod: "plugin"`). Does not read or copy any other row's
+   * device_share. Callers must not pass the registration placeholder.
    */
   async approvePendingWithClientShare(input: {
     userId: string;

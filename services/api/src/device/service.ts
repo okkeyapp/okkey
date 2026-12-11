@@ -301,9 +301,11 @@ export class DeviceService {
 
   /**
    * Ask enterprise plugins whether to auto-approve a pending registration.
-   * On `{ approve: true }`, trusts the device with its registered share B via the
-   * same repository path as passkey client-share approval (audit + trusted status).
-   * Fail closed on missing hooks, false, errors, or approval write failure.
+   * On `{ approve: true, clientShare }`, trusts the device with the plugin-supplied
+   * hybrid share-B envelope via the same repository path as passkey client-share
+   * approval (audit + trusted status). The registration placeholder is never
+   * promoted to trusted. Fail closed on missing hooks, false, missing/invalid
+   * clientShare, wrong recipient, reuse, errors, or approval write failure.
    */
   private async tryPluginPendingApproval(input: {
     userId: string;
@@ -347,8 +349,18 @@ export class DeviceService {
       }
     }
 
+    const wrapKeys = splitKeyShareBWrapPublicKeys(input.deviceShare);
+    const deviceShareWrap = wrapKeys
+      ? {
+          ed25519PublicKeyB64: Buffer.from(wrapKeys.ed25519PublicKey).toString("base64"),
+          mlkemEncapsulationKeyB64: Buffer.from(wrapKeys.mlkemEncapsulationKey).toString(
+            "base64",
+          ),
+        }
+      : null;
+
     const ip = cleanString(input.requestIp, "");
-    const approve = await evaluateDevicePendingApprovalHooks(
+    const decision = await evaluateDevicePendingApprovalHooks(
       {
         userId: input.userId,
         userEmail,
@@ -358,6 +370,7 @@ export class DeviceService {
         deviceName: input.deviceName,
         ip: ip || null,
         userAgent: sanitizeDevicePendingApprovalUserAgent(input.userAgent),
+        deviceShareWrap,
       },
       {
         plugins: this.pendingApprovalPlugins,
@@ -365,7 +378,40 @@ export class DeviceService {
         timeoutMs: this.pendingApprovalTimeoutMs,
       },
     );
-    if (!approve) {
+    if (!decision || decision.approve !== true) {
+      return false;
+    }
+
+    const clientShareB64 = decision.clientShare?.trim() ?? "";
+    if (!clientShareB64 || !isValidBase64(clientShareB64)) {
+      this.log?.warn("[device] plugin pending approval missing clientShare", {
+        deviceId: input.deviceId,
+      });
+      return false;
+    }
+
+    const clientShareBytes = Uint8Array.from(Buffer.from(clientShareB64, "base64"));
+    try {
+      assertSplitKeyShareB(clientShareBytes);
+    } catch {
+      this.log?.warn("[device] plugin pending approval clientShare rejected", {
+        deviceId: input.deviceId,
+        reason: "transport",
+      });
+      return false;
+    }
+
+    const storedShares = await this.devices.listDeviceShares(input.userId);
+    const shareProblem = approvalShareRejection(
+      clientShareBytes,
+      input.deviceShare,
+      storedShares,
+    );
+    if (shareProblem) {
+      this.log?.warn("[device] plugin pending approval clientShare rejected", {
+        deviceId: input.deviceId,
+        reason: shareProblem,
+      });
       return false;
     }
 
@@ -374,7 +420,7 @@ export class DeviceService {
     const written = await this.devices.approvePendingWithClientShare({
       userId: input.userId,
       deviceId: input.deviceId,
-      deviceShare: input.deviceShare,
+      deviceShare: clientShareBytes,
       now: now.toISOString(),
       pendingCreatedBefore: new Date(now.getTime() - ttlMs).toISOString(),
       approvalMethod: "plugin",

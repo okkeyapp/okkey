@@ -235,13 +235,22 @@ export interface ApiEnterprisePlugin {
   onAuditEvent?(event: AuditEvent): void | Promise<void>;
   /**
    * Optional. Fired when a device registration would leave the device in
-   * `pending_approval` ("Confirm this device"). Return `{ approve: true }` to
-   * ask Core to trust the device through the normal approval path (same audit /
-   * status side effects as a successful client approval that stores share B on
-   * the pending row). Does not skip 2FA, master-password checks, or session
-   * issuance — only the manual trust step.
-   * Fail closed: omit, return `{ approve: false }` / `undefined`, throw, or
-   * time out → device stays pending. Timeout matches other plugin hooks (2s).
+   * `pending_approval` ("Confirm this device").
+   *
+   * Return `{ approve: true, clientShare }` to ask Core to trust the device
+   * through `approvePendingWithClientShare` (same audit / status side effects
+   * as a successful client approval that stores share B on the pending row).
+   * `clientShare` must be a base64 hybrid share-B envelope sealed to
+   * `ctx.deviceShareWrap` (the pending device's wrap public keys from
+   * registration). Core rejects reuse of the registration placeholder and
+   * envelopes addressed to other wrap keys.
+   *
+   * Does not skip 2FA, master-password checks, or session issuance — only the
+   * manual trust step. Without plugins, Core behaviour is unchanged.
+   *
+   * Fail closed: omit, return `{ approve: false }` / `undefined`, return
+   * `{ approve: true }` without a usable `clientShare`, throw, or time out →
+   * device stays pending. Timeout matches other plugin hooks (2s).
    */
   onDevicePendingApproval?(
     ctx: DevicePendingApprovalContext,
