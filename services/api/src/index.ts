@@ -501,6 +501,12 @@ async function main(): Promise<void> {
     bindChallenges: new RedisDeviceBindChallengeStore(storage.redis),
     approvalStatus: deviceApprovalStatus,
     auditEvents,
+    // Same plugin list as audit: filled before this constructor runs.
+    pendingApprovalPlugins: enterprisePlugins,
+    resolveOrganizationId: async (userId) => {
+      const workspaces = await storage.repositories.workspaces.listAccessibleByUser(userId);
+      return workspaces[0]?.id ?? null;
+    },
   });
   deviceApprovalStatus.onRetry((device, requestIp) =>
     deviceService.notifyReopenedApproval(device, requestIp),

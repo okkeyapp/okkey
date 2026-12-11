@@ -2377,7 +2377,8 @@ export class DevicesRepository {
   }
 
   /**
-   * Mark a pending device trusted with the share the client unwrapped locally.
+   * Mark a pending device trusted with the share the client unwrapped locally
+   * (passkey) or with the share already stored at registration (plugin policy).
    * Does not read or copy any other row's device_share.
    */
   async approvePendingWithClientShare(input: {
@@ -2387,7 +2388,13 @@ export class DevicesRepository {
     now: string;
     /** Pending rows created before this instant are expired. */
     pendingCreatedBefore: string;
+    /**
+     * How this trust was granted. Defaults to `passkey` (PRF unwrap path).
+     * `plugin` is enterprise `onDevicePendingApproval` auto-approve.
+     */
+    approvalMethod?: "passkey" | "plugin";
   }): Promise<"approved" | "not_found" | "not_pending" | "expired"> {
+    const approvalMethod = input.approvalMethod === "plugin" ? "plugin" : "passkey";
     return withUserDeviceLock(input.userId, () => this.db.transaction(async (tx) => {
       await lockUserDevices(tx, input.userId);
       const rows = await tx.query<{
@@ -2433,7 +2440,7 @@ export class DevicesRepository {
           SET
             status = 'trusted',
             device_share = $4,
-            approval_method = 'passkey',
+            approval_method = $5,
             approved_by = $2,
             approved_at = $3::timestamptz,
             last_seen_at = $3::timestamptz,
@@ -2445,7 +2452,7 @@ export class DevicesRepository {
             AND status = 'pending'
           RETURNING id
         `,
-        [input.deviceId, input.userId, input.now, Buffer.from(input.deviceShare)],
+        [input.deviceId, input.userId, input.now, Buffer.from(input.deviceShare), approvalMethod],
       );
       return updated[0] ? "approved" : "not_pending";
     }));

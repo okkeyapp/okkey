@@ -18,6 +18,10 @@ import type { PluginConfig } from "./plugin-config.ts";
 import type { CapsuleCrypto } from "../capsule/access-crypto.ts";
 import type { ApiEnterprisePluginWorkerContext } from "./plugin-worker-context.ts";
 import type { AuditEvent } from "./audit-events.ts";
+import type {
+  DevicePendingApprovalContext,
+  DevicePendingApprovalDecision,
+} from "./device-pending-approval.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
@@ -29,6 +33,8 @@ export type {
   CapsuleCrypto,
   ApiEnterprisePluginWorkerContext,
   AuditEvent,
+  DevicePendingApprovalContext,
+  DevicePendingApprovalDecision,
 };
 export type {
   AuditEventEmitter,
@@ -44,6 +50,11 @@ export {
   createAuditEventEmitter,
   createNoopAuditEventEmitter,
 } from "./audit-events.ts";
+export {
+  DEVICE_PENDING_APPROVAL_HOOK_TIMEOUT_MS,
+  evaluateDevicePendingApprovalHooks,
+  sanitizeDevicePendingApprovalUserAgent,
+} from "./device-pending-approval.ts";
 export { buildPluginConfig } from "./plugin-config.ts";
 export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
 
@@ -222,4 +233,17 @@ export interface ApiEnterprisePlugin {
    * the request. Omit when unused (open core / older plugins).
    */
   onAuditEvent?(event: AuditEvent): void | Promise<void>;
+  /**
+   * Optional. Fired when a device registration would leave the device in
+   * `pending_approval` ("Confirm this device"). Return `{ approve: true }` to
+   * ask Core to trust the device through the normal approval path (same audit /
+   * status side effects as a successful client approval that stores share B on
+   * the pending row). Does not skip 2FA, master-password checks, or session
+   * issuance — only the manual trust step.
+   * Fail closed: omit, return `{ approve: false }` / `undefined`, throw, or
+   * time out → device stays pending. Timeout matches other plugin hooks (2s).
+   */
+  onDevicePendingApproval?(
+    ctx: DevicePendingApprovalContext,
+  ): DevicePendingApprovalDecision | void | Promise<DevicePendingApprovalDecision | void>;
 }
