@@ -66,6 +66,11 @@ test("plan feature auditLog: off on FREE/PREMIUM/TEAM, on on ENTERPRISE", () => 
     }),
     false,
   );
+  // Keep auditLog / sso / scim ENTERPRISE-only matrix consistent.
+  assert.equal(PLAN_FEATURE_MATRIX.ENTERPRISE.sso, true);
+  assert.equal(PLAN_FEATURE_MATRIX.ENTERPRISE.scim, true);
+  assert.equal(PLAN_FEATURE_MATRIX.FREE.sso, false);
+  assert.equal(PLAN_FEATURE_MATRIX.FREE.scim, false);
 });
 
 test("ApiEnterprisePlugin.onAuditEvent is optional and typed", () => {

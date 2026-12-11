@@ -5,6 +5,12 @@ import { effectiveDeploymentMode } from "../deployment-mode.ts";
 import { loginVerifierMatches } from "../crypto/login-verifier.ts";
 import { isOutboundEmailDeliverable, type EmailTemplateService } from "../email/service.ts";
 import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
+import {
+  ExternalSignInError,
+  externalIdentityBindingKey,
+  type BeginExternalSignInInput,
+  type ExternalSignInAuthState,
+} from "../plugins/external-signin.ts";
 import { incrementFixedWindow } from "../storage/fixed-window-counter.ts";
 import type { UserRecord, UsersRepository } from "../storage/repositories.ts";
 
@@ -81,6 +87,8 @@ export interface AuthServiceDeps {
     ttl(key: string): Promise<number>;
   };
   users: Pick<UsersRepository, "findByEmail" | "isTwoFactorEnabled" | "hasAnyUsers"> & {
+    /** Required for external IdP first-factor; optional for email-only paths. */
+    findById?(id: string): Promise<UserRecord | null>;
     findLoginVerifierByEmail?(email: string): Promise<{
       userId: string;
       verifier: Uint8Array | null;
@@ -833,6 +841,50 @@ export class AuthService {
     return {
       authStateId: authState.id,
       nextStep: params.pendingTwoFactor ? "two_factor" : "device_check",
+    };
+  }
+
+  /**
+   * External IdP first factor (AuthProvider / SSO plugin).
+   *
+   * Plugin resolves Core `userId` from its own issuer+subject binding store, then
+   * calls this. Core returns the same intermediate auth state as email confirm
+   * (`device_check` or `two_factor`). Does not issue a Bearer, skip 2FA, skip
+   * device check, or touch vault key material. `identity.email` is display-only
+   * and is never used to select or rebind the account.
+   */
+  async beginExternalSignIn(input: BeginExternalSignInInput): Promise<ExternalSignInAuthState> {
+    externalIdentityBindingKey(input.identity);
+    const userId = typeof input.userId === "string" ? input.userId.trim() : "";
+    if (!userId) {
+      throw new ExternalSignInError(
+        "EXTERNAL_SIGNIN_USER_REQUIRED",
+        400,
+        "external sign-in requires a bound user id",
+      );
+    }
+    if (!this.users.findById) {
+      throw new ExternalSignInError(
+        "EXTERNAL_SIGNIN_UNAVAILABLE",
+        503,
+        "external sign-in is unavailable",
+      );
+    }
+    const user = await this.users.findById(userId);
+    if (!user) {
+      throw new ExternalSignInError("USER_NOT_FOUND", 404, "user not found");
+    }
+    // Account email comes from Core storage — never from the IdP display attribute.
+    const pendingTwoFactor = await this.users.isTwoFactorEnabled(user.id);
+    const created = await this.createAuthStateForExistingUser({
+      email: user.email,
+      userId: user.id,
+      pendingTwoFactor,
+    });
+    return {
+      authStateId: created.authStateId,
+      nextStep: created.nextStep,
+      userExists: true,
     };
   }
 

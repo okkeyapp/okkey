@@ -23,6 +23,12 @@ import type {
   DevicePendingApprovalDecision,
 } from "./device-pending-approval.ts";
 import type { TwoFactorEnrollmentPolicyContext } from "./two-factor-enrollment.ts";
+import type {
+  BeginExternalSignInInput,
+  ExternalIdentity,
+  ExternalIdentityBindingKey,
+  ExternalSignInAuthState,
+} from "./external-signin.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
@@ -37,6 +43,10 @@ export type {
   DevicePendingApprovalContext,
   DevicePendingApprovalDecision,
   TwoFactorEnrollmentPolicyContext,
+  BeginExternalSignInInput,
+  ExternalIdentity,
+  ExternalIdentityBindingKey,
+  ExternalSignInAuthState,
 };
 export type {
   AuditEventEmitter,
@@ -61,6 +71,12 @@ export {
   TWO_FACTOR_ENROLLMENT_POLICY_HOOK_TIMEOUT_MS,
   evaluateTwoFactorEnrollmentAllowed,
 } from "./two-factor-enrollment.ts";
+export {
+  ExternalSignInError,
+  beginExternalSignIn as runBeginExternalSignIn,
+  externalIdentitiesShareBinding,
+  externalIdentityBindingKey,
+} from "./external-signin.ts";
 export { buildPluginConfig } from "./plugin-config.ts";
 export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
 
@@ -147,6 +163,30 @@ export type ApiEnterprisePluginContext = {
     workspace: WorkspacePlanEntitlementSource,
     feature: PlanFeature,
   ): PlanFeatureWriteDecision;
+  /**
+   * Read gate for plan features (including `sso` / `scim` / `auditLog`).
+   * Plugin SSO/SCIM routes must call this before acting. Same entitlement
+   * resolution as Core (`hasPlanFeature` + deployment / license context).
+   */
+  hasPlanFeature(
+    workspace: WorkspacePlanEntitlementSource,
+    feature: PlanFeature,
+  ): boolean;
+  /**
+   * AuthProvider feature interface: complete a verified external first factor.
+   *
+   * Plugin flow:
+   * 1. Verify IdP assertion (OIDC/LDAP/SAML — plugin code, not Core).
+   * 2. Resolve Core userId from plugin binding store keyed by issuer+subject
+   *    (never by email; email is display-only on {@link ExternalIdentity}).
+   * 3. Call this method with that userId + identity.
+   *
+   * Returns the same intermediate auth state as email confirm
+   * (`authStateId` + `nextStep`: `two_factor` or `device_check`).
+   * Never issues a Bearer session, skips 2FA, skips device check/approval,
+   * or exposes vault key material. Binding storage remains a plugin concern.
+   */
+  beginExternalSignIn(input: BeginExternalSignInInput): Promise<ExternalSignInAuthState>;
   /**
    * Confirm or clear a verified enterprise license.
    * Default state is not licensed: optional modules stay off until the plugin
