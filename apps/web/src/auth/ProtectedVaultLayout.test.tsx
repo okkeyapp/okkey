@@ -134,4 +134,24 @@ describe("ProtectedVaultLayout recovery key step", () => {
     expect(mocks.enrollAccountRecoveryKey).toHaveBeenCalledOnce();
     expect(mocks.ackAccountRecoveryKeyExport).toHaveBeenCalledOnce();
   });
+
+  it("keeps the vault hidden and offers retry when recovery status cannot be loaded", async () => {
+    mocks.getAccountRecoveryStatus.mockRejectedValue(new Error("status unavailable"));
+    renderVault();
+
+    expect(
+      await screen.findByRole("button", { name: "auth.registration.recovery.retryEnroll" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("auth.recovery.required.statusError")).toBeInTheDocument();
+    expect(screen.queryByText("vault items")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "auth.recovery.required.create" })).toBeNull();
+
+    mocks.getAccountRecoveryStatus.mockResolvedValue({
+      key: { enrolled: true, exportedAt: "2026-01-01T00:00:00.000Z" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "auth.registration.recovery.retryEnroll" }));
+
+    expect(await screen.findByText("vault items")).toBeInTheDocument();
+    expect(mocks.getAccountRecoveryStatus).toHaveBeenCalledTimes(2);
+  });
 });
