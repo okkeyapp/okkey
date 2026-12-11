@@ -15,6 +15,13 @@ const capabilityPath = join(
   "main-window.json",
 );
 const libRsPath = join(desktopRoot, "src-tauri", "src", "lib.rs");
+const runtimeConfigPath = join(
+  desktopRoot,
+  "src-tauri",
+  "security",
+  "src",
+  "runtime_config.rs",
+);
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -93,7 +100,7 @@ test("tauri.conf CSP allows https API hosts and server-url capability is narrow"
 
   assert.deepEqual(conf.app.security.capabilities, ["main-window"]);
   assert.equal(capability.identifier, "main-window");
-  assert.deepEqual(capability.windows, ["main"]);
+  assert.deepEqual(capability.windows, ["main", "main-swap"]);
   assert.deepEqual(capability.permissions, ["core:default", "allow-server-url"]);
 });
 
@@ -105,12 +112,62 @@ test("desktop shell reuses apps/web instead of a forked frontend tree", () => {
 });
 
 test("runtime inject uses getServerUrl-backed apiBaseUrl and Desktop channel", () => {
+  const runtimeConfig = readFileSync(runtimeConfigPath, "utf8");
   const libRs = readFileSync(libRsPath, "utf8");
-  assert.match(libRs, /fn runtime_injection_script/);
-  assert.match(libRs, /apiBaseUrl/);
-  assert.match(libRs, /channel:\\\"Desktop\\\"/);
+  assert.match(runtimeConfig, /fn runtime_injection_script/);
+  assert.match(runtimeConfig, /apiBaseUrl/);
+  assert.match(runtimeConfig, /channel:\\\"Desktop\\\"/);
+  assert.match(libRs, /runtime_injection_script/);
   assert.match(libRs, /load_server_url/);
   // Must not bake a second URL store or env-only accessor into the shell.
   assert.equal(libRs.includes("getConfiguredServerUrl"), false);
   assert.equal(libRs.includes("serverUrl.mjs"), false);
+});
+
+test("main window is created in Rust so initialization_script can inject runtime config", () => {
+  const conf = readJson(tauriConfPath);
+  const main = conf.app.windows.find((window) => window.label === "main");
+  assert.ok(main, "main window config must exist");
+  assert.equal(
+    main.create,
+    false,
+    "create:false lets setup attach initialization_script before every load/reload",
+  );
+
+  const libSource = readFileSync(libRsPath, "utf8");
+  assert.match(libSource, /initialization_script\(/);
+  assert.match(libSource, /runtime_injection_script/);
+  assert.equal(
+    /win\.eval\(&script\)/.test(libSource),
+    false,
+    "post-navigation eval retry injection must be removed",
+  );
+  assert.equal(
+    /for delay_ms in \[0_u64, 50, 200, 500\]/.test(libSource),
+    false,
+    "eval retry delay loop must be removed",
+  );
+});
+
+test("server URL continue creates the replacement window before destroying the previous one", () => {
+  const libSource = readFileSync(libRsPath, "utf8");
+  const openFn = libSource.match(
+    /fn open_web_ui_with_server_url[\s\S]*?\nfn apply_stored_or_settings/,
+  );
+  assert.ok(openFn, "open_web_ui_with_server_url must be present");
+  const body = openFn[0];
+  const createAt = body.search(/create_shell_window\(/);
+  const destroyAt = body.search(/destroy_window_if_present\(/);
+  assert.ok(createAt >= 0, "must create the replacement shell window");
+  assert.ok(destroyAt >= 0, "must destroy the previous shell window");
+  assert.ok(
+    createAt < destroyAt,
+    "create-before-destroy avoids a zero-window Tauri exit on Save and continue",
+  );
+  assert.match(body, /next_shell_window_label/);
+  assert.equal(
+    /destroy_main_window_if_present\(app\)\s*;/.test(body),
+    false,
+    "must not destroy the only window before creating its replacement",
+  );
 });

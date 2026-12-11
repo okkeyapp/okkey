@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Okkey",
         "width": 1280,
         "height": 840,
