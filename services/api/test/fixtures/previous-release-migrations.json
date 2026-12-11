@@ -1,6 +1,6 @@
 {
-  "releaseTag": "v1.0.0-beta.3",
-  "generatedAt": "2026-12-02T11:37:36.951Z",
+  "releaseTag": "v1.0.0-beta.4",
+  "generatedAt": "2026-12-11T09:44:46.469Z",
   "refreshCommand": "node scripts/release/pin-previous-release-migrations.mjs",
   "note": "Pinned migration list from the latest published release tag. Refresh after each release. The upgrade test fails if any pinned file's content changed on the current branch (applied migrations must be immutable).",
   "migrations": [
@@ -239,6 +239,26 @@
     {
       "filename": "0059_device_approval_status_tokens.sql",
       "sha256": "04ebbb6c28a6ac5bb80d73f9275e1b7b6cb13f81e70e7a9a0031a6065001da3c"
+    },
+    {
+      "filename": "0060_workspace_invitation_link_delivery.sql",
+      "sha256": "f156ee40dfe6eb3d4a79ed1d52f149adaa17fd588a3ce17bcb97ad3afa772c59"
+    },
+    {
+      "filename": "0061_product_tour.sql",
+      "sha256": "86a07e7a830d863b8dfa7147c57f1bfe99266b5dda3643dbcc8cdab107fa1acb"
+    },
+    {
+      "filename": "0062_server_instance_settings.sql",
+      "sha256": "8a1ad719146e95c938c07daba2121288d556593fd6afe804213d7d683a31f482"
+    },
+    {
+      "filename": "0063_self_hosted_instance_workspace.sql",
+      "sha256": "546892072012dfd992af4e6f2d2970410621e8cf39a28011cbaaf23024493100"
+    },
+    {
+      "filename": "0064_vault_event_version.sql",
+      "sha256": "f81f47a2cee8cafd021e0721fee583465254f7c80873d3f60051c64d680e7eaa"
     }
   ]
 }

@@ -52,10 +52,31 @@ function initFixtureRepo() {
   mkdirSync(join(dir, "docs", "releases"), { recursive: true });
   mkdirSync(join(dir, "apps", "web", "src"), { recursive: true });
   mkdirSync(join(dir, "services", "api", "src"), { recursive: true });
+  mkdirSync(join(dir, "services", "api", "migrations"), { recursive: true });
+  mkdirSync(join(dir, "services", "api", "test", "fixtures"), { recursive: true });
   mkdirSync(join(dir, "deploy", "docker"), { recursive: true });
   mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
   mkdirSync(join(dir, "apps", "extension", "src"), { recursive: true });
   writeFileSync(join(dir, "docs", "release-notes.template.md"), templateSource);
+  writeFileSync(
+    join(dir, "services", "api", "migrations", "0001_init.sql"),
+    "-- fixture init\n",
+  );
+  writeFileSync(
+    join(dir, "services", "api", "migrations", "0002_followup.sql"),
+    "-- fixture followup\n",
+  );
+  writeFileSync(
+    join(dir, "services", "api", "test", "fixtures", "previous-release-migrations.json"),
+    `${JSON.stringify(
+      {
+        releaseTag: "v1.0.0-beta.1",
+        migrations: [{ filename: "0001_init.sql", sha256: "fixture" }],
+      },
+      null,
+      2,
+    )}\n`,
+  );
   writeFileSync(
     join(dir, "CHANGELOG.md"),
     `# Changelog
@@ -199,6 +220,12 @@ test("draft write refuses overwrite unless --force", () => {
       /compare\/v1\.0\.0-beta\.1\.\.\.v1\.0\.0-beta\.2/,
     );
     assert.match(firstBody, /#11/);
+    assert.match(firstBody, /Last migration: `0002_followup\.sql`/);
+    assert.match(firstBody, /Minimum version you can upgrade from: `1\.0\.0-beta\.1`/);
+    assert.match(firstBody, /DB rollback: no/);
+    assert.equal(first.migrationInfo.lastMigration, "0002_followup.sql");
+    assert.equal(first.migrationInfo.minimumUpgradeFrom, "1.0.0-beta.1");
+    assert.equal(first.migrationInfo.dbRollback, false);
 
     assert.throws(
       () =>
@@ -437,4 +464,61 @@ test("CLI entry refuses missing --from outside --changelog", () => {
   );
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /--from is required/);
+});
+
+test("draft upgrade section includes migration fields from migration-info", () => {
+  const dir = initFixtureRepo();
+  try {
+    commitFile(
+      dir,
+      "services/api/src/upgrade-note.ts",
+      "note\n",
+      "fix: document upgrade path (#77)",
+    );
+    writeFileSync(
+      join(dir, "services", "api", "migrations", "0003_newer.sql"),
+      "-- newer\n",
+    );
+    writeFileSync(
+      join(dir, "services", "api", "test", "fixtures", "previous-release-migrations.json"),
+      `${JSON.stringify({
+        releaseTag: "v1.0.0-beta.4",
+        migrations: [{ filename: "0002_followup.sql", sha256: "x" }],
+      })}\n`,
+    );
+
+    const result = run(
+      [
+        "node",
+        scriptPath,
+        "--from",
+        "v1.0.0-beta.1",
+        "--to",
+        "HEAD",
+        "--version",
+        "1.0.0-beta.5",
+        "--root",
+        dir,
+      ],
+      { root: dir },
+    );
+    assert.equal(result.mode, "draft");
+    const body = readFileSync(
+      join(dir, "docs", "releases", "v1.0.0-beta.5.md"),
+      "utf8",
+    );
+    assert.match(body, /## Upgrade\n\n- Last migration: `0003_newer\.sql`/);
+    assert.match(
+      body,
+      /Minimum version you can upgrade from: `1\.0\.0-beta\.4`/,
+    );
+    assert.match(body, /DB rollback: no\n\n```bash/);
+    assert.deepEqual(result.migrationInfo, {
+      lastMigration: "0003_newer.sql",
+      minimumUpgradeFrom: "1.0.0-beta.4",
+      dbRollback: false,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
