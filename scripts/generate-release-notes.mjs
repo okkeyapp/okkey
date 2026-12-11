@@ -17,6 +17,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { collectMigrationInfo } from "./release/migration-info.mjs";
 
 const DEFAULT_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PR_REPO = "https://github.com/okkeyapp/okkey";
@@ -350,6 +351,7 @@ export function buildDraftMarkdown({
   from,
   to,
   prs,
+  migrationInfo,
 }) {
   const bySection = Object.fromEntries(TYPE_SECTIONS.map((s) => [s.key, []]));
   for (const pr of prs) {
@@ -381,11 +383,16 @@ export function buildDraftMarkdown({
     `Okkey ${versionDisplay.replace(/^v/, "")} follows [${prevVersion}](${PR_REPO}/releases/tag/${prevVersion}). _Replace this introduction before publishing._`,
   ].join("\n");
 
+  const dbRollback = migrationInfo.dbRollback ? "yes" : "no";
+
   return fillTemplate(template, {
     VERSION: versionDisplay,
     PREV_VERSION: prevVersion,
     IMAGE_TAG: imageTag,
     STORE_VERSION: storeVersion,
+    LAST_MIGRATION: migrationInfo.lastMigration,
+    MIN_UPGRADE_FROM: migrationInfo.minimumUpgradeFrom,
+    DB_ROLLBACK: dbRollback,
     INTRO: intro,
     HIGHLIGHTS: "_Fill in after human review._",
     FEATURES: sectionBodies.feat,
@@ -541,6 +548,16 @@ export function run(argv = process.argv, options = {}) {
     throw new Error(`Missing template at ${templatePath}`);
   }
   const template = readFileSync(templatePath, "utf8");
+  const migrationsDir = join(root, "services", "api", "migrations");
+  const fixturePath = join(
+    root,
+    "services",
+    "api",
+    "test",
+    "fixtures",
+    "previous-release-migrations.json",
+  );
+  const migrationInfo = collectMigrationInfo({ migrationsDir, fixturePath });
   const body = buildDraftMarkdown({
     template,
     versionDisplay,
@@ -550,6 +567,7 @@ export function run(argv = process.argv, options = {}) {
     from: args.from,
     to: args.to,
     prs,
+    migrationInfo,
   });
   const path = writeReleaseDraft({
     root,
@@ -565,7 +583,10 @@ export function run(argv = process.argv, options = {}) {
   console.log(
     `PRs collected: ${prs.length} (feat=${counts.feat} fix=${counts.fix} security=${counts.security} under_the_hood=${counts.under_the_hood} other=${counts.other})`,
   );
-  return { mode: "draft", path, prs, versionDisplay, counts };
+  console.log(
+    `Migrations: last=${migrationInfo.lastMigration}; minimum upgrade from=${migrationInfo.minimumUpgradeFrom}; DB rollback=${migrationInfo.dbRollback ? "yes" : "no"}`,
+  );
+  return { mode: "draft", path, prs, versionDisplay, counts, migrationInfo };
 }
 
 const isDirectRun =

@@ -38,6 +38,10 @@ curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/{{VERSION}}/deploy/d
 
 ## Upgrade
 
+- Last migration: `{{LAST_MIGRATION}}`
+- Minimum version you can upgrade from: `{{MIN_UPGRADE_FROM}}`
+- DB rollback: {{DB_ROLLBACK}}
+
 ```bash
 cd ~/okkey
 sed -i 's/^OKKEY_IMAGE_TAG=.*/OKKEY_IMAGE_TAG={{IMAGE_TAG}}/' .env
