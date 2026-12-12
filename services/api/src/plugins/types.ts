@@ -22,6 +22,7 @@ import type {
   DevicePendingApprovalContext,
   DevicePendingApprovalDecision,
 } from "./device-pending-approval.ts";
+import type { TwoFactorEnrollmentPolicyContext } from "./two-factor-enrollment.ts";
 
 /** Redis surface for fixed-window counters (and related enterprise rate limits). */
 export type ApiEnterprisePluginRedis = FixedWindowCounterRedis;
@@ -35,6 +36,7 @@ export type {
   AuditEvent,
   DevicePendingApprovalContext,
   DevicePendingApprovalDecision,
+  TwoFactorEnrollmentPolicyContext,
 };
 export type {
   AuditEventEmitter,
@@ -55,6 +57,10 @@ export {
   evaluateDevicePendingApprovalHooks,
   sanitizeDevicePendingApprovalUserAgent,
 } from "./device-pending-approval.ts";
+export {
+  TWO_FACTOR_ENROLLMENT_POLICY_HOOK_TIMEOUT_MS,
+  evaluateTwoFactorEnrollmentAllowed,
+} from "./two-factor-enrollment.ts";
 export { buildPluginConfig } from "./plugin-config.ts";
 export { createCapsuleCrypto } from "../capsule/access-crypto.ts";
 
@@ -255,4 +261,24 @@ export interface ApiEnterprisePlugin {
   onDevicePendingApproval?(
     ctx: DevicePendingApprovalContext,
   ): DevicePendingApprovalDecision | void | Promise<DevicePendingApprovalDecision | void>;
+  /**
+   * Optional. Contributes whether TOTP / 2FA enrollment is allowed for the
+   * current account on this deployment.
+   *
+   * Core consults this when building `GET /auth/two-factor/status` and exposes
+   * the result as `enrollmentAllowed` (default `true` when no plugin implements
+   * the hook, or when every hook returns `true` / `undefined`).
+   *
+   * Return `false` so clients hide enrollment UI (e.g. the post-login
+   * "Add an authenticator app?" offer). This is a UI signal only: plugins that
+   * forbid enrollment must still reject `POST /auth/two-factor/totp/enroll/*`
+   * (and related routes) themselves. Omit when unused (open core / older plugins).
+   *
+   * Fail open for the signal: throw or timeout → treated as allowed.
+   * If any plugin returns `false`, `enrollmentAllowed` is `false`.
+   * Timeout matches other plugin hooks (2s).
+   */
+  isTwoFactorEnrollmentAllowed?(
+    ctx: TwoFactorEnrollmentPolicyContext,
+  ): boolean | void | Promise<boolean | void>;
 }

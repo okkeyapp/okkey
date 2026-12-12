@@ -14,9 +14,14 @@ import { deriveAes256KeyFromSessionSecret, openSecret, sealSecret } from "../cry
 import { wipeSecretBytes } from "../crypto/secret-lifecycle.ts";
 import { base32Encode, verifyTotpCode } from "../crypto/totp-rfc6238.ts";
 import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
+import {
+  evaluateTwoFactorEnrollmentAllowed,
+  type TwoFactorEnrollmentPolicyPluginHook,
+} from "../plugins/two-factor-enrollment.ts";
 import type { SessionService } from "../session/service.ts";
 import { incrementFixedWindow } from "../storage/fixed-window-counter.ts";
 import type { TwoFactorRepository, UsersRepository } from "../storage/repositories.ts";
+import type { Logger } from "../logger.ts";
 
 export class TwoFactorError extends Error {
   readonly code: string;
@@ -62,6 +67,12 @@ export interface TwoFactorServiceDeps {
   now?: () => Date;
   /** Optional security audit hook (enterprise plugin). */
   auditEvents?: AuditEventEmitter;
+  /**
+   * Plugins that may disallow TOTP/2FA enrollment for UI (status.enrollmentAllowed).
+   * Same list as other enterprise hooks; empty/absent → enrollmentAllowed stays true.
+   */
+  enrollmentPolicyPlugins?: readonly TwoFactorEnrollmentPolicyPluginHook[];
+  log?: Pick<Logger, "warn">;
 }
 
 function enrollRedisKey(enrollmentId: string): string {
@@ -97,6 +108,8 @@ export class TwoFactorService {
   >;
   private readonly now: () => Date;
   private readonly auditEvents?: AuditEventEmitter;
+  private readonly enrollmentPolicyPlugins: readonly TwoFactorEnrollmentPolicyPluginHook[];
+  private readonly log?: Pick<Logger, "warn">;
 
   constructor(deps: TwoFactorServiceDeps) {
     this.redis = deps.redis;
@@ -109,6 +122,8 @@ export class TwoFactorService {
     this.emailTemplates = deps.emailTemplates;
     this.now = deps.now ?? (() => new Date());
     this.auditEvents = deps.auditEvents;
+    this.enrollmentPolicyPlugins = deps.enrollmentPolicyPlugins ?? [];
+    this.log = deps.log;
   }
 
   private emitAudit(input: {
@@ -352,7 +367,16 @@ export class TwoFactorService {
     backupCodesRemaining: number;
     backupCodesGeneratedAt: string | null;
     backupCodesExportedAt: string | null;
+    /** UI signal: false when a plugin disallows TOTP/2FA enrollment. Default true. */
+    enrollmentAllowed: boolean;
   }> {
+    const enrollmentAllowed = await evaluateTwoFactorEnrollmentAllowed(
+      { userId },
+      {
+        plugins: this.enrollmentPolicyPlugins,
+        logger: this.log,
+      },
+    );
     const enabled = await this.users.isTwoFactorEnabled(userId);
     if (!enabled) {
       return {
@@ -360,6 +384,7 @@ export class TwoFactorService {
         backupCodesRemaining: 0,
         backupCodesGeneratedAt: null,
         backupCodesExportedAt: null,
+        enrollmentAllowed,
       };
     }
     const [backupCodesRemaining, generatedAt, exportedAt] = await Promise.all([
@@ -372,6 +397,7 @@ export class TwoFactorService {
       backupCodesRemaining,
       backupCodesGeneratedAt: generatedAt ? generatedAt.toISOString() : null,
       backupCodesExportedAt: exportedAt ? exportedAt.toISOString() : null,
+      enrollmentAllowed,
     };
   }
 
@@ -380,6 +406,7 @@ export class TwoFactorService {
     backupCodesRemaining: number;
     backupCodesGeneratedAt: string | null;
     backupCodesExportedAt: string | null;
+    enrollmentAllowed: boolean;
   }> {
     if (!(await this.users.isTwoFactorEnabled(userId))) {
       throw new TwoFactorError("TWO_FACTOR_NOT_ENABLED", 400, "two-factor not enabled");

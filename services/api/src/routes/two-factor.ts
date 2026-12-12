@@ -102,6 +102,7 @@ export function createTwoFactorStatusRoute(
         backupCodesRemaining: status.backupCodesRemaining,
         backupCodesGeneratedAt: status.backupCodesGeneratedAt,
         backupCodesExportedAt: status.backupCodesExportedAt,
+        enrollmentAllowed: status.enrollmentAllowed,
       });
     } catch (error) {
       handleTwoFactorError(ctx.requestId, ctx.res, error);
@@ -126,6 +127,7 @@ export function createBackupCodesAckExportRoute(
         backupCodesRemaining: status.backupCodesRemaining,
         backupCodesGeneratedAt: status.backupCodesGeneratedAt,
         backupCodesExportedAt: status.backupCodesExportedAt,
+        enrollmentAllowed: status.enrollmentAllowed,
       });
     } catch (error) {
       handleTwoFactorError(ctx.requestId, ctx.res, error);
