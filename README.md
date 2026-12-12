@@ -6,11 +6,11 @@ Run Okkey when you want the server under your control, and when you want to read
 
 Documentation: [Russian](https://docs.okkey.io/) and [English](https://docs.okkey.io/en/).
 
-The web app is available in English, Russian, German, French, Spanish, Brazilian Portuguese, and Dutch. The browser extension is not part of this release (see Status); when shipped, its UI uses the same languages.
+The web app is available in English, Russian, German, French, Spanish, Brazilian Portuguese, and Dutch. The browser extension is available in the [Chrome Web Store](https://chromewebstore.google.com/detail/okkey/nfpenbabhggobikelncliiidopdfomnj); its UI uses the same languages.
 
 ## Status
 
-[v1.0.0-beta.4](CHANGELOG.md#v1.0.0-beta.4) is the current public beta. It is not production-ready. An independent security audit has not been done. The browser extension is not part of this release. Published container images are the web app, the API, and the worker.
+[v1.0.0-beta.4](CHANGELOG.md#v1.0.0-beta.4) is the current public beta. It is not production-ready. An independent security audit has not been done. The browser extension is available in the [Chrome Web Store](https://chromewebstore.google.com/detail/okkey/nfpenbabhggobikelncliiidopdfomnj). Published container images are the web app, the API, and the worker.
 
 ## Vault key (since 1.0.0-beta.3)
 

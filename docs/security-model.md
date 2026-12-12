@@ -83,7 +83,7 @@ The default `.env` from the installer sets `DEPLOY_ENV=dev`, `CRYPTO_ALLOWED_PRO
 
 - An independent security audit has not been done.
 - v1.0.0-beta.4 is not production-ready.
-- The browser extension is not part of this release.
+- The browser extension, now available in the [Chrome Web Store](https://chromewebstore.google.com/detail/okkey/nfpenbabhggobikelncliiidopdfomnj), is not covered by this document.
 - A newly chosen master password must be at least 12 characters. Accounts that already have a shorter password can still unlock.
 - The server can open authenticator secrets, because it seals them with `SESSION_SECRET`.
 - A person with access to the host can read `~/okkey/.env`, the database, the object store, and the worker logs. A fully compromised server that serves a substituted web client can obtain the master password or the vault key when someone unlocks the vault in the browser.
