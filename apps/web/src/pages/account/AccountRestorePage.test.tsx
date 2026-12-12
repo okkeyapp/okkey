@@ -22,6 +22,7 @@ const core = vi.hoisted(() => ({
 
 const cryptoMocks = vi.hoisted(() => ({
   openStoredSplitKeyShareB: vi.fn(),
+  unwrapVaultKeyWithRecoverySecret: vi.fn(async () => new Uint8Array(32)),
   sealSplitKeyShareB: vi.fn(async () => ({
     wrapped: new Uint8Array([1, 2, 3]),
     shareWrap: {
@@ -47,7 +48,8 @@ vi.mock("@okkey/crypto", () => ({
     payload: "abc",
     meta: { entity: "vault_key_recovery_wrap", key_scope: "account" },
   })),
-  unwrapVaultKeyWithRecoverySecret: vi.fn(async () => new Uint8Array(32)),
+  unwrapVaultKeyWithRecoverySecret: (...args: unknown[]) =>
+    cryptoMocks.unwrapVaultKeyWithRecoverySecret(...args),
   signRecoveryPossessionProof: vi.fn(async () => "c2ln"),
   sealSplitKeyShareB: (...args: unknown[]) => cryptoMocks.sealSplitKeyShareB(...args),
   openStoredSplitKeyShareB: (...args: unknown[]) => cryptoMocks.openStoredSplitKeyShareB(...args),
@@ -289,6 +291,8 @@ describe("AccountRestorePage approved recovery", () => {
     vaultBundleMocks.writeVaultBundle.mockReset();
     vaultBundleMocks.readVaultBundle.mockReturnValue(null);
     cryptoMocks.openStoredSplitKeyShareB.mockReset();
+    cryptoMocks.unwrapVaultKeyWithRecoverySecret.mockReset();
+    cryptoMocks.unwrapVaultKeyWithRecoverySecret.mockResolvedValue(new Uint8Array(32));
     cryptoMocks.sealSplitKeyShareB.mockClear();
     cryptoMocks.rebalanceServerShareForNewPassword.mockClear();
     core.getAccountRecoveryStatus.mockReset();
@@ -418,6 +422,29 @@ describe("AccountRestorePage approved recovery", () => {
       expect(order).toEqual(["pending", "prove", "prove", "change", "identity", "claim"]);
     });
     expect(core.post).not.toHaveBeenCalled();
+  });
+
+  it("shows an invalid-key error and does not change the master password when unwrap fails", async () => {
+    core.getAccountRecoveryStatus.mockResolvedValue(status({ key: true }));
+    cryptoMocks.unwrapVaultKeyWithRecoverySecret.mockRejectedValue(new Error("bad recovery key"));
+    renderPage();
+
+    fireEvent.change(await screen.findByLabelText(/^recovery key$/i), {
+      target: { value: "wrong-recovery-key" },
+    });
+    fireEvent.change(screen.getByLabelText(/^new master password$/i), {
+      target: { value: "correct horse" },
+    });
+    fireEvent.change(screen.getByLabelText(/^repeat new master password$/i), {
+      target: { value: "correct horse" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Restore access" }));
+
+    expect(
+      await screen.findByText(/could not restore with this recovery key/i),
+    ).toBeTruthy();
+    expect(core.changeMasterPassword).not.toHaveBeenCalled();
+    expect(order).toEqual(["pending", "prove", "prove"]);
   });
 
   it("mints a fresh device share when a stale local bundle exists on a pending browser", async () => {
