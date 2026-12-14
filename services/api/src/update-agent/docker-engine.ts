@@ -196,9 +196,11 @@ export function createDockerApplyEngine(
       const inspect = await inspectImageJson(api, image);
       const repo = imageRepository(image);
       const digests = Array.isArray(inspect.RepoDigests) ? inspect.RepoDigests : [];
-      const matched =
-        digests.find((entry) => typeof entry === "string" && entry.startsWith(`${repo}@sha256:`)) ??
-        digests.find((entry) => typeof entry === "string" && entry.includes("@sha256:"));
+      // Pin only by a RepoDigest whose repository matches the package image
+      // (TSK-507). Digests from another host/path must not be reused.
+      const matched = digests.find(
+        (entry) => typeof entry === "string" && entry.startsWith(`${repo}@sha256:`),
+      );
       if (!matched || typeof matched !== "string") {
         throw new SystemUpdateError(
           502,

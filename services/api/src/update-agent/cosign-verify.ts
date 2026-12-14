@@ -213,10 +213,11 @@ export function signatureFailure(image: string, detail?: string): SystemUpdateEr
  *
  * - Reads config + manifest (+ ancestor index) digests from the verified layout.
  * - Requires docker image Id === OCI config digest (fail closed on mismatch).
- * - When RepoDigests is present, accept the platform manifest digest **or** an
- *   ancestor image-index digest that links to that platform manifest (sha256-
- *   verified in the layout). Never accept an unbound digest.
- * - Pins by the matching RepoDigest when present; otherwise by verified image Id.
+ * - When a same-repo RepoDigest is present, accept the platform manifest digest
+ *   **or** an ancestor image-index digest that links to that platform manifest
+ *   (sha256-verified in the layout). Never accept an unbound digest.
+ * - Pins by the matching same-repo RepoDigest when present; otherwise by
+ *   verified image Id (other-repo RepoDigests are ignored).
  */
 export async function bindVerifiedLocalImage(input: {
   engine: UpdateApplyEngine;
@@ -256,28 +257,31 @@ export async function bindVerifiedLocalImage(input: {
     );
   }
 
-  // When RepoDigests exists, require a digest linked to the verified layout.
+  // When a same-repo RepoDigest exists, require a digest linked to the verified layout.
   if (input.engine.resolveImageDigest) {
     try {
       const digestRef = (await input.engine.resolveImageDigest(input.image)).trim();
       const at = digestRef.lastIndexOf("@");
+      const digestRepo = at > 0 ? digestRef.slice(0, at) : "";
       const repoDigest = at > 0 ? normalizeDigest(digestRef.slice(at + 1)) : "";
-      if (repoDigest && !ociRepoDigestMatchesLayout(oci, repoDigest)) {
-        throw signatureFailure(
-          input.image,
-          "loaded image RepoDigest does not match the verified cosign-save manifest",
-        );
-      }
-      if (repoDigest) {
+      const repo = imageRepository(input.image);
+      // Only pin by RepoDigest when the repository matches the package image
+      // (TSK-507). Other-repo digests fall through to the verified image Id.
+      if (digestRepo === repo && repoDigest) {
+        if (!ociRepoDigestMatchesLayout(oci, repoDigest)) {
+          throw signatureFailure(
+            input.image,
+            "loaded image RepoDigest does not match the verified cosign-save manifest",
+          );
+        }
         // Pin to the RepoDigest Docker already has (index or platform manifest).
-        const repo = imageRepository(input.image);
         return `${repo}@${repoDigest}`;
       }
     } catch (error) {
       if (error instanceof SystemUpdateError && error.code === "IMAGE_SIGNATURE_INVALID") {
         throw error;
       }
-      // Empty RepoDigests after docker load is expected — pin by verified Id.
+      // Empty RepoDigests after docker load, or only other-repo digests — pin by Id.
     }
   }
 

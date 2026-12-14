@@ -803,6 +803,30 @@ test("cosign-save-style OCI index (nested index + sigs) resolves platform digest
   assert.equal(digests.indexDigests.length, 1);
 });
 
+test("other-repo RepoDigest is ignored and pin falls back to verified image Id", async () => {
+  const { bindVerifiedLocalImage } = await import("../src/update-agent/cosign-verify.ts");
+  const dir = mkdtempSync(path.join(tmpdir(), "okkey-oci-other-repo-"));
+  const written = await writeCosignSaveStyleOciLayout(dir, {
+    seed: "other-repo-digest",
+    architecture: "amd64",
+  });
+  const otherRepoDigest = written.manifestDigest;
+  const pin = await bindVerifiedLocalImage({
+    engine: {
+      ...engineStub({
+        localIds: { [coreImages.api]: written.configDigest },
+      }),
+      async resolveImageDigest() {
+        // Same digest bytes, but named under a different repository (proxy path).
+        return `registry.proxy.example/okkey/api@${otherRepoDigest}`;
+      },
+    },
+    image: coreImages.api,
+    localImageDir: dir,
+  });
+  assert.equal(pin, written.configDigest);
+});
+
 test("RepoDigest accepts platform manifest or linked image-index digest", async () => {
   const { bindVerifiedLocalImage } = await import("../src/update-agent/cosign-verify.ts");
   const dir = mkdtempSync(path.join(tmpdir(), "okkey-oci-index-digest-"));
