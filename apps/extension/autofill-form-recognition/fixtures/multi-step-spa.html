@@ -11,17 +11,21 @@
       </form>
     </div>
     <script>
+      document.getElementById("step1")?.addEventListener("submit", (e) => e.preventDefault());
       document.getElementById("next").addEventListener("click", () => {
         const root = document.getElementById("step-root");
-        const prior = (document.getElementById("user") as HTMLInputElement | null)?.value ?? "";
-        root.innerHTML = `
-          <form id="step2">
-            <h2>Sign in</h2>
-            <input id="email" name="email" type="hidden" autocomplete="username" value="${prior.replace(/"/g, "&quot;")}" />
-            <label for="pass">Password</label>
-            <input id="pass" name="password" type="password" autocomplete="current-password" />
-            <button type="submit">Sign in</button>
-          </form>`;
+        const userInput = document.getElementById("user");
+        const priorValue = userInput && "value" in userInput ? String(userInput.value) : "";
+        root.innerHTML =
+          '<form id="step2">' +
+          "<h2>Sign in</h2>" +
+          '<input id="email" name="email" type="hidden" autocomplete="username" value="' +
+          priorValue.replace(/"/g, "&quot;") +
+          '" />' +
+          '<label for="pass">Password</label>' +
+          '<input id="pass" name="password" type="password" autocomplete="current-password" />' +
+          '<button type="submit">Sign in</button>' +
+          "</form>";
         root.querySelector("form")?.addEventListener("submit", (e) => e.preventDefault());
         history.pushState({}, "", "#password");
       });

@@ -1185,6 +1185,11 @@ function inputFilled(el: HTMLInputElement): boolean {
 /** True when every visible login field on the page has a non-empty value. */
 export function loginFormReadyToSubmit(root: ParentNode): boolean {
   const fields = findLoginFields(root);
+  // Multi-step identifier page (username only): never auto-submit — the next
+  // step mounts password/OTP on the same origin after the user continues.
+  if (fields.password.length === 0 && fields.otp.length === 0) {
+    return false;
+  }
   const all = [...fields.username, ...fields.password, ...fields.otp];
   if (all.length === 0) {
     return false;

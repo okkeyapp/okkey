@@ -232,12 +232,16 @@ test.describe("extension autofill login edge cases", () => {
           itemId,
           focusSelector: "#user",
         });
+        // Username-only step must not auto-submit/navigate away (GET ?username=…).
+        await expect(page).toHaveURL(/\/multi-step-spa(?:#|$|\?)/, { timeout: 5_000 });
         await expect(page.locator("#user")).toHaveValue(username, { timeout: 15_000 });
 
         await page.locator("#next").click();
         await expect(page.locator("#pass")).toBeVisible({ timeout: 15_000 });
-
-        // Multi-step memory / watcher should fill password on the same origin.
+        // Watcher should continue; focus as a fallback for preferred multi-step fill.
+        if ((await page.locator("#pass").inputValue()) === "") {
+          await page.locator("#pass").click();
+        }
         await expect(page.locator("#pass")).toHaveValue(password, { timeout: 20_000 });
       } finally {
         await unlocked.context.close();

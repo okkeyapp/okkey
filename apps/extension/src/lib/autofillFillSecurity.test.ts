@@ -105,4 +105,17 @@ describe("autofill fill security invariants", () => {
     fillLoginForm(doc, { username: "u", password: "vault-password", totp: "123456" });
     assert.equal((doc.querySelector("#code") as HTMLInputElement).value, "123456");
   });
+
+  it("username-only step is not ready to auto-submit", async () => {
+    const doc = installDom(`<!DOCTYPE html><html><body>
+      <h1>Sign in</h1>
+      <form id="step1">
+        <input id="user" type="text" autocomplete="username" />
+        <button type="button">Next</button>
+      </form>
+    </body></html>`);
+    const { loginFormReadyToSubmit } = await import("./loginFormFields.ts");
+    (doc.querySelector("#user") as HTMLInputElement).value = "alice";
+    assert.equal(loginFormReadyToSubmit(doc), false);
+  });
 });
