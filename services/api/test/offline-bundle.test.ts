@@ -369,14 +369,15 @@ test("an unknown manifest component rejects the archive", async () => {
   assert.deepEqual(calls, []);
 });
 
-test("enterprise failure after core succeeded keeps core and rolls enterprise back", async () => {
+test("enterprise preflight failure leaves core unapplied and .env unchanged", async () => {
   const coreKeys = generateUpdateKeyPair();
   const enterpriseKeys = generateUpdateKeyPair();
   const document = bundleDocument(
     signedBytes(corePayload(), coreKeys.privateKeyPem),
     signedBytes(enterprisePayload(), enterpriseKeys.privateKeyPem),
   );
-  const envFile = tempEnv("OKKEY_IMAGE_TAG=1.0.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\n");
+  const initialEnv = "OKKEY_IMAGE_TAG=1.0.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\nOKKEY_API_IMAGE=ghcr.io/example/enterprise-api\n";
+  const envFile = tempEnv(initialEnv);
   const calls: string[] = [];
   const agent = createUpdateAgent({
     token: "secret",
@@ -398,28 +399,115 @@ test("enterprise failure after core succeeded keeps core and rolls enterprise ba
   });
   const finished = await postJob(agent, document);
   assert.equal(finished.job.status, "failed");
-  assert.equal(finished.job.errorCode, "BUNDLE_PARTIAL");
-  assert.deepEqual(finished.job.result, {
-    scope: "partial",
-    coreVersion: "1.2.0",
-    enterpriseVersion: "2.0.0",
-  });
-  assert.match(finished.job.errorMessage ?? "", /Okkey 1\.2\.0 was applied/);
-  assert.match(finished.job.errorMessage ?? "", /Enterprise 2\.0\.0 was not applied/);
+  assert.notEqual(finished.job.errorCode, "BUNDLE_PARTIAL");
+  assert.match(finished.job.errorMessage ?? "", /Nothing was applied/i);
   assert.match(finished.job.errorMessage ?? "", /registry unreachable/);
   assert.deepEqual(finished.job.components, [
-    { component: "okkey", version: "1.2.0", applied: true },
+    { component: "okkey", version: "1.2.0", applied: false },
     { component: "enterprise", version: "2.0.0", applied: false },
   ]);
-  assert.ok(calls.includes("commit:api"));
-  assert.equal(calls.some((call) => call.startsWith("rollback:api")), false);
-  // Enterprise never reached replace (pull failed). Core already cleared the enterprise tag pin.
-  assert.equal(calls.filter((call) => call.startsWith("replace:")).length, 3);
-  const env = readFileSync(envFile, "utf8");
-  assert.match(env, /OKKEY_IMAGE_TAG=1\.2\.0/);
-  assert.match(env, /OKKEY_API_IMAGE=ghcr\.io\/okkeyapp\/api/);
-  assert.equal(env.includes("OKKEY_ENTERPRISE_IMAGE_TAG="), false);
-  assert.equal(env.includes("OKKEY_ENTERPRISE_VERSION="), false);
+  assert.equal(calls.some((call) => call.startsWith("replace:")), false);
+  assert.equal(calls.some((call) => call.startsWith("commit:")), false);
+  assert.equal(readFileSync(envFile, "utf8"), initialEnv);
+});
+
+test("enterprise swap failure rolls core back and restores previous .env", async () => {
+  const coreKeys = generateUpdateKeyPair();
+  const enterpriseKeys = generateUpdateKeyPair();
+  const document = bundleDocument(
+    signedBytes(corePayload(), coreKeys.privateKeyPem),
+    signedBytes(enterprisePayload(), enterpriseKeys.privateKeyPem),
+  );
+  const initialEnv =
+    "OKKEY_IMAGE_TAG=1.0.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\nOKKEY_API_IMAGE=ghcr.io/example/enterprise-api\n";
+  const envFile = tempEnv(initialEnv);
+  const calls: string[] = [];
+  const agent = createUpdateAgent({
+    token: "secret",
+    publicKeyPem: coreKeys.publicKeyPem,
+    enterprisePublicKeyPem: enterpriseKeys.publicKeyPem,
+    isolated: false,
+    project: "okkey",
+    envFilePath: envFile,
+    engine: {
+      ...recordingEngine(calls),
+      async replaceContainer(container: { service: string }, image: string) {
+        calls.push(`replace:${container.service}`);
+        if (image.includes("enterprise")) {
+          throw new Error("enterprise health check failed");
+        }
+        return {
+          async rollback() {
+            calls.push(`rollback:${container.service}`);
+          },
+          async commit() {
+            calls.push(`commit:${container.service}`);
+          },
+        };
+      },
+    },
+    verifiedDigests: STUB_BUNDLE_DIGESTS,
+  });
+  const finished = await postJob(agent, document);
+  assert.equal(finished.job.status, "failed");
+  assert.notEqual(finished.job.errorCode, "BUNDLE_PARTIAL");
+  assert.match(finished.job.errorMessage ?? "", /Nothing was applied/i);
+  assert.match(finished.job.errorMessage ?? "", /previous version was restored/i);
+  assert.match(finished.job.errorMessage ?? "", /enterprise health check failed/);
+  assert.deepEqual(finished.job.components, [
+    { component: "okkey", version: "1.2.0", applied: false },
+    { component: "enterprise", version: "2.0.0", applied: false },
+  ]);
+  assert.deepEqual(
+    calls.filter((call) => call.startsWith("replace:")),
+    ["replace:api", "replace:web", "replace:worker", "replace:api"],
+  );
+  assert.ok(calls.includes("rollback:api"));
+  assert.ok(calls.includes("rollback:web"));
+  assert.ok(calls.includes("rollback:worker"));
+  assert.equal(calls.some((call) => call.startsWith("commit:")), false);
+  assert.equal(readFileSync(envFile, "utf8"), initialEnv);
+});
+
+test("cosign failure during bundle preflight applies nothing", async () => {
+  const coreKeys = generateUpdateKeyPair();
+  const enterpriseKeys = generateUpdateKeyPair();
+  const document = bundleDocument(
+    signedBytes(corePayload(), coreKeys.privateKeyPem),
+    signedBytes(enterprisePayload(), enterpriseKeys.privateKeyPem),
+  );
+  const initialEnv =
+    "OKKEY_IMAGE_TAG=1.0.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\nOKKEY_API_IMAGE=ghcr.io/example/enterprise-api\n";
+  const envFile = tempEnv(initialEnv);
+  const calls: string[] = [];
+  const agent = createUpdateAgent({
+    token: "secret",
+    publicKeyPem: coreKeys.publicKeyPem,
+    enterprisePublicKeyPem: enterpriseKeys.publicKeyPem,
+    isolated: true,
+    project: "okkey",
+    envFilePath: envFile,
+    engine: {
+      ...recordingEngine(calls),
+      async imageExists() {
+        return true;
+      },
+    },
+    runCosign: async () => ({
+      ok: false,
+      exitCode: 1,
+      stdout: "",
+      stderr: "signature mismatch",
+      timedOut: false,
+      missingBinary: false,
+    }),
+  });
+  const finished = await postJob(agent, document);
+  assert.equal(finished.job.status, "failed");
+  assert.notEqual(finished.job.errorCode, "BUNDLE_PARTIAL");
+  assert.match(finished.job.errorMessage ?? "", /Nothing was applied/i);
+  assert.equal(calls.some((call) => call.startsWith("replace:")), false);
+  assert.equal(readFileSync(envFile, "utf8"), initialEnv);
 });
 
 test("an uploaded zip is unpacked, verified, and applied by the update agent", async () => {
