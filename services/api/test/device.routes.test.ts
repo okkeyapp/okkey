@@ -339,7 +339,8 @@ test("POST /devices/register returns DEVICE_PENDING_LIMIT", async () => {
 });
 
 test("POST /devices/register forwards the caller token hash", async () => {
-  let seen: string | undefined;
+  let seenHash: string | undefined;
+  let seenSessionId: string | undefined;
   const res = await dispatch({
     method: "POST",
     url: "/devices/register",
@@ -353,7 +354,8 @@ test("POST /devices/register forwards the caller token hash", async () => {
     },
     deviceService: createDeviceServiceStub({
       registerDevice: async (_userId, _ip, input) => {
-        seen = input.preserveSessionTokenHash;
+        seenHash = input.preserveSessionTokenHash;
+        seenSessionId = input.creatingSessionId;
         return { deviceId: "d-pending", status: "pending_approval", created: true };
       },
     }),
@@ -363,11 +365,13 @@ test("POST /devices/register forwards the caller token hash", async () => {
         deviceId: null,
         scope: null,
         tokenHash: "hash:tok-register",
+        sessionId: "1000000000000000001",
       }),
     }),
   });
   assert.equal(res.statusCode, 200);
-  assert.equal(seen, "hash:tok-register");
+  assert.equal(seenHash, "hash:tok-register");
+  assert.equal(seenSessionId, "1000000000000000001");
 });
 
 test("POST /devices/:id/approve requires trusted approver headers", async () => {
@@ -1324,13 +1328,22 @@ async function registerAndCapture(body: unknown): Promise<RegisterCapture> {
   const res = await dispatch({
     method: "POST",
     url: "/devices/register",
-    headers: { "x-user-id": "u1" },
+    headers: { "x-user-id": "u1", authorization: "Bearer tok-capture" },
     body,
     deviceService: createDeviceServiceStub({
       registerDevice: async (_userId, _ip, received) => {
         input = received;
         return { deviceId: "d1", status: "pending_approval" };
       },
+    }),
+    sessionService: createSessionServiceStub({
+      resolveAccessToken: async () => ({
+        userId: "u1",
+        deviceId: null,
+        scope: null,
+        tokenHash: "hash:tok-capture",
+        sessionId: "1000000000000000001",
+      }),
     }),
   });
   return {
@@ -1424,7 +1437,7 @@ test("POST /devices/register keeps recovery_pending true, false, and omitted beh
     metadata: { claim_after_recovery: true, recovery_pending: true },
   });
   assert.equal(claimWithoutProof.statusCode, 403);
-  assert.equal(claimWithoutProof.payload.error, "RECOVERY_CLAIM_REQUIRES_PROVED_DEVICE");
+  assert.equal(claimWithoutProof.payload.error, "RECOVERY_PROOF_REQUIRED");
   assert.equal(claimWithoutProof.input, undefined);
 
   let provedInput: RegisterDeviceInput | undefined;

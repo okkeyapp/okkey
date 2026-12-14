@@ -13,6 +13,7 @@ import type {
 } from "../storage/repositories.ts";
 import {
   PendingDeviceLimitError,
+  PendingRecoveryBindingSessionError,
   TrustedDeviceKeyConflictError,
 } from "../storage/repositories.ts";
 import { splitKeyShareBWrapPublicKeys } from "@okkey/crypto";
@@ -159,7 +160,8 @@ export interface RegisterDeviceInput {
   /**
    * Unbound recovery session: add a pending device for a new public key when
    * this fingerprint is already trusted. Does not replace the trusted keys.
-   * A previous pending row for the same fingerprint is replaced.
+   * A previous pending row for the same fingerprint is replaced when owned by
+   * this session.
    */
   recoveryPending?: boolean;
   /**
@@ -167,6 +169,11 @@ export interface RegisterDeviceInput {
    * replaced so the route can bind the session to the new row.
    */
   preserveSessionTokenHash?: string;
+  /**
+   * Session that creates or reuses a pending recovery binding.
+   * Required when `recoveryPending` is set.
+   */
+  creatingSessionId?: string;
   /** Base64 X25519 public key for this approval only. Both one-time keys are required together. */
   oneTimeX25519PublicKey?: string;
   /** Base64 ML-KEM-768 encapsulation key for this approval only. */
@@ -551,6 +558,8 @@ export class DeviceService {
         now: this.now().toISOString(),
         allowPendingAlongsideTrusted: input.recoveryPending === true,
         preserveSessionTokenHash: input.preserveSessionTokenHash,
+        creatingSessionId:
+          input.recoveryPending === true ? input.creatingSessionId?.trim() : undefined,
       });
 
       if (record.status === "blocked") {
@@ -618,6 +627,13 @@ export class DeviceService {
           // device_id only — clients prove possession via bind-challenge before
           // any other device metadata is visible on an unbound session.
           { device_id: error.deviceId },
+        );
+      }
+      if (error instanceof PendingRecoveryBindingSessionError) {
+        throw new DeviceServiceError(
+          "DEVICE_PENDING_SESSION_MISMATCH",
+          409,
+          "pending recovery binding belongs to another session",
         );
       }
       if (error instanceof PendingDeviceLimitError) {
