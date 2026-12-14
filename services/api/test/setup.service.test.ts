@@ -99,6 +99,9 @@ type InvitationRow = {
 
 class MemoryPostgres {
   recoveryExported = true;
+  /** When false, recovery wrap SELECT returns no rows (enroll never completed). */
+  recoveryWrapPresent = true;
+  userIds: string[] = ["user-1"];
   roles: Array<{ id: string; builtin_key: string }> = [
     { id: "role-admin", builtin_key: "admin" },
     { id: "role-user", builtin_key: "user" },
@@ -111,6 +114,8 @@ class MemoryPostgres {
   ownerWorkspaceId = "ws-1";
   ownerVaultId = "vault-1";
   ownerDeviceId = "device-1";
+  deletedUserIds: string[] = [];
+  deletedWorkspaceOwnerIds: string[] = [];
 
   private async handleQuery<T extends Record<string, unknown>>(
     sql: string,
@@ -118,7 +123,23 @@ class MemoryPostgres {
   ): Promise<T[]> {
     const normalized = sql.replace(/\s+/g, " ").trim().toLowerCase();
 
+    if (normalized.includes("select count(*)::text as count from users")) {
+      return [{ count: String(this.userIds.length) }] as T[];
+    }
+
+    if (
+      normalized.includes("from users") &&
+      normalized.includes("where id =") &&
+      !normalized.includes("delete")
+    ) {
+      const id = String(params[0]);
+      return (this.userIds.includes(id) ? [{ id }] : []) as T[];
+    }
+
     if (normalized.includes("from user_vault_recovery_wrap")) {
+      if (!this.recoveryWrapPresent) {
+        return [] as T[];
+      }
       return (
         this.recoveryExported
           ? [{ exported_at: new Date().toISOString() }]
@@ -126,8 +147,26 @@ class MemoryPostgres {
       ) as T[];
     }
 
+    if (normalized.includes("update server_instance_settings") && normalized.includes("workspace_id = null")) {
+      this.instanceWorkspaceId = null;
+      return [] as T[];
+    }
+
+    if (normalized.startsWith("delete from workspaces")) {
+      this.deletedWorkspaceOwnerIds.push(String(params[0]));
+      this.ownerWorkspaceId = "";
+      return [] as T[];
+    }
+
+    if (normalized.startsWith("delete from users")) {
+      const id = String(params[0]);
+      this.deletedUserIds.push(id);
+      this.userIds = this.userIds.filter((row) => row !== id);
+      return [] as T[];
+    }
+
     if (normalized.includes("from workspaces") && normalized.includes("owner_id")) {
-      return [{ id: this.ownerWorkspaceId }] as T[];
+      return this.ownerWorkspaceId ? ([{ id: this.ownerWorkspaceId }] as T[]) : ([] as T[]);
     }
 
     if (normalized.includes("from vaults") && normalized.includes("is_personal")) {
@@ -220,6 +259,10 @@ class MemoryPostgres {
       workspaceUpdates: this.workspaceUpdates.map((row) => ({ ...row })),
       setupCompletedAt: this.setupCompletedAt,
       instanceWorkspaceId: this.instanceWorkspaceId,
+      userIds: [...this.userIds],
+      ownerWorkspaceId: this.ownerWorkspaceId,
+      deletedUserIds: [...this.deletedUserIds],
+      deletedWorkspaceOwnerIds: [...this.deletedWorkspaceOwnerIds],
     };
     try {
       return await fn({
@@ -231,6 +274,10 @@ class MemoryPostgres {
       this.workspaceUpdates = snapshot.workspaceUpdates;
       this.setupCompletedAt = snapshot.setupCompletedAt;
       this.instanceWorkspaceId = snapshot.instanceWorkspaceId;
+      this.userIds = snapshot.userIds;
+      this.ownerWorkspaceId = snapshot.ownerWorkspaceId;
+      this.deletedUserIds = snapshot.deletedUserIds;
+      this.deletedWorkspaceOwnerIds = snapshot.deletedWorkspaceOwnerIds;
       throw error;
     }
   }
@@ -240,6 +287,8 @@ function createService(overrides: {
   redis?: InMemoryRedis;
   hasAnyUsers?: boolean;
   findByEmail?: () => Promise<{ id: string; email: string } | null>;
+  /** Mutable catalog synced with MemoryPostgres deletes for replace-incomplete-owner tests. */
+  catalogUser?: { id: string; email: string } | null;
   setupCodePlaintext?: string;
   postgres?: MemoryPostgres;
   smtpActive?: boolean;
@@ -252,6 +301,14 @@ function createService(overrides: {
   const postgres = overrides.postgres ?? new MemoryPostgres();
   const deliverCalls: Array<{ delivered: number }> = [];
   const sessionCreates: Array<{ userId: string; deviceId: string | null | undefined }> = [];
+  const catalog = {
+    user:
+      overrides.catalogUser !== undefined
+        ? overrides.catalogUser
+        : overrides.hasAnyUsers
+          ? { id: "user-1", email: "owner@example.com" }
+          : null,
+  };
   const deliverPendingInvitationEmails =
     overrides.deliverPendingInvitationEmails ??
     (async () => {
@@ -262,8 +319,20 @@ function createService(overrides: {
   const service = new SetupService({
     redis,
     users: {
-      hasAnyUsers: async () => overrides.hasAnyUsers ?? false,
-      findByEmail: overrides.findByEmail ?? (async () => null),
+      hasAnyUsers: async () => {
+        if (overrides.catalogUser !== undefined || postgres.deletedUserIds.length > 0) {
+          return catalog.user !== null && postgres.userIds.length > 0;
+        }
+        return overrides.hasAnyUsers ?? false;
+      },
+      findByEmail:
+        overrides.findByEmail ??
+        (async (email: string) => {
+          if (catalog.user && catalog.user.email === email && postgres.userIds.includes(catalog.user.id)) {
+            return catalog.user;
+          }
+          return null;
+        }),
     },
     instanceSettings,
     mailSettings: {
@@ -630,6 +699,103 @@ test("resume finish completes setup without minting a session or registration:re
     required: false,
     deploymentMode: "self_hosted",
   });
+});
+
+test("beginRegistration replaces sole incomplete owner when recovery was never exported", async () => {
+  const postgres = new MemoryPostgres();
+  postgres.recoveryExported = false;
+  const fixture = createService({
+    hasAnyUsers: true,
+    setupCodePlaintext: "aaaa-bbbb-cccc-dddd",
+    postgres,
+  });
+  await fixture.service.ensureBootstrapCode();
+  const verified = await fixture.service.verifyCode("aaaa-bbbb-cccc-dddd");
+
+  const begun = await fixture.service.beginRegistration(verified.setupToken, "owner@example.com");
+  assert.equal(begun.alreadyRegistered, undefined);
+  assert.equal(begun.authStateId, "auth-state-1");
+  assert.deepEqual(fixture.postgres.deletedUserIds, ["user-1"]);
+  assert.deepEqual(fixture.postgres.deletedWorkspaceOwnerIds, ["user-1"]);
+  assert.deepEqual(fixture.postgres.userIds, []);
+
+  const sessionRaw = await fixture.redis.get(`setup:session:${verified.setupToken}`);
+  assert.ok(sessionRaw);
+  const session = JSON.parse(sessionRaw) as {
+    authStateId?: string;
+    resumeOwner?: unknown;
+    ownerEmail?: string;
+  };
+  assert.equal(session.authStateId, "auth-state-1");
+  assert.equal(session.resumeOwner, undefined);
+  assert.equal(session.ownerEmail, "owner@example.com");
+});
+
+test("beginRegistration replaces sole incomplete owner when recovery wrap is missing", async () => {
+  const postgres = new MemoryPostgres();
+  postgres.recoveryWrapPresent = false;
+  const fixture = createService({
+    hasAnyUsers: true,
+    setupCodePlaintext: "aaaa-bbbb-cccc-dddd",
+    postgres,
+  });
+  await fixture.service.ensureBootstrapCode();
+  const verified = await fixture.service.verifyCode("aaaa-bbbb-cccc-dddd");
+  const begun = await fixture.service.beginRegistration(verified.setupToken, "owner@example.com");
+  assert.equal(begun.authStateId, "auth-state-1");
+  assert.deepEqual(fixture.postgres.deletedUserIds, ["user-1"]);
+});
+
+test("beginRegistration refuses to replace incomplete owner when other users exist", async () => {
+  const postgres = new MemoryPostgres();
+  postgres.recoveryExported = false;
+  postgres.userIds = ["user-1", "user-2"];
+  const fixture = createService({
+    hasAnyUsers: true,
+    setupCodePlaintext: "aaaa-bbbb-cccc-dddd",
+    postgres,
+    findByEmail: async () => ({ id: "user-1", email: "owner@example.com" }),
+  });
+  await fixture.service.ensureBootstrapCode();
+  const verified = await fixture.service.verifyCode("aaaa-bbbb-cccc-dddd");
+  await assert.rejects(
+    () => fixture.service.beginRegistration(verified.setupToken, "owner@example.com"),
+    (error: unknown) => error instanceof SetupError && error.code === "EMAIL_TAKEN",
+  );
+  assert.deepEqual(fixture.postgres.deletedUserIds, []);
+  assert.deepEqual(fixture.postgres.userIds, ["user-1", "user-2"]);
+});
+
+test("beginRegistration refuses to replace owner after setup is completed", async () => {
+  const postgres = new MemoryPostgres();
+  postgres.recoveryExported = false;
+  const fixture = createService({
+    hasAnyUsers: true,
+    setupCodePlaintext: "aaaa-bbbb-cccc-dddd",
+    postgres,
+    findByEmail: async () => ({ id: "user-1", email: "owner@example.com" }),
+  });
+  await fixture.instanceSettings.markSetupCompleted(new Date().toISOString());
+  await fixture.service.ensureBootstrapCode();
+  // Setup completed → verifyCode itself is rejected; beginRegistration requires a session,
+  // so assert EMAIL_TAKEN via a pre-seeded session against a completed instance.
+  const open = createService({
+    redis: fixture.redis,
+    hasAnyUsers: true,
+    setupCodePlaintext: "aaaa-bbbb-cccc-dddd",
+    postgres,
+    findByEmail: async () => ({ id: "user-1", email: "owner@example.com" }),
+  });
+  await open.service.ensureBootstrapCode();
+  const verified = await open.service.verifyCode("aaaa-bbbb-cccc-dddd");
+  await open.instanceSettings.markSetupCompleted(new Date().toISOString());
+  await assert.rejects(
+    () => open.service.beginRegistration(verified.setupToken, "owner@example.com"),
+    (error: unknown) =>
+      error instanceof SetupError &&
+      (error.code === "SETUP_NOT_REQUIRED" || error.code === "EMAIL_TAKEN"),
+  );
+  assert.deepEqual(postgres.deletedUserIds, []);
 });
 
 test("finish delivers pending invitation emails when SMTP is active", async () => {

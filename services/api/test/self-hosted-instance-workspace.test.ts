@@ -1021,6 +1021,231 @@ test("mid-wizard restart does not complete setup when legacy_upgrade_pending is 
   });
 });
 
+test("incomplete owner without recovery export can re-run beginRegistration and finish", async (t) => {
+  if (await skipIfPostgresDown(t)) {
+    return;
+  }
+  initEntityIdGenerator(1);
+  await withSchema(async ({ db, query }) => {
+    await applySqlMigrations(db, {
+      migrationsDir,
+      logger: { info() {}, warn() {}, error() {} },
+    });
+
+    const ownerId = "6100000000000000001";
+    const workspaceId = "6200000000000000001";
+    const vaultId = "6300000000000000001";
+    const deviceId = "6400000000000000001";
+    const ownerEmail = "left-on-recovery@example.com";
+
+    await query(
+      `
+        INSERT INTO users (id, email, public_key, encrypted_private_key, server_key_share)
+        VALUES ($1, $2, 'pk', decode('00', 'hex'), decode('00', 'hex'))
+      `,
+      [ownerId, ownerEmail],
+    );
+    await query(
+      `
+        INSERT INTO workspaces (id, name, owner_id, plan_tier)
+        VALUES ($1, 'Pending Wizard', $2, 'FREE')
+      `,
+      [workspaceId, ownerId],
+    );
+    await query(
+      `
+        INSERT INTO vaults (id, workspace_id, name, is_personal, owner_id, crypto_version)
+        VALUES ($1, $2, 'Personal vault', true, $3, 2)
+      `,
+      [vaultId, workspaceId, ownerId],
+    );
+    await query(
+      `
+        INSERT INTO devices (
+          id, user_id, device_fingerprint, device_name, device_public_key, device_share,
+          platform, os_name, os_version, app_version, client_type, user_agent,
+          ip_first, ip_last, status
+        )
+        VALUES (
+          $1, $2, 'fp', 'Owner device', 'dpk', decode('00', 'hex'),
+          'web', 'linux', '1', '1', 'web', 'ua',
+          '127.0.0.1', '127.0.0.1', 'trusted'
+        )
+      `,
+      [deviceId, ownerId],
+    );
+    // Left on Recovery key step: wrap exists but exported_at is still null.
+    await query(
+      `
+        INSERT INTO user_vault_recovery_wrap (user_id, encrypted_blob, exported_at)
+        VALUES ($1, '{}'::jsonb, NULL)
+      `,
+      [ownerId],
+    );
+    await query(
+      `
+        UPDATE server_instance_settings
+        SET setup_completed_at = NULL, workspace_id = NULL, legacy_upgrade_pending = FALSE
+        WHERE id = TRUE
+      `,
+    );
+
+    const redis = memoryRedis();
+    const usersRepo = {
+      hasAnyUsers: async () => {
+        const rows = await query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM users`);
+        return Number(rows[0]?.count ?? "0") > 0;
+      },
+      findByEmail: async (email: string) => {
+        const rows = await query<{ id: string; email: string }>(
+          `SELECT id, email FROM users WHERE lower(email) = lower($1) LIMIT 1`,
+          [email],
+        );
+        const row = rows[0];
+        return row ? ({ id: row.id, email: row.email } as never) : null;
+      },
+    };
+    const setupService = new SetupService({
+      redis,
+      users: usersRepo,
+      instanceSettings: new (await import("../src/setup/store.ts")).PostgresServerInstanceSettingsStore(db),
+      mailSettings: {
+        getPublicSettings: async () => ({
+          smtpHost: "",
+          smtpPort: 587,
+          smtpTlsMode: "starttls" as const,
+          smtpUsername: "",
+          emailFrom: "",
+          publicAppUrl: "https://app.example",
+          passwordSet: false,
+          passwordUnreadable: false,
+          smtpActive: false,
+          smtpVerifiedAt: null,
+        }),
+        updateForSetup: async () => {
+          throw new Error("not used");
+        },
+        sendTestEmailForSetup: async () => {
+          throw new Error("not used");
+        },
+        skipMailForSetup: async () => {
+          throw new Error("not used");
+        },
+        updatePublicAppUrlPreservingVerification: async () => {
+          throw new Error("not used");
+        },
+      },
+      authService: {
+        claimEmptyCatalogBootstrap: async () => !(await usersRepo.hasAnyUsers()),
+        createRegistrationAuthStateForTrustedEmail: async () => "auth-state-reregister",
+      },
+      sessionService: createMockSessionService(),
+      workspaceSettings: {
+        updateSettings: async () => {
+          throw new Error("not used");
+        },
+      },
+      workspaceMembers: {
+        createInvitations: async () => {
+          throw new Error("not used");
+        },
+        hasPendingInvitationForEmail: async () => false,
+        deliverPendingInvitationEmails: async () => ({ delivered: 0 }),
+      },
+      postgres: db,
+      config: {
+        deploymentMode: "self_hosted",
+        nodeEnv: "test",
+        registrationAuthStateTtlSeconds: 3600,
+        sessionTtlSeconds: 3600,
+        setupCodePlaintext: "bbbb-cccc-dddd-eeee",
+      },
+    });
+
+    await setupService.ensureBootstrapCode();
+    const verified = await setupService.verifyCode("bbbb-cccc-dddd-eeee");
+
+    // Re-open wizard with the same owner email after leaving on Recovery key.
+    const begun = await setupService.beginRegistration(verified.setupToken, ownerEmail);
+    assert.equal(begun.alreadyRegistered, undefined);
+    assert.equal(begun.authStateId, "auth-state-reregister");
+
+    const remainingUsers = await query<{ id: string }>(`SELECT id FROM users`);
+    assert.equal(remainingUsers.length, 0);
+
+    // Re-register a fresh owner, export recovery, then finish setup.
+    const newOwnerId = "7100000000000000001";
+    const newWorkspaceId = "7200000000000000001";
+    const newVaultId = "7300000000000000001";
+    const newDeviceId = "7400000000000000001";
+    await query(
+      `
+        INSERT INTO users (id, email, public_key, encrypted_private_key, server_key_share)
+        VALUES ($1, $2, 'pk2', decode('00', 'hex'), decode('00', 'hex'))
+      `,
+      [newOwnerId, ownerEmail],
+    );
+    await query(
+      `
+        INSERT INTO workspaces (id, name, owner_id, plan_tier)
+        VALUES ($1, 'Reregistered', $2, 'FREE')
+      `,
+      [newWorkspaceId, newOwnerId],
+    );
+    await query(
+      `
+        INSERT INTO vaults (id, workspace_id, name, is_personal, owner_id, crypto_version)
+        VALUES ($1, $2, 'Personal vault', true, $3, 2)
+      `,
+      [newVaultId, newWorkspaceId, newOwnerId],
+    );
+    await query(
+      `
+        INSERT INTO devices (
+          id, user_id, device_fingerprint, device_name, device_public_key, device_share,
+          platform, os_name, os_version, app_version, client_type, user_agent,
+          ip_first, ip_last, status
+        )
+        VALUES (
+          $1, $2, 'fp2', 'Owner device', 'dpk2', decode('00', 'hex'),
+          'web', 'linux', '1', '1', 'web', 'ua',
+          '127.0.0.1', '127.0.0.1', 'trusted'
+        )
+      `,
+      [newDeviceId, newOwnerId],
+    );
+    await query(
+      `
+        INSERT INTO user_vault_recovery_wrap (user_id, encrypted_blob, exported_at)
+        VALUES ($1, '{}'::jsonb, now())
+      `,
+      [newOwnerId],
+    );
+
+    await redis.setWithTtl(
+      "registration:result:auth-state-reregister",
+      JSON.stringify({
+        userId: newOwnerId,
+        workspaceId: newWorkspaceId,
+        vaultId: newVaultId,
+        deviceId: newDeviceId,
+      }),
+      3600,
+    );
+
+    const finished = await setupService.finish(verified.setupToken, {
+      workspaceName: "Recovered Wizard",
+      tileColor: "#445566",
+      invitations: [],
+    });
+    assert.equal(finished.workspaceId, newWorkspaceId);
+    assert.equal(finished.signInRequired, false);
+    const after = await readInstanceSettings(db);
+    assert.equal(after.workspaceId, newWorkspaceId);
+    assert.ok(after.setupCompletedAt);
+  });
+});
+
 test("completed wizard without workspace_id still gets cleanup", async (t) => {
   if (await skipIfPostgresDown(t)) {
     return;
