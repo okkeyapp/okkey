@@ -53,6 +53,23 @@ function profilePayload(row: {
   };
 }
 
+/** Pending / other untrusted bound sessions: display name only. */
+function displayNameOnlyPayload(row: {
+  firstName: string | null;
+  lastName: string | null;
+}) {
+  return {
+    first_name: row.firstName,
+    last_name: row.lastName,
+  };
+}
+
+export type AccountProfileAccessKind = "full" | "display_name_only";
+
+export type ResolveAccountProfileAccess = (
+  req: IncomingMessage,
+) => Promise<{ userId: string; access: AccountProfileAccessKind } | null>;
+
 function parseOptionalProfileName(value: unknown): string | null | undefined {
   if (value === undefined) {
     return undefined;
@@ -134,10 +151,16 @@ function parseProductTourStep(value: unknown): number | undefined {
 
 export function createAccountProfileRoute(
   users: Pick<UsersRepository, "loadAccountProfile" | "updateAccountProfile">,
-  resolveUserId: (req: IncomingMessage) => Promise<string | null>,
+  resolveUserIdOrAccess:
+    | ((req: IncomingMessage) => Promise<string | null>)
+    | ResolveAccountProfileAccess,
 ): RouteHandler {
   return async (ctx) => {
-    const userId = await resolveUserId(ctx.req);
+    const resolved = await resolveUserIdOrAccess(ctx.req);
+    const userId =
+      typeof resolved === "string" || resolved === null ? resolved : resolved.userId;
+    const access: AccountProfileAccessKind =
+      typeof resolved === "string" || resolved === null ? "full" : resolved.access;
     if (!userId) {
       json(ctx.res, 401, errorPayload("AUTH_REQUIRED", "auth required", ctx.requestId));
       return;
@@ -148,6 +171,7 @@ export function createAccountProfileRoute(
       return;
     }
     if (ctx.req.method === "PATCH") {
+      // Writes always require a trusted-device resolver (wired separately in app.ts).
       const body = await readJsonBody<AccountProfilePatchBody>(ctx.req);
       const firstName = parseOptionalProfileName(body.first_name);
       const lastName = parseOptionalProfileName(body.last_name);
@@ -196,6 +220,10 @@ export function createAccountProfileRoute(
       return;
     }
 
+    if (access === "display_name_only") {
+      json(ctx.res, 200, displayNameOnlyPayload(row));
+      return;
+    }
     json(ctx.res, 200, profilePayload(row));
   };
 }

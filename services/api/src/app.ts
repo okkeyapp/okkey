@@ -830,12 +830,37 @@ export function createApiApp(
     );
   }
   if (deps.sessionService !== undefined && deps.usersRepository) {
-    // Display name/email on device-pending: allow a full (possibly untrusted) session.
+    // Unbound and trusted sessions keep the full profile. A pending (or other
+    // non-trusted bound) session may read display name only — no email or prefs.
     // Profile writes still require a trusted device.
+    const resolveAccountProfileAccess = async (req: IncomingMessage) => {
+      const session = resolveSessionAllowUnboundDevice
+        ? await resolveSessionAllowUnboundDevice(req)
+        : null;
+      if (!session?.userId) {
+        const headerUser = await resolveUserIdAllowUnboundDevice(req);
+        return headerUser ? { userId: headerUser, access: "full" as const } : null;
+      }
+      const deviceId = session.deviceId?.trim() ?? "";
+      if (!deviceId) {
+        return { userId: session.userId, access: "full" as const };
+      }
+      if (deps.deviceService?.isSessionDeviceTrusted) {
+        const trusted = await deps.deviceService.isSessionDeviceTrusted(
+          session.userId,
+          deviceId,
+        );
+        if (trusted) {
+          return { userId: session.userId, access: "full" as const };
+        }
+        return { userId: session.userId, access: "display_name_only" as const };
+      }
+      return { userId: session.userId, access: "full" as const };
+    };
     app.route(
       "GET",
       "/account/profile",
-      createAccountProfileRoute(deps.usersRepository, resolveUserIdAllowUnboundDevice),
+      createAccountProfileRoute(deps.usersRepository, resolveAccountProfileAccess),
     );
     app.route(
       "PATCH",

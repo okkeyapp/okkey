@@ -214,6 +214,49 @@ describe("resolveDeviceTrust", () => {
     expect(snapshot.deviceId).toBe("d-me");
   });
 
+  it("registers and binds when the unbound device list is empty for a known install", async () => {
+    listDevices
+      .mockResolvedValueOnce({ devices: [], pending: [], blocked: [] })
+      .mockResolvedValueOnce({
+        devices: [
+          {
+            device_id: "d-me",
+            device_fingerprint: fingerprint,
+            status: "trusted",
+          },
+        ],
+        pending: [],
+        blocked: [],
+      });
+    registerDevice.mockResolvedValue({ device_id: "d-me", status: "trusted" });
+
+    const snapshot = await resolveDeviceTrust(coreClient(), "u1");
+
+    expect(registerDevice).toHaveBeenCalledOnce();
+    expect(createDeviceBindChallenge).toHaveBeenCalledWith("d-me");
+    expect(bindDeviceSession).toHaveBeenCalled();
+    expect(snapshot.status).toBe("trusted");
+    expect(snapshot.deviceId).toBe("d-me");
+  });
+
+  it("reports blocked from register when the unbound device list is empty", async () => {
+    listDevices.mockResolvedValue({ devices: [], pending: [], blocked: [] });
+    registerDevice.mockResolvedValue({
+      device_id: "d-blocked",
+      status: "blocked",
+      blocked_until: null,
+    });
+
+    const snapshot = await resolveDeviceTrust(coreClient(), "u1");
+
+    expect(registerDevice).toHaveBeenCalledOnce();
+    expect(createDeviceBindChallenge).not.toHaveBeenCalled();
+    expect(clearDeviceSigningKey).toHaveBeenCalled();
+    expect(snapshot.status).toBe("blocked");
+    expect(snapshot.deviceId).toBe("d-blocked");
+    expect(snapshot.blockedUntil).toBeNull();
+  });
+
   it("does not demote a trusted device when the browser has no seed and no vault share", async () => {
     hasDeviceSigningKey.mockResolvedValue(false);
     listDevices

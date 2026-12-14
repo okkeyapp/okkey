@@ -639,8 +639,8 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
     }
   }, [accessToken, userId]);
 
-  // GET /account/profile is allowed for pending sessions (names/email for the
-  // device-pending bar). PATCH and vault still require a trusted device.
+  // GET /account/profile is allowed for pending sessions (display name only for
+  // the device-pending bar). PATCH and vault still require a trusted device.
   useEffect(() => {
     if (!accessToken || !userId) {
       return;

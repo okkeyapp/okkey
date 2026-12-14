@@ -397,7 +397,9 @@ test("plugin recovery helpers prove only the caller session and open restore rou
 
   const profileBeforeProof = await call("GET", "/account/profile", tokenA);
   assert.equal(profileBeforeProof.statusCode, 200);
-  assert.equal(profileBeforeProof.json.email, "a@b.c");
+  assert.equal(profileBeforeProof.json.first_name, "A");
+  assert.equal(profileBeforeProof.json.last_name, "B");
+  assert.equal(Object.prototype.hasOwnProperty.call(profileBeforeProof.json, "email"), false);
   assert.equal(
     (await call("PATCH", "/account/profile", tokenA, { first_name: "Nope" })).statusCode,
     401,
@@ -443,7 +445,9 @@ test("plugin recovery helpers prove only the caller session and open restore rou
   assert.equal(claims, 1);
   const profileAfterProof = await call("GET", "/account/profile", tokenA);
   assert.equal(profileAfterProof.statusCode, 200);
-  assert.equal(profileAfterProof.json.email, "a@b.c");
+  assert.equal(profileAfterProof.json.first_name, "A");
+  assert.equal(profileAfterProof.json.last_name, "B");
+  assert.equal(Object.prototype.hasOwnProperty.call(profileAfterProof.json, "email"), false);
   assert.equal(
     (await call("PATCH", "/account/profile", tokenA, { first_name: "Nope" })).statusCode,
     401,

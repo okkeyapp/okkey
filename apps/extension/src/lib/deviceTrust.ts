@@ -494,13 +494,6 @@ export async function resolveExtensionDeviceTrust(
       userId: options?.userId,
       existingShareB64: options?.deviceShareB64,
     });
-    if (registered.status === "trusted") {
-      return {
-        status: "trusted",
-        deviceId: registered.device_id,
-        approverDevices: listed.devices,
-      };
-    }
     if (registered.status === "blocked") {
       await clearExtensionDeviceSigningKey();
       return {
@@ -510,6 +503,63 @@ export async function resolveExtensionDeviceTrust(
         blockedUntil: registered.blocked_until ?? null,
       };
     }
+    if (registered.status === "trusted") {
+      const shareB64 = options?.deviceShareB64?.trim() ?? "";
+      const userId = options?.userId?.trim() ?? "";
+      try {
+        if (!(await hasExtensionDeviceSigningKey())) {
+          if (!shareB64 || !userId) {
+            return {
+              status: "error",
+              deviceId: registered.device_id,
+              approverDevices: listed.devices,
+              needsRecovery: true,
+              errorMessage: "DEVICE_REBIND_REQUIRES_RECOVERY",
+            };
+          }
+          await bindExtensionDeviceWithWrapProof(core, registered.device_id, userId, shareB64);
+        } else {
+          await bindExtensionDeviceWithProof(core, registered.device_id);
+        }
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        return {
+          status: "error",
+          deviceId: registered.device_id,
+          approverDevices: listed.devices,
+          needsRecovery: errorMessage === "DEVICE_REBIND_REQUIRES_RECOVERY" ? true : undefined,
+          errorMessage,
+        };
+      }
+      await writeDeviceId(registered.device_id);
+      await clearDeviceDeferred();
+      const afterTrusted = await core.listDevices(fingerprint).catch(() => listed);
+      return {
+        status: "trusted",
+        deviceId: registered.device_id,
+        approverDevices: afterTrusted.devices,
+      };
+    }
+    // Pending: register binds unbound sessions when needed; bind proof covers
+    // the case where the row already existed without an auto-bind.
+    if (!(await hasExtensionDeviceSigningKey())) {
+      const shareB64 = options?.deviceShareB64?.trim() ?? "";
+      const userId = options?.userId?.trim() ?? "";
+      if (shareB64 && userId) {
+        try {
+          await bindExtensionDeviceWithWrapProof(core, registered.device_id, userId, shareB64);
+        } catch {
+          /* register may already have bound this pending row */
+        }
+      }
+    } else {
+      try {
+        await bindExtensionDeviceWithProof(core, registered.device_id);
+      } catch {
+        /* register may already have bound this pending row */
+      }
+    }
+    await writeDeviceId(registered.device_id);
     const after = await core.listDevices(fingerprint).catch(() => listed);
     return {
       status: "pending",

@@ -2123,21 +2123,27 @@ export interface RegisterCompleteResponseDto {
 /** First-sign-in product tour step index (web). */
 export type ProductTourStep = 1 | 2 | 3 | 4;
 
-/** `GET /account/profile` (Bearer) — non-sensitive display fields for UI. */
+/**
+ * `GET /account/profile` (Bearer) — non-sensitive display fields for UI.
+ * Pending (not-yet-approved) sessions receive only `first_name` / `last_name`.
+ */
 export interface AccountProfileResponseDto {
-  email: string;
+  /** Absent for pending name-only responses. */
+  email?: string;
   first_name: string | null;
   last_name: string | null;
-  locale: string | null;
-  billing_region: string | null;
+  /** Absent for pending name-only responses. */
+  locale?: string | null;
+  /** Absent for pending name-only responses. */
+  billing_region?: string | null;
   /** Inactivity timeout before vault locks on device (seconds); server default 900 (15 min). */
-  vault_idle_lock_seconds: number;
+  vault_idle_lock_seconds?: number;
   /** ISO timestamp of last master-password set/change; null if unknown (legacy). */
-  master_password_changed_at: string | null;
+  master_password_changed_at?: string | null;
   /** When true, the first-sign-in product tour will not be shown again. */
-  product_tour_completed: boolean;
+  product_tour_completed?: boolean;
   /** Current product tour step (1–4) while `product_tour_completed` is false. */
-  product_tour_step: ProductTourStep;
+  product_tour_step?: ProductTourStep;
 }
 
 /** `PATCH /account/profile` (Bearer) — non-sensitive account preferences. */

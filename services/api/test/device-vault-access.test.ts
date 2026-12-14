@@ -175,10 +175,16 @@ test("vault routes reject pending, revoked, and blocked devices and keep device 
     return { statusCode: res.statusCode, body: res.body };
   }
 
-  async function assertProfileReadableButNotWritable(label: string) {
+  async function assertProfileReadableButNotWritable(label: string, expectFull: boolean) {
     const profile = await call("GET", "/account/profile");
     assert.equal(profile.statusCode, 200, `${label} GET /account/profile`);
-    assert.equal(JSON.parse(profile.body).email, "a@b.c", `${label} profile email`);
+    const body = JSON.parse(profile.body) as Record<string, unknown>;
+    if (expectFull) {
+      assert.equal(body.email, "a@b.c", `${label} profile email`);
+    } else {
+      assert.equal(Object.prototype.hasOwnProperty.call(body, "email"), false, `${label} no email`);
+      assert.deepEqual(Object.keys(body).sort(), ["first_name", "last_name"], `${label} name only`);
+    }
     const patch = await call("PATCH", "/account/profile", { first_name: "Nope" });
     assert.equal(patch.statusCode, 401, `${label} PATCH /account/profile`);
   }
@@ -209,7 +215,7 @@ test("vault routes reject pending, revoked, and blocked devices and keep device 
     }
     const devices = (await call("GET", "/devices")).statusCode;
     assert.equal(devices, 200, `${status} GET /devices`);
-    await assertProfileReadableButNotWritable(status);
+    await assertProfileReadableButNotWritable(status, false);
     await assertRecoveryMethodsOpen(status);
   }
 
@@ -220,7 +226,7 @@ test("vault routes reject pending, revoked, and blocked devices and keep device 
     assert.equal(code, 401, `unbound ${path.method} ${path.url} -> ${code}`);
   }
   assert.equal((await call("GET", "/devices")).statusCode, 200);
-  await assertProfileReadableButNotWritable("unbound");
+  await assertProfileReadableButNotWritable("unbound", true);
   await assertRecoveryMethodsOpen("unbound");
 
   deviceStatus = "trusted";

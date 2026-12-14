@@ -251,7 +251,7 @@ async function bindDeviceWithProof(
 
 /**
  * After binding a pending session, re-list so redacted trusted approvers are
- * visible. The pre-bind list for an unbound Bearer is fingerprint-only.
+ * visible. Unbound Bearer list responses stay empty until bind completes.
  */
 async function approversAfterPendingBind(
   core: CoreApiClient,
@@ -264,6 +264,26 @@ async function approversAfterPendingBind(
   } catch {
     return trustedApprovers(fallback);
   }
+}
+
+/**
+ * Prove ownership and bind the Bearer after register returns an existing row.
+ * Register only auto-binds newly created pending rows (and unbound pending reopen).
+ */
+async function bindRegisteredDevice(
+  core: CoreApiClient,
+  deviceId: string,
+  userId: string,
+): Promise<void> {
+  if (!(await hasDeviceSigningKey())) {
+    const shareB64 = readVaultBundle(userId)?.device_share_b64?.trim() ?? "";
+    if (!shareB64) {
+      throw new Error("DEVICE_REBIND_REQUIRES_RECOVERY");
+    }
+    await bindDeviceWithWrapProof(core, deviceId, userId, shareB64);
+    return;
+  }
+  await bindDeviceWithProof(core, deviceId);
 }
 
 /**
@@ -463,18 +483,6 @@ export async function resolveDeviceTrust(
         ? soleTrusted?.device_fingerprint
         : undefined,
     });
-    if (registered.status === "trusted" || registered.status === "pending_approval") {
-      // POST /devices binds the Bearer for both trusted and newly created pending rows.
-      boundSessionDeviceId = registered.device_id;
-    }
-    if (registered.status === "trusted") {
-      const after = await core.listDevices(fingerprint).catch(() => listed);
-      return {
-        status: "trusted",
-        deviceId: registered.device_id,
-        approverDevices: after.devices,
-      };
-    }
 
     if (registered.status === "blocked") {
       await clearDeviceSigningKey();
@@ -486,6 +494,48 @@ export async function resolveDeviceTrust(
       };
     }
 
+    if (registered.status === "trusted") {
+      try {
+        // Existing trusted rows need a signed bind; newly created first devices are
+        // already bound by register, and a second bind is still valid.
+        await bindRegisteredDevice(core, registered.device_id, userId);
+        boundSessionDeviceId = registered.device_id;
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        return {
+          status: "error",
+          deviceId: registered.device_id,
+          approverDevices: listed.devices,
+          needsRecovery: errorMessage === "DEVICE_REBIND_REQUIRES_RECOVERY" ? true : undefined,
+          errorMessage,
+        };
+      }
+      const after = await core.listDevices(fingerprint).catch(() => listed);
+      return {
+        status: "trusted",
+        deviceId: registered.device_id,
+        approverDevices: after.devices,
+      };
+    }
+
+    // Pending: register binds unbound sessions to the pending row when needed.
+    if (!(await hasDeviceSigningKey())) {
+      const shareB64 = readVaultBundle(userId)?.device_share_b64?.trim() ?? "";
+      if (shareB64) {
+        try {
+          await bindDeviceWithWrapProof(core, registered.device_id, userId, shareB64);
+        } catch {
+          /* register may already have bound this pending row */
+        }
+      }
+    } else {
+      try {
+        await bindDeviceWithProof(core, registered.device_id);
+      } catch {
+        /* register may already have bound this pending row */
+      }
+    }
+    boundSessionDeviceId = registered.device_id;
     const afterPending = await core.listDevices(fingerprint).catch(() => listed);
     return {
       status: "pending",

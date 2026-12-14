@@ -284,7 +284,9 @@ test("pending session proves with a device-bound challenge and does not receive 
 
   const profileEarly = await call(app, "GET", "/account/profile");
   assert.equal(profileEarly.statusCode, 200);
-  assert.equal(profileEarly.json.email, "a@b.c");
+  assert.equal(profileEarly.json.first_name, "A");
+  assert.equal(profileEarly.json.last_name, "B");
+  assert.equal(Object.prototype.hasOwnProperty.call(profileEarly.json, "email"), false);
   assert.equal(profileEarly.raw.includes(WRAP.payload), false);
   assert.equal(profileEarly.raw.includes(IDENTITY.payload), false);
   assert.equal(
@@ -372,7 +374,9 @@ test("pending session proves with a device-bound challenge and does not receive 
   );
   const profileAfterProof = await call(app, "GET", "/account/profile");
   assert.equal(profileAfterProof.statusCode, 200);
-  assert.equal(profileAfterProof.json.email, "a@b.c");
+  assert.equal(profileAfterProof.json.first_name, "A");
+  assert.equal(profileAfterProof.json.last_name, "B");
+  assert.equal(Object.prototype.hasOwnProperty.call(profileAfterProof.json, "email"), false);
   assert.equal(profileAfterProof.raw.includes(WRAP.payload), false);
   assert.equal(profileAfterProof.raw.includes(IDENTITY.payload), false);
   assert.equal(
