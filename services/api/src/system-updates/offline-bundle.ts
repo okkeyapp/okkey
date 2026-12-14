@@ -26,15 +26,16 @@ export const BUNDLE_COSIGN_DIR_PREFIX = "cosign/";
 const APPLY_ORDER = ["okkey", "enterprise"] as const;
 
 /**
- * Compressed zip stays under this size for the small web-UI bundle (signed JSON
- * packages only — no container layers or cosign-save trees).
+ * Compressed zip stays under this size for the small JSON/`archiveBase64`
+ * upload path (signed JSON packages only — no container layers or cosign-save trees).
  * Keep in lockstep with `OFFLINE_BUNDLE_MAX_ARCHIVE_BYTES` in `@okkey/types`
  * (update-agent and the offline-bundle CLI load this module without a built types package).
  */
 export const BUNDLE_MAX_ARCHIVE_BYTES = 1_000_000;
 /**
- * Air-gap zip ceiling when cosign offline material is included (TSK-317).
- * Not used for the web UI upload path.
+ * Air-gap / release zip ceiling (TSK-317 / TSK-506).
+ * Used by streaming upload (`POST /system/updates/apply-archive`) and cosign extract.
+ * Override at runtime with `OKKEY_OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES` (tests).
  */
 export const BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES = 512_000_000;
 /**
@@ -55,6 +56,25 @@ const BUNDLE_MAX_NAME_BYTES = 128;
 const BUNDLE_MAX_AIRGAP_NAME_BYTES = 255;
 const BUNDLE_RATIO_FLOOR = 64 * 1024;
 const BUNDLE_MAX_RATIO = 100;
+
+/** Env override for the air-gap archive ceiling (bytes). Used by tests to keep CI fast. */
+export const AIRGAP_ARCHIVE_MAX_BYTES_ENV = "OKKEY_OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES";
+
+/**
+ * Resolve the air-gap archive size ceiling.
+ * Prefers a positive integer from {@link AIRGAP_ARCHIVE_MAX_BYTES_ENV}, else the default.
+ */
+export function resolveAirgapArchiveMaxBytes(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env[AIRGAP_ARCHIVE_MAX_BYTES_ENV];
+  if (raw === undefined || raw.trim() === "") {
+    return BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    return BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES;
+  }
+  return parsed;
+}
 
 export type OfflineBundleDocument = {
   format: typeof OFFLINE_BUNDLE_FORMAT;
@@ -95,7 +115,7 @@ type ZipEntry = {
   data: Buffer;
 };
 
-type ZipLimits = {
+export type ZipLimits = {
   maxArchiveBytes: number;
   maxEntries: number;
   maxUncompressedEntry: number;
@@ -103,7 +123,7 @@ type ZipLimits = {
   maxNameBytes: number;
 };
 
-const UI_ZIP_LIMITS: ZipLimits = {
+export const UI_ZIP_LIMITS: ZipLimits = {
   maxArchiveBytes: BUNDLE_MAX_ARCHIVE_BYTES,
   maxEntries: BUNDLE_MAX_ENTRIES,
   maxUncompressedEntry: BUNDLE_MAX_UNCOMPRESSED_ENTRY,
@@ -111,13 +131,26 @@ const UI_ZIP_LIMITS: ZipLimits = {
   maxNameBytes: BUNDLE_MAX_NAME_BYTES,
 };
 
-const AIRGAP_ZIP_LIMITS: ZipLimits = {
+/** Default air-gap zip limits (fixed 512 MB ceiling). Prefer {@link airgapZipLimits} when env override matters. */
+export const AIRGAP_ZIP_LIMITS: ZipLimits = {
   maxArchiveBytes: BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES,
   maxEntries: BUNDLE_MAX_AIRGAP_ENTRIES,
   maxUncompressedEntry: BUNDLE_MAX_AIRGAP_UNCOMPRESSED_ENTRY,
   maxUncompressedTotal: BUNDLE_MAX_AIRGAP_UNCOMPRESSED_TOTAL,
   maxNameBytes: BUNDLE_MAX_AIRGAP_NAME_BYTES,
 };
+
+/** Air-gap zip limits with an optional env override for the archive byte ceiling. */
+export function airgapZipLimits(env: NodeJS.ProcessEnv = process.env): ZipLimits {
+  const maxArchiveBytes = resolveAirgapArchiveMaxBytes(env);
+  return {
+    maxArchiveBytes,
+    maxEntries: BUNDLE_MAX_AIRGAP_ENTRIES,
+    maxUncompressedEntry: maxArchiveBytes,
+    maxUncompressedTotal: maxArchiveBytes,
+    maxNameBytes: BUNDLE_MAX_AIRGAP_NAME_BYTES,
+  };
+}
 
 /**
  * Pack the raw signed package files. Hashes cover those bytes, not a re-encoding.
@@ -239,8 +272,9 @@ function walkDirToZipEntries(absDir: string, zipPrefix: string, entries: ZipEntr
 export function extractCosignOfflineFromBundleZip(
   zip: Buffer,
   destDir: string,
+  limits: ZipLimits = airgapZipLimits(),
 ): ExtractedCosignOffline {
-  const entries = readZip(zip, AIRGAP_ZIP_LIMITS);
+  const entries = readZip(zip, limits);
   const trusted = entries.get(BUNDLE_TRUSTED_ROOT_PATH);
   if (!trusted) {
     throw new SystemUpdateError(
@@ -288,12 +322,16 @@ export function isOfflineBundleDocument(document: unknown): boolean {
  * Check the archive before any install change.
  * Each inner package is verified with its own key. A hash, order, path, or
  * component mismatch rejects the whole archive.
+ *
+ * JSON/`archiveBase64` documents use the small UI zip limits.
+ * Raw zip `Buffer` values use air-gap limits (streaming release upload).
  */
 export function verifyOfflineBundle(
   document: unknown,
   keys: { corePublicKeyPem: string; enterprisePublicKeyPem: string },
+  limits?: ZipLimits,
 ): VerifiedOfflineBundle {
-  const entries = readBundleEntries(document);
+  const entries = readBundleEntries(document, limits);
   const manifestBytes = entries.get(BUNDLE_MANIFEST_PATH);
   const coreBytes = entries.get(BUNDLE_CORE_PATH);
   const enterpriseBytes = entries.get(BUNDLE_ENTERPRISE_PATH);
@@ -422,9 +460,10 @@ function assertManifestPackage(
   }
 }
 
-function readBundleEntries(document: unknown): Map<string, Buffer> {
-  const zip = zipBytesFromDocument(document);
-  const entries = readZip(zip, UI_ZIP_LIMITS);
+function readBundleEntries(document: unknown, limits?: ZipLimits): Map<string, Buffer> {
+  const resolved = limits ?? (Buffer.isBuffer(document) ? airgapZipLimits() : UI_ZIP_LIMITS);
+  const zip = zipBytesFromDocument(document, resolved);
+  const entries = readZip(zip, resolved);
   const required = new Set<string>([BUNDLE_MANIFEST_PATH, BUNDLE_CORE_PATH, BUNDLE_ENTERPRISE_PATH]);
   for (const name of entries.keys()) {
     if (required.has(name) || isAllowedCosignBundleEntry(name)) {
@@ -439,9 +478,9 @@ function isAllowedCosignBundleEntry(name: string): boolean {
   return name === BUNDLE_TRUSTED_ROOT_PATH || name.startsWith(BUNDLE_COSIGN_DIR_PREFIX);
 }
 
-function zipBytesFromDocument(document: unknown): Buffer {
+function zipBytesFromDocument(document: unknown, limits: ZipLimits): Buffer {
   if (Buffer.isBuffer(document)) {
-    return assertZipSize(document, UI_ZIP_LIMITS.maxArchiveBytes);
+    return assertZipSize(document, limits.maxArchiveBytes);
   }
   const record = asRecord(document);
   if (!record || record.format !== OFFLINE_BUNDLE_FORMAT) {
@@ -458,6 +497,7 @@ function zipBytesFromDocument(document: unknown): Buffer {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compact) || compact.length % 4 !== 0) {
     throw new SystemUpdateError(400, "PACKAGE_INVALID", "Offline bundle archive is not valid base64");
   }
+  // Legacy JSON path always stays on the small UI ceiling even when air-gap limits are passed.
   return assertZipSize(Buffer.from(compact, "base64"), UI_ZIP_LIMITS.maxArchiveBytes);
 }
 

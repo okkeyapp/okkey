@@ -83,7 +83,8 @@ export type SystemUpdateStatus = {
   enterpriseLicenseLapsed: boolean;
   /**
    * Combined offline archives are listed in the popup.
-   * True when POST /system/updates/apply accepts an okkey-offline-bundle document.
+   * True when POST /system/updates/apply accepts an okkey-offline-bundle document
+   * and POST /system/updates/apply-archive accepts a raw release zip.
    */
   offlineArchiveSupported: boolean;
 };
@@ -128,6 +129,11 @@ export type UpdateAgentClient = {
       registryAccess?: RegistryAccessHint;
     },
   ): Promise<UpdateJob>;
+  /**
+   * Start an apply from a raw offline release zip (air-gap / streaming path).
+   * Optional: agents that only support JSON documents may omit this.
+   */
+  startArchive?(archive: Buffer | { path: string }): Promise<UpdateJob>;
   get(jobId: string): Promise<UpdateJob | null>;
 };
 
@@ -263,6 +269,24 @@ export function createSystemUpdateService(options: SystemUpdateServiceOptions) {
             }
           : undefined;
       return options.agent.start(resolved.document, startOptions);
+    },
+
+    /**
+     * Apply a streamed offline release archive (raw zip bytes or staged file path).
+     * Forwards the archive to the update agent without base64 JSON wrapping.
+     */
+    async applyArchive(userId: string, archive: Buffer | { path: string }): Promise<UpdateJob> {
+      if (!(await isAdmin(userId))) {
+        throw new SystemUpdateError(403, "NOT_ADMIN", "Only a workspace owner can apply updates");
+      }
+      if (typeof options.agent.startArchive !== "function") {
+        throw new SystemUpdateError(
+          503,
+          "UPDATE_AGENT_UNAVAILABLE",
+          "The update agent does not support offline archive upload. Nothing was applied",
+        );
+      }
+      return options.agent.startArchive(archive);
     },
 
     async job(jobId: string): Promise<UpdateJob | null> {

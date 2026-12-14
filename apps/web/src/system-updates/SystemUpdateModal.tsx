@@ -8,7 +8,12 @@ import {
 } from "@okkey/ui";
 import { useRef, useState, type SVGProps } from "react";
 
-import { applySystemUpdate, fetchSystemUpdateJob, fetchSystemUpdateStatus } from "./api";
+import {
+  applyOfflineArchiveUpload,
+  applySystemUpdate,
+  fetchSystemUpdateJob,
+  fetchSystemUpdateStatus,
+} from "./api";
 import {
   classifyOfflineFile,
   isCombinedArchiveName,
@@ -18,7 +23,7 @@ import {
   type OfflineChoice,
   type OfflinePackageChoice,
 } from "./offline-files";
-import { readOfflineUpload } from "./read-offline-upload";
+import { isOfflineArchiveStreamUpload, readOfflineUpload } from "./read-offline-upload";
 import { planComponentUpdateOrder } from "./update-order";
 import { formatVersionWithCommitShas, SHORT_SHA_LEN } from "./version-label";
 import { waitForRunningCore, type CoreRestartPoll } from "./wait-for-core";
@@ -112,10 +117,17 @@ export default function SystemUpdateModal({
   const [offlineError, setOfflineError] = useState("");
   const [restartTarget, setRestartTarget] = useState("");
   const [applySource, setApplySource] = useState<"feed" | "file" | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const busy = phase === "downloading" || phase === "running";
   const progress =
-    phase === "downloading" ? 30 : phase === "succeeded" ? 100 : job?.progress ?? (phase === "running" ? 15 : 0);
+    uploadProgress !== null
+      ? uploadProgress
+      : phase === "downloading"
+        ? 30
+        : phase === "succeeded"
+          ? 100
+          : job?.progress ?? (phase === "running" ? 15 : 0);
   const rows = componentRows(status, updates);
   const feedPlan = planComponentUpdateOrder(updates, status.currentVersion);
   const notice = feedPlan.notice;
@@ -231,12 +243,16 @@ export default function SystemUpdateModal({
     const packages = items
       .map((item) => item.choice)
       .filter((choice): choice is OfflinePackageChoice => choice.kind === "package");
-    const archives = items
-      .map((item) => item.choice)
-      .filter((choice): choice is OfflineArchiveChoice => choice.kind === "archive");
+    const archiveItems = items.filter((item) => item.choice.kind === "archive");
     const applicableArchives =
       status.offlineArchiveSupported === true
-        ? archives.filter((archive) => archive.document && typeof archive.document === "object")
+        ? archiveItems.filter((item) => {
+            const archive = item.choice as OfflineArchiveChoice;
+            return (
+              archive.streamUpload === true ||
+              (archive.document && typeof archive.document === "object" && !isOfflineArchiveStreamUpload(archive.document))
+            );
+          })
         : [];
     const plan = planComponentUpdateOrder(
       packages.map((choice) => ({
@@ -255,6 +271,7 @@ export default function SystemUpdateModal({
     setOfflineError("");
     setApplySource("file");
     setJob(null);
+    setUploadProgress(null);
     try {
       setPhase("running");
       const coreFile = plan.order.find((choice) => choice.component === "okkey");
@@ -271,11 +288,23 @@ export default function SystemUpdateModal({
           return;
         }
       }
-      for (const archive of applicableArchives) {
-        const started = await applySystemUpdate(accessToken, {
-          source: "file",
-          document: archive.document,
-        });
+      for (const item of applicableArchives) {
+        const archive = item.choice as OfflineArchiveChoice;
+        let started: SystemUpdateJob;
+        if (archive.streamUpload || isOfflineArchiveStreamUpload(archive.document)) {
+          setPhase("downloading");
+          setUploadProgress(0);
+          started = await applyOfflineArchiveUpload(accessToken, item.file, (percent) => {
+            setUploadProgress(percent);
+          });
+          setUploadProgress(null);
+          setPhase("running");
+        } else {
+          started = await applySystemUpdate(accessToken, {
+            source: "file",
+            document: archive.document,
+          });
+        }
         const ok = await runJob(started);
         if (!ok) {
           return;
@@ -284,6 +313,7 @@ export default function SystemUpdateModal({
       setPhase("succeeded");
       onApplied();
     } catch (error) {
+      setUploadProgress(null);
       setPhase("failed");
       setErrorCode(readCode(error));
     }
@@ -297,6 +327,9 @@ export default function SystemUpdateModal({
     .filter((archive) => {
       if (status.offlineArchiveSupported !== true) {
         return true;
+      }
+      if (archive.streamUpload || isOfflineArchiveStreamUpload(archive.document)) {
+        return false;
       }
       return !(archive.document && typeof archive.document === "object");
     });
@@ -363,6 +396,9 @@ export default function SystemUpdateModal({
       if (status.offlineArchiveSupported !== true) {
         return true;
       }
+      if (item.choice.streamUpload || isOfflineArchiveStreamUpload(item.choice.document)) {
+        return false;
+      }
       return !(item.choice.document && typeof item.choice.document === "object");
     });
     if (hasPendingArchive) {
@@ -388,7 +424,9 @@ export default function SystemUpdateModal({
             : restartTarget
               ? t("web.systemUpdate.progressRestarting", { version: restartTarget })
               : phase === "downloading"
-                ? t("web.systemUpdate.progressDownloading")
+                ? uploadProgress !== null
+                  ? t("web.systemUpdate.progressUploading", { percent: uploadProgress })
+                  : t("web.systemUpdate.progressDownloading")
                 : phase === "succeeded"
                   ? successText(t, job, updates)
                   : job?.status === "applying"
@@ -793,12 +831,20 @@ function UploadIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** JSON archives stay as parsed documents. A binary zip is wrapped for the update agent. */
+/** JSON archives stay as parsed documents. Large binary zips use streaming upload. */
 async function choiceForOfflineFile(file: File): Promise<OfflineChoice> {
   if (!isCombinedArchiveName(file.name)) {
     return classifyOfflineFile(file.name, await readFileText(file));
   }
   const document = await readOfflineUpload(file);
+  if (isOfflineArchiveStreamUpload(document)) {
+    return {
+      kind: "archive",
+      fileName: file.name,
+      document: null,
+      streamUpload: true,
+    };
+  }
   return {
     kind: "archive",
     fileName: file.name,
