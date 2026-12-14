@@ -11,6 +11,7 @@ import WorkspaceSettingsPage from "../../components/workspace/settings/Workspace
 import ToolsPage from "../../components/workspace/tools/ToolsPage";
 import passwordMonitoringModule from "@okkey-enterprise/monitoring";
 import { webEnterpriseModuleReadOnly } from "../../workspace/planEntitlements";
+import { useWebPlanEntitlementsRevision } from "../../workspace/useWebPlanEntitlementsRevision";
 
 import CapsulesPage from "../capsules/CapsulesPage";
 import { useLocale } from "../../locale/LocaleContext";
@@ -55,6 +56,7 @@ export default function WorkspaceSectionPage() {
   const { canUseFunction } = useWorkspaceVaultProfiles();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  useWebPlanEntitlementsRevision();
   const vaultId = searchParams.get(VAULT_QUERY_PARAM)?.trim() ?? "";
   const folderId = searchParams.get(FOLDER_QUERY_PARAM)?.trim() ?? "";
   const itemId = searchParams.get(ITEM_QUERY_PARAM)?.trim() ?? "";

@@ -102,6 +102,30 @@ describe("web plan entitlements (self_hosted without modules)", () => {
   });
 });
 
+describe("web plan entitlements subscription", () => {
+  it("notifies listeners when modules flip after a license probe update", async () => {
+    vi.stubEnv("VITE_DEPLOYMENT_MODE", "self_hosted");
+    vi.stubEnv("VITE_ENTERPRISE_MODULES_ACTIVE", "true");
+    const {
+      setBackendDeploymentMode,
+      setBackendEnterpriseModulesActive,
+      subscribeWebPlanEntitlements,
+      getWebPlanEntitlementsRevision,
+    } = await import("./planEntitlements");
+    setBackendDeploymentMode("self_hosted");
+    setBackendEnterpriseModulesActive(false);
+    const before = getWebPlanEntitlementsRevision();
+    const listener = vi.fn();
+    const unsubscribe = subscribeWebPlanEntitlements(listener);
+    setBackendEnterpriseModulesActive(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(getWebPlanEntitlementsRevision()).toBeGreaterThan(before);
+    setBackendEnterpriseModulesActive(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+});
+
 describe("web plan entitlements (confirmed hosted)", () => {
   it("uses plan_tier; Vite saas alone is not enough", async () => {
     vi.stubEnv("VITE_DEPLOYMENT_MODE", "saas");
