@@ -22,11 +22,13 @@ import {
   SEGMENTED_OTP_MIN_FIELDS,
 } from "./autofillDictionaries.ts";
 import {
+  assertFrameFillAllowed,
   assertSameOriginFillAllowed,
   isElementVisiblyFillable,
   resolveLogicalAutofillInputs,
+  type FrameFillGateOptions,
 } from "./autofillDomLayers.ts";
-import { isCurrentPasswordField } from "./autofillFormDetect.ts";
+import { isCurrentPasswordField, resolvePasswordFieldRole } from "./autofillFormDetect.ts";
 
 export type LoginFieldKind = "username" | "password" | "otp";
 
@@ -44,8 +46,10 @@ export {
   extractAutofillFieldGroups,
   isElementVisiblyFillable,
   isForeignOriginFrame,
+  assertFrameFillAllowed,
   assertSameOriginFillAllowed,
   resolveLogicalAutofillInputs,
+  type FrameFillGateOptions,
 } from "./autofillDomLayers.ts";
 
 export { SEGMENTED_OTP_MIN_FIELDS, SEGMENTED_OTP_MAX_FIELDS } from "./autofillDictionaries.ts";
@@ -473,13 +477,14 @@ function fillOtpFields(
   }
 }
 
-export type FillLoginFormOptions = Pick<AutofillFillTargetOptions, "onlyEmpty" | "forceFill"> & {
-  /**
-   * When true (change-password current field), only write the vault password into
-   * current-password role fields — never into new/confirm generator fields.
-   */
-  currentPasswordOnly?: boolean;
-};
+export type FillLoginFormOptions = Pick<AutofillFillTargetOptions, "onlyEmpty" | "forceFill"> &
+  FrameFillGateOptions & {
+    /**
+     * When true (change-password current field), only write the vault password into
+     * current-password role fields — never into new/confirm generator fields.
+     */
+    currentPasswordOnly?: boolean;
+  };
 
 /**
  * Fill scope for the focused field: open shadow root (same tree the detector used),
@@ -638,14 +643,18 @@ export function fillLoginForm(
   payload: { username: string; password: string; totp?: string },
   options?: FillLoginFormOptions,
 ): void {
-  // Foreign-origin iframe: never write values (allFrames content script must no-op).
+  // Cross-origin iframe: only when credentials were matched to this frame's origin.
   const doc =
     root instanceof Document
       ? root
       : ((root as Node).ownerDocument ??
         (isAutofillShadowRoot(root) ? root.host?.ownerDocument : null));
   const win = doc?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
-  if (!assertSameOriginFillAllowed(win)) {
+  if (
+    !assertFrameFillAllowed(win, {
+      credentialMatchedToFrameOrigin: options?.credentialMatchedToFrameOrigin,
+    })
+  ) {
     return;
   }
 
@@ -673,16 +682,22 @@ export function fillLoginForm(
   if (payload.password) {
     // Security: never put a vault password into an OTP field.
     const otpSet = new Set(fields.otp);
-    const passwordHints = fields.password.map((el) => collectInputHints(el));
+    const passwordTargets = fields.password.filter((el) => !otpSet.has(el));
+    const passwordHints = passwordTargets.map((el) => collectInputHints(el));
+    const roles = passwordTargets.map((el, index) => ({
+      el,
+      role: resolvePasswordFieldRole(collectInputHints(el), passwordHints, {
+        passwordIndex: index,
+        passwordCount: passwordTargets.length,
+      }),
+    }));
+    const hasDistinctCurrent = roles.some((entry) => entry.role === "current");
     const focusedIsCurrent =
       Boolean(options?.currentPasswordOnly) ||
       (isDomHtmlInputElement(force) &&
         isCurrentPasswordField(collectInputHints(force), passwordHints));
 
-    for (const el of fields.password) {
-      if (otpSet.has(el)) {
-        continue;
-      }
+    for (const { el, role } of roles) {
       const kind = classifyLoginInput(collectInputHints(el));
       if (kind === "otp") {
         continue;
@@ -694,6 +709,16 @@ export function fillLoginForm(
             continue;
           }
         } else if (!isCurrentPasswordField(collectInputHints(el), passwordHints)) {
+          continue;
+        }
+      } else {
+        // Never write the vault password into confirm fields.
+        if (role === "confirm") {
+          continue;
+        }
+        // Skip new-password when a current field exists or the form has multiple
+        // password roles (change/register). Sole new-password (Shopify login) still fills.
+        if (role === "new" && (hasDistinctCurrent || passwordTargets.length > 1)) {
           continue;
         }
       }
@@ -1006,7 +1031,7 @@ function resolveAutofillValueForKind(
   return value;
 }
 
-export type FillAutofillValuesOptions = AutofillFillTargetOptions;
+export type FillAutofillValuesOptions = AutofillFillTargetOptions & FrameFillGateOptions;
 
 /**
  * Fill page inputs from a semantic value map (personal / card / bank / …).
@@ -1022,7 +1047,11 @@ export function fillAutofillValues(
 ): number {
   const doc = root instanceof Document ? root : (root as Node).ownerDocument;
   const win = doc?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
-  if (!assertSameOriginFillAllowed(win)) {
+  if (
+    !assertFrameFillAllowed(win, {
+      credentialMatchedToFrameOrigin: options?.credentialMatchedToFrameOrigin,
+    })
+  ) {
     return 0;
   }
 

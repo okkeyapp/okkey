@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Fixture Multi-Step SPA Login</title></head>
+  <body>
+    <h1>Sign in</h1>
+    <div id="step-root">
+      <form id="step1">
+        <label for="user">Email or username</label>
+        <input id="user" name="username" type="text" autocomplete="username" />
+        <button id="next" type="button">Next</button>
+      </form>
+    </div>
+    <script>
+      document.getElementById("next").addEventListener("click", () => {
+        const root = document.getElementById("step-root");
+        const prior = (document.getElementById("user") as HTMLInputElement | null)?.value ?? "";
+        root.innerHTML = `
+          <form id="step2">
+            <h2>Sign in</h2>
+            <input id="email" name="email" type="hidden" autocomplete="username" value="${prior.replace(/"/g, "&quot;")}" />
+            <label for="pass">Password</label>
+            <input id="pass" name="password" type="password" autocomplete="current-password" />
+            <button type="submit">Sign in</button>
+          </form>`;
+        root.querySelector("form")?.addEventListener("submit", (e) => e.preventDefault());
+        history.pushState({}, "", "#password");
+      });
+    </script>
+  </body>
+</html>

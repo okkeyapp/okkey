@@ -1,6 +1,10 @@
 /**
  * DOM extraction layers for autofill: orphan fields, nested forms, visibility,
- * open shadow roots. Closed shadow DOM and payment cross-origin iframes are out of scope.
+ * open shadow roots. Closed shadow DOM is out of scope.
+ *
+ * Cross-origin iframes: the content script runs in each frame with that frame's
+ * URL. Fill is allowed when credentials were matched to the frame origin (never
+ * reuse the top page's credential for a third-party frame).
  */
 
 import { queryAutofillInputs } from "./autofillFieldClassify.ts";
@@ -400,12 +404,40 @@ export function isForeignOriginFrame(
   }
 }
 
+export type FrameFillGateOptions = {
+  /**
+   * Set when the caller already matched credentials to THIS frame's origin
+   * (e.g. broker `loginItemMatchesTab` against the frame `pageUrl`).
+   * Required to fill a cross-origin frame; never set from the top page's URL.
+   */
+  credentialMatchedToFrameOrigin?: boolean;
+};
+
 /**
- * Security gate: never fill a foreign-origin frame with values intended for another site.
- * Same-origin iframes (and the top frame) are allowed.
+ * Security gate for writing values into the current frame.
+ * - Same-origin iframes / top frame: always allowed at the DOM layer.
+ * - Cross-origin frames: only when {@link FrameFillGateOptions.credentialMatchedToFrameOrigin}
+ *   is true (credential URL matched the frame origin, not the top page).
+ *
+ * @deprecated Prefer {@link assertFrameFillAllowed}; kept as an alias for older call sites.
  */
 export function assertSameOriginFillAllowed(
   frameWindow: Window | null | undefined = typeof window !== "undefined" ? window : undefined,
+  options?: FrameFillGateOptions,
 ): boolean {
-  return !isForeignOriginFrame(frameWindow);
+  return assertFrameFillAllowed(frameWindow, options);
+}
+
+/**
+ * Whether this frame may receive autofill writes.
+ * Cross-origin frames require an explicit credential↔frame-origin match.
+ */
+export function assertFrameFillAllowed(
+  frameWindow: Window | null | undefined = typeof window !== "undefined" ? window : undefined,
+  options?: FrameFillGateOptions,
+): boolean {
+  if (!isForeignOriginFrame(frameWindow)) {
+    return true;
+  }
+  return Boolean(options?.credentialMatchedToFrameOrigin);
 }

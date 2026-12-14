@@ -172,4 +172,153 @@ test.describe("extension autofill login edge cases", () => {
       await fixtureServer.close();
     }
   });
+
+  test("multi-step SPA: username fill then password step continues same credential", async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    await resetE2eCatalog();
+
+    const email = uniqueEmail("multi-step-spa");
+    const master = E2E_MASTER_PASSWORD;
+    const title = "Multi Step SPA Login";
+    const username = "multistep-alice@example.com";
+    const password = "MultiStep-Secret-7d2e";
+    const fixtureServer = await startAutofillFixtureServer({
+      fileName: "multi-step-spa.html",
+      pathSuffix: "multi-step-spa",
+    });
+    const siteUrl = fixtureServer.url;
+
+    const context = await browser.newContext({
+      locale: "en-US",
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const trustPage = await context.newPage();
+
+    try {
+      await registerBootstrapAndUnlock(trustPage, {
+        email,
+        masterPassword: master,
+      });
+      await gotoItemsUnlocked(trustPage, master);
+      await createLoginItem(trustPage, {
+        title,
+        login: username,
+        password,
+        url: siteUrl,
+      });
+
+      const unlocked = await unlockExtensionVault({
+        trustPage,
+        email,
+        masterPassword: master,
+        itemTitle: title,
+      });
+
+      try {
+        const page = await unlocked.context.newPage();
+        await page.goto(siteUrl, { waitUntil: "load" });
+        await expect(page.locator("#user")).toBeVisible({ timeout: 15_000 });
+
+        const itemId = await queryAutofillLoginItemId({
+          popup: unlocked.popup,
+          pageUrl: siteUrl,
+        });
+
+        await applyFillToFocusedSelector({
+          context: unlocked.context,
+          page,
+          itemId,
+          focusSelector: "#user",
+        });
+        await expect(page.locator("#user")).toHaveValue(username, { timeout: 15_000 });
+
+        await page.locator("#next").click();
+        await expect(page.locator("#pass")).toBeVisible({ timeout: 15_000 });
+
+        // Multi-step memory / watcher should fill password on the same origin.
+        await expect(page.locator("#pass")).toHaveValue(password, { timeout: 20_000 });
+      } finally {
+        await unlocked.context.close();
+        fs.rmSync(unlocked.userDataDir, { recursive: true, force: true });
+      }
+    } finally {
+      await context.close();
+      await fixtureServer.close();
+    }
+  });
+
+  test("iframe login frame fixture fills when opened as the matched origin", async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    await resetE2eCatalog();
+
+    const email = uniqueEmail("iframe-login");
+    const master = E2E_MASTER_PASSWORD;
+    const title = "Iframe Login Frame";
+    const username = "iframe-alice@example.com";
+    const password = "IframeLogin-Secret-3c9a";
+    // Serve the frame document itself (allFrames CS uses this URL for origin match).
+    const fixtureServer = await startAutofillFixtureServer({
+      fileName: "iframe-login-frame.html",
+      pathSuffix: "iframe-login-frame",
+    });
+    const siteUrl = fixtureServer.url;
+
+    const context = await browser.newContext({
+      locale: "en-US",
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const trustPage = await context.newPage();
+
+    try {
+      await registerBootstrapAndUnlock(trustPage, {
+        email,
+        masterPassword: master,
+      });
+      await gotoItemsUnlocked(trustPage, master);
+      await createLoginItem(trustPage, {
+        title,
+        login: username,
+        password,
+        url: siteUrl,
+      });
+
+      const unlocked = await unlockExtensionVault({
+        trustPage,
+        email,
+        masterPassword: master,
+        itemTitle: title,
+      });
+
+      try {
+        const page = await unlocked.context.newPage();
+        await page.goto(siteUrl, { waitUntil: "load" });
+        await expect(page.locator("#user")).toBeVisible({ timeout: 15_000 });
+
+        const itemId = await queryAutofillLoginItemId({
+          popup: unlocked.popup,
+          pageUrl: siteUrl,
+        });
+
+        await applyFillToFocusedSelector({
+          context: unlocked.context,
+          page,
+          itemId,
+          focusSelector: "#user",
+        });
+
+        await expect(page.locator("#user")).toHaveValue(username, { timeout: 15_000 });
+        await expect(page.locator("#pass")).toHaveValue(password, { timeout: 15_000 });
+      } finally {
+        await unlocked.context.close();
+        fs.rmSync(unlocked.userDataDir, { recursive: true, force: true });
+      }
+    } finally {
+      await context.close();
+      await fixtureServer.close();
+    }
+  });
 });
