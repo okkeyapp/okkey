@@ -274,9 +274,14 @@ export interface ApiEnterprisePlugin {
    * forbid enrollment must still reject `POST /auth/two-factor/totp/enroll/*`
    * (and related routes) themselves. Omit when unused (open core / older plugins).
    *
-   * Fail open for the signal: throw or timeout → treated as allowed.
-   * If any plugin returns `false`, `enrollmentAllowed` is `false`.
-   * Timeout matches other plugin hooks (2s).
+   * Clients must read `enrollmentAllowed` from `GET /auth/two-factor/status` only
+   * after a trusted device bind (`bind-session` / register); that route uses
+   * `sessionIfDeviceTrusted` and returns 401 otherwise. Web fail-closes the
+   * offer on status errors (does not treat 401 as "allowed").
+   *
+   * Fail open for the *plugin* signal evaluation: throw or timeout → treated as
+   * allowed on the status payload. If any plugin returns `false`,
+   * `enrollmentAllowed` is `false`. Timeout matches other plugin hooks (2s).
    */
   isTwoFactorEnrollmentAllowed?(
     ctx: TwoFactorEnrollmentPolicyContext,

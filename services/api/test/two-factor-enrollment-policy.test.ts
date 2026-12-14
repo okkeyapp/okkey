@@ -1,14 +1,41 @@
 import assert from "node:assert/strict";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import test from "node:test";
 
+import { createApiApp } from "../src/app.ts";
+import type { DeviceService } from "../src/device/service.ts";
 import {
   TWO_FACTOR_ENROLLMENT_POLICY_HOOK_TIMEOUT_MS,
   evaluateTwoFactorEnrollmentAllowed,
   type TwoFactorEnrollmentPolicyContext,
 } from "../src/plugins/two-factor-enrollment.ts";
 import type { ApiEnterprisePlugin } from "../src/plugins/types.ts";
+import type { SessionService } from "../src/session/service.ts";
 import { TwoFactorService } from "../src/two-factor/service.ts";
 import { createTestApiConfig } from "./test-api-config.ts";
+
+class MockResponse {
+  statusCode = 200;
+  writableEnded = false;
+  body = "";
+
+  setHeader(_name: string, _value: string): void {}
+
+  end(chunk?: string): void {
+    if (chunk) {
+      this.body += chunk;
+    }
+    this.writableEnded = true;
+  }
+}
+
+function loggerStub() {
+  return {
+    info(_message: string, _extra?: Record<string, unknown>) {},
+    warn(_message: string, _extra?: Record<string, unknown>) {},
+    error(_message: string, _extra?: Record<string, unknown>) {},
+  };
+}
 
 const SAMPLE_CTX: TwoFactorEnrollmentPolicyContext = {
   userId: "u1",
@@ -168,4 +195,96 @@ test("TwoFactorService.getStatus includes enrollmentAllowed from plugins", async
     backupCodesExportedAt: null,
     enrollmentAllowed: false,
   });
+});
+
+test("GET /auth/two-factor/status requires trusted bind; plugin sets enrollmentAllowed", async () => {
+  let trusted = false;
+  const sessionService = {
+    hashAccessToken: (token: string) => `hash:${token}`,
+    resolveAccessToken: async (token: string) => {
+      if (token !== "tok") {
+        return null;
+      }
+      return {
+        userId: "u1",
+        deviceId: trusted ? "d1" : null,
+        scope: null,
+        tokenHash: "hash:tok",
+      };
+    },
+  } as unknown as SessionService;
+
+  const deviceService = {
+    isSessionDeviceTrusted: async () => trusted,
+  } as unknown as DeviceService;
+
+  const twoFactorService = new TwoFactorService({
+    redis: {
+      setWithTtl: async () => {},
+      setIfNotExistsWithTtl: async () => true,
+      get: async () => null,
+      del: async () => 0,
+      incr: async () => 1,
+      expire: async () => true,
+      ttl: async () => -1,
+    },
+    twoFactorRepo: {
+      getEncryptedTotpSecret: async () => null,
+      countUnusedBackupCodes: async () => 0,
+      getLatestBackupCodesCreatedAt: async () => null,
+      getBackupCodesExportedAt: async () => null,
+    },
+    users: {
+      findById: async () => null,
+      isTwoFactorEnabled: async () => false,
+      setTwoFactorEnabled: async () => {},
+    },
+    authService: {
+      readAuthState: async () => null,
+      removeAuthState: async () => {},
+    },
+    sessionService: {
+      createSession: async () => {
+        throw new Error("unused");
+      },
+    },
+    config: createTestApiConfig(),
+    enrollmentPolicyPlugins: [
+      {
+        id: "demo",
+        isTwoFactorEnrollmentAllowed: () => false,
+      },
+    ],
+  } as unknown as ConstructorParameters<typeof TwoFactorService>[0]);
+
+  const app = createApiApp(createTestApiConfig(), loggerStub(), {
+    sessionService,
+    deviceService,
+    twoFactorService,
+  });
+
+  async function getStatus(): Promise<{ status: number; body: Record<string, unknown> | null }> {
+    const req = {
+      method: "GET",
+      url: "/auth/two-factor/status",
+      headers: { authorization: "Bearer tok" },
+    } as IncomingMessage;
+    const res = new MockResponse();
+    await app.handler()(req, res as unknown as ServerResponse);
+    return {
+      status: res.statusCode,
+      body: res.body ? (JSON.parse(res.body) as Record<string, unknown>) : null,
+    };
+  }
+
+  // Unbound Bearer (pre bind-session): clients must not treat this as "allowed".
+  const unbound = await getStatus();
+  assert.equal(unbound.status, 401);
+  assert.equal(unbound.body?.error, "AUTH_REQUIRED");
+
+  trusted = true;
+  const bound = await getStatus();
+  assert.equal(bound.status, 200);
+  assert.equal(bound.body?.enrollmentAllowed, false);
+  assert.equal(bound.body?.enabled, false);
 });
