@@ -36,6 +36,11 @@ export interface ResolvedAccessToken {
   tokenHash: string;
   /** Absolute expiry of this access token. Null for header-user auth. */
   expiresAt: string | null;
+  /**
+   * Primary key of the sessions row. Absent on header-user auth and older mocks.
+   * Used to scope pending recovery device bindings to the creating session.
+   */
+  sessionId?: string;
   /** Set after this session proves the recovery key. Absent on older mocks. */
   recoveryProvedAt?: string | null;
   /** Single-use recovery possession challenge. Not a proof by itself. */
@@ -135,6 +140,7 @@ export class SessionService {
       scope: isFullSessionScope(row.scope) ? null : row.scope,
       tokenHash: this.hashAccessToken(trimmed),
       expiresAt: row.expiresAt,
+      sessionId: row.id,
       recoveryProvedAt: row.recoveryProvedAt,
       recoveryChallenge: row.recoveryChallenge,
       recoveryChallengeExpiresAt: row.recoveryChallengeExpiresAt,

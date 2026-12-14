@@ -9,6 +9,7 @@ import type { EmailTemplateService } from "../src/email/service.ts";
 import { UniqueConstraintError } from "../src/storage/errors.ts";
 import {
   PendingDeviceLimitError,
+  PendingRecoveryBindingSessionError,
   TrustedDeviceKeyConflictError,
 } from "../src/storage/repositories.ts";
 import type { DeviceApprovalState } from "../src/storage/repositories.ts";
@@ -501,6 +502,49 @@ test("registerDevice forwards the caller token hash", async () => {
     createInput({ recoveryPending: true, preserveSessionTokenHash: "caller-hash" }),
   );
   assert.equal(seen, "caller-hash");
+});
+
+test("registerDevice forwards the creating session id for recovery pending", async () => {
+  let seen: string | undefined;
+  const service = createService({
+    registerOrUpdate: async (input: { creatingSessionId?: string }) => {
+      seen = input.creatingSessionId;
+      return {
+        ...createDeviceRecord({ id: "d-sibling", status: "pending" }),
+        sendApprovalEmail: false,
+        created: true,
+      };
+    },
+  });
+  await service.registerDevice(
+    "u1",
+    "127.0.0.1",
+    createInput({
+      recoveryPending: true,
+      creatingSessionId: "1000000000000000001",
+    }),
+  );
+  assert.equal(seen, "1000000000000000001");
+});
+
+test("registerDevice maps pending recovery session mismatch", async () => {
+  const service = createService({
+    registerOrUpdate: async () => {
+      throw new PendingRecoveryBindingSessionError();
+    },
+  });
+  await assert.rejects(
+    () =>
+      service.registerDevice(
+        "u1",
+        "127.0.0.1",
+        createInput({ recoveryPending: true, creatingSessionId: "1000000000000000002" }),
+      ),
+    (error: unknown) =>
+      error instanceof DeviceServiceError &&
+      error.code === "DEVICE_PENDING_SESSION_MISMATCH" &&
+      error.statusCode === 409,
+  );
 });
 
 test("registerDevice does not register when sole-device reclaim preconditions fail", async () => {

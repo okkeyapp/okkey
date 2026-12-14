@@ -426,13 +426,30 @@ export function createRegisterDeviceRoute(
       const accessToken = getBearerToken(ctx.req);
       let sessionDeviceId: string | null = null;
       let sessionUnbound = false;
+      let creatingSessionId: string | undefined;
       if (accessToken && sessionService?.resolveAccessToken) {
         const resolved = await sessionService.resolveAccessToken(accessToken);
         if (resolved && resolved.userId === userId) {
           const bound = resolved.deviceId?.trim() ?? "";
           sessionDeviceId = bound.length > 0 ? bound : null;
           sessionUnbound = bound.length === 0;
+          const resolvedSessionId = resolved.sessionId?.trim() ?? "";
+          if (resolvedSessionId.length > 0) {
+            creatingSessionId = resolvedSessionId;
+          }
         }
+      }
+      if (recoveryPending && !creatingSessionId) {
+        json(
+          ctx.res,
+          400,
+          errorPayload(
+            "DEVICE_BAD_REQUEST",
+            "recovery_pending requires an access-token session",
+            ctx.requestId,
+          ),
+        );
+        return;
       }
       // Kept across a pending-row replacement so this session can bind to the new row.
       const preserveSessionTokenHash =
@@ -461,6 +478,7 @@ export function createRegisterDeviceRoute(
         provedDeviceId,
         recoveryPending,
         preserveSessionTokenHash,
+        creatingSessionId,
         oneTimeX25519PublicKey:
           typeof body.one_time_x25519_public_key === "string"
             ? body.one_time_x25519_public_key

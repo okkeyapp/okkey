@@ -47,6 +47,7 @@ const INSTANCE_SETTINGS = "0062_server_instance_settings.sql";
 const INSTANCE_WORKSPACE = "0063_self_hosted_instance_workspace.sql";
 const VAULT_EVENT_VERSION = "0064_vault_event_version.sql";
 const PLUGIN_APPROVAL_METHOD = "0065_device_approval_method_plugin.sql";
+const DEVICE_CREATING_SESSION = "0066_device_creating_session.sql";
 const FAMILY_TIER = "0047_retire_family_plan_tier.sql";
 
 test("duplicateMigrationNumbers reports shared prefixes only", () => {
@@ -105,6 +106,7 @@ test("migration numbers are unique and legacy filenames are aliases only", () =>
     INSTANCE_WORKSPACE,
     VAULT_EVENT_VERSION,
     PLUGIN_APPROVAL_METHOD,
+    DEVICE_CREATING_SESSION,
   ];
   const tail = files.slice(files.indexOf(ordered[0]));
   assert.deepEqual(tail, ordered);
@@ -175,6 +177,7 @@ test("upgrade from v1.0.0-beta.2 applies migrations after 0043 once", async (t) 
     INSTANCE_WORKSPACE,
     VAULT_EVENT_VERSION,
     PLUGIN_APPROVAL_METHOD,
+    DEVICE_CREATING_SESSION,
   ]);
 
   await withSchema(async ({ db, query }) => {
