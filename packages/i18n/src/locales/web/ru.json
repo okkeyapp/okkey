@@ -1646,6 +1646,7 @@
   "auth.extension.errorBaseUrlRequired": "Укажите URL сервера",
   "auth.extension.errorBaseUrlScheme": "URL сервера должен использовать http или https",
   "auth.extension.errorServerUnreachable": "Не удалось связаться с сервером. Проверьте URL и что сервер запущен.",
+  "auth.extension.errorServerUrlDeniedByPolicy": "Этот URL сервера запрещён управляемой политикой организации.",
   "auth.extension.signingInContinue": "Продолжить",
   "auth.extension.signingInBack": "Назад",
   "auth.extension.hostModeLabel": "Хостинг",

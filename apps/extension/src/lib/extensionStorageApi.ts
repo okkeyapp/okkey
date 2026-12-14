@@ -21,6 +21,7 @@ type ExtensionApiRoot = {
   storage?: {
     local?: StorageAreaLike;
     session?: StorageAreaLike;
+    managed?: StorageAreaLike;
   };
 };
 
@@ -36,7 +37,7 @@ function apiCandidates(): ExtensionApiRoot[] {
   return out;
 }
 
-function resolveArea(kind: "local" | "session"): StorageAreaLike | null {
+function resolveArea(kind: "local" | "session" | "managed"): StorageAreaLike | null {
   for (const api of apiCandidates()) {
     const area = api.storage?.[kind];
     if (area && typeof area.get === "function") {
@@ -52,4 +53,9 @@ export function extensionLocalStorage(): StorageAreaLike | null {
 
 export function extensionSessionStorage(): StorageAreaLike | null {
   return resolveArea("session");
+}
+
+/** Enterprise policy area (`storage.managed` / Firefox 3rdparty). */
+export function extensionManagedStorage(): StorageAreaLike | null {
+  return resolveArea("managed");
 }

@@ -4,6 +4,8 @@
  * Select / datepicker UI inside item edit dialogs (month/year caption).
  */
 
+import { resolveSaasWebBaseUrl } from "./extensionBuildFlags.ts";
+
 export type OkkeyWebAppLocation = Pick<Location, "hostname" | "port" | "protocol" | "origin">;
 
 export type IsOkkeyWebAppOriginOptions = {
@@ -64,8 +66,18 @@ export function isOkkeyWebAppOrigin(
   }
 
   const host = (loc.hostname || "").toLowerCase();
-  if (host === "okkey.app" || host.endsWith(".okkey.app")) {
-    return true;
+  // Store builds recognize the SaaS web app by host. Isolated builds omit this
+  // path so the packaged bundle has no working dependency on the SaaS host.
+  const saasOrigin = resolveSaasWebBaseUrl();
+  if (saasOrigin) {
+    try {
+      const saasHost = new URL(saasOrigin).hostname.toLowerCase();
+      if (host === saasHost || host.endsWith(`.${saasHost}`)) {
+        return true;
+      }
+    } catch {
+      /* ignore */
+    }
   }
 
   // Local Vite web (default apps/web) — extension must not overlay vault UI.

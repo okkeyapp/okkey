@@ -86,6 +86,8 @@
     "build:extension": "yarn --cwd apps/extension build",
     "build:extension:chromium": "yarn --cwd apps/extension build:chromium",
     "build:extension:firefox": "yarn --cwd apps/extension build:firefox",
+    "build:extension:isolated": "yarn --cwd apps/extension build:isolated",
+    "build:extension:firefox:selfhost": "yarn --cwd apps/extension build:firefox:selfhost",
     "zip:extension:chromium": "yarn --cwd apps/extension zip:chromium",
     "zip:extension:firefox": "yarn --cwd apps/extension zip:firefox",
     "zip:extension:store": "yarn --cwd apps/extension zip:store",
