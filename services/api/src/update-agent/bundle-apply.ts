@@ -17,6 +17,10 @@ export async function applyVerifiedOfflineBundle(input: {
   coreVersionHint: string;
   runCosign?: CosignRunner;
   verifiedDigests?: VerifiedImageDigests;
+  /** Raw air-gap zip bytes used to stage cosign offline material when present. */
+  bundleZip?: Buffer;
+  cosignOfflineRoot?: string;
+  processEnv?: NodeJS.ProcessEnv;
 }): Promise<void> {
   await applyVerifiedCorePackage({
     payload: input.bundle.core,
@@ -26,6 +30,9 @@ export async function applyVerifiedOfflineBundle(input: {
     isolated: input.isolated,
     runCosign: input.runCosign,
     verifiedDigests: input.verifiedDigests,
+    bundleZip: input.bundleZip,
+    cosignOfflineRoot: input.cosignOfflineRoot,
+    processEnv: input.processEnv,
   });
   try {
     await applyVerifiedEnterprisePackage({
@@ -37,6 +44,9 @@ export async function applyVerifiedOfflineBundle(input: {
       coreVersionHint: input.coreVersionHint,
       runCosign: input.runCosign,
       verifiedDigests: input.verifiedDigests,
+      bundleZip: input.bundleZip,
+      cosignOfflineRoot: input.cosignOfflineRoot,
+      processEnv: input.processEnv,
     });
   } catch (error) {
     throw partialBundleFailure(input.bundle.core.version, input.bundle.enterprise.version, error);

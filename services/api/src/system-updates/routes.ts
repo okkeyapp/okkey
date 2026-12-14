@@ -1,12 +1,14 @@
 import type { IncomingMessage } from "node:http";
+import { readFile } from "node:fs/promises";
 
 import type { ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
-import { HttpRequestError, json, readJsonBody, readJsonBodyLimited, type RouteHandler } from "../http.ts";
+import { getHeader, HttpRequestError, json, readJsonBody, readJsonBodyLimited, type RouteHandler } from "../http.ts";
 import { isSystemUpdateError } from "./errors.ts";
 import { BUNDLE_MAX_APPLY_BODY_BYTES } from "./offline-bundle.ts";
 import type { UpdateComponent } from "./package-format.ts";
 import type { SystemUpdateService } from "./service.ts";
+import { streamRequestBodyToTempFile } from "./stream-archive-upload.ts";
 
 type ResolveUserId = (req: IncomingMessage) => Promise<string | null>;
 
@@ -108,6 +110,40 @@ export function registerSystemUpdateRoutes(
     }
   });
 
+  /**
+   * Stream a raw offline release zip (application/zip) to a temp file, then
+   * forward it to the update agent. Body ceiling is the air-gap archive limit.
+   */
+  route("POST", "/system/updates/apply-archive", async (ctx) => {
+    if (hideInSaas(config, ctx)) {
+      return;
+    }
+    const userId = await resolveUserId(ctx.req);
+    if (!userId) {
+      json(ctx.res, 401, errorBody("AUTH_REQUIRED", "auth required", ctx.requestId));
+      return;
+    }
+    let staged: Awaited<ReturnType<typeof streamRequestBodyToTempFile>> | null = null;
+    try {
+      assertArchiveContentType(getHeader(ctx.req, "content-type"));
+      staged = await streamRequestBodyToTempFile(ctx.req);
+      // Prefer path forwarding so the API does not hold the whole zip when the agent can stream it.
+      // For small staged files used in tests, Buffer is fine either way.
+      const archive =
+        staged.byteLength <= 8_000_000
+          ? await readFile(staged.path)
+          : { path: staged.path };
+      const job = await service.applyArchive(userId, archive);
+      json(ctx.res, 202, { job });
+    } catch (error) {
+      writeUpdateError(ctx, error);
+    } finally {
+      if (staged) {
+        await staged.cleanup();
+      }
+    }
+  });
+
   route("GET", "/system/updates/jobs/:jobId", async (ctx) => {
     if (hideInSaas(config, ctx)) {
       return;
@@ -137,6 +173,22 @@ export function registerSystemUpdateRoutes(
       writeUpdateError(ctx, error);
     }
   });
+}
+
+function assertArchiveContentType(contentType: string | undefined): void {
+  const value = (contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (
+    value === "application/zip" ||
+    value === "application/octet-stream" ||
+    value === "application/x-zip-compressed"
+  ) {
+    return;
+  }
+  throw new HttpRequestError(
+    400,
+    "PACKAGE_INVALID",
+    "Offline archive upload requires Content-Type application/zip (or application/octet-stream)",
+  );
 }
 
 function hideInSaas(

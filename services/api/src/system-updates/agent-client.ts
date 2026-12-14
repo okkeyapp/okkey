@@ -1,3 +1,7 @@
+import { createReadStream } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import { Readable } from "node:stream";
+
 import { SystemUpdateError } from "./errors.ts";
 import type { RegistryAccessHint, RegistryPullCredentials } from "./package-format.ts";
 import type { UpdateAgentClient, UpdateJob } from "./service.ts";
@@ -30,7 +34,10 @@ export function createHttpUpdateAgentClient(options: {
             }
           : document;
       try {
-        const job = await request(baseUrl, token, fetchImpl, "POST", "/v1/jobs", body);
+        const job = await request(baseUrl, token, fetchImpl, "POST", "/v1/jobs", {
+          kind: "json",
+          body,
+        });
         return redactJob(job, credentials);
       } catch (error) {
         if (credentials && error instanceof SystemUpdateError) {
@@ -38,6 +45,15 @@ export function createHttpUpdateAgentClient(options: {
         }
         throw error;
       }
+    },
+    async startArchive(archive: Buffer | { path: string }): Promise<UpdateJob> {
+      const prepared = await prepareArchiveBody(archive);
+      return request(baseUrl, token, fetchImpl, "POST", "/v1/jobs", {
+        kind: "zip",
+        body: prepared.body,
+        contentLength: prepared.contentLength,
+        timeoutMs: 600_000,
+      });
     },
     async get(jobId: string): Promise<UpdateJob | null> {
       try {
@@ -61,6 +77,13 @@ export function unavailableUpdateAgent(): UpdateAgentClient {
         "The update agent is not available. Nothing was applied",
       );
     },
+    async startArchive(): Promise<UpdateJob> {
+      throw new SystemUpdateError(
+        503,
+        "UPDATE_AGENT_UNAVAILABLE",
+        "The update agent is not available. Nothing was applied",
+      );
+    },
     async get(): Promise<UpdateJob | null> {
       throw new SystemUpdateError(
         503,
@@ -71,13 +94,35 @@ export function unavailableUpdateAgent(): UpdateAgentClient {
   };
 }
 
+type AgentRequestBody =
+  | { kind: "json"; body: unknown }
+  | { kind: "zip"; body: BodyInit; contentLength?: number; timeoutMs?: number };
+
+async function prepareArchiveBody(
+  archive: Buffer | { path: string },
+): Promise<{ body: BodyInit; contentLength?: number }> {
+  if (Buffer.isBuffer(archive)) {
+    return { body: archive, contentLength: archive.length };
+  }
+  const info = await stat(archive.path);
+  // Prefer a Buffer for modest archives so fetch does not need duplex streaming.
+  // Large release zips stream from disk.
+  if (info.size <= 8_000_000) {
+    const bytes = await readFile(archive.path);
+    return { body: bytes, contentLength: bytes.length };
+  }
+  const nodeStream = createReadStream(archive.path);
+  const webStream = Readable.toWeb(nodeStream) as unknown as ReadableStream;
+  return { body: webStream, contentLength: info.size };
+}
+
 async function request(
   baseUrl: string,
   token: string,
   fetchImpl: typeof fetch,
   method: "GET" | "POST",
   path: string,
-  body?: unknown,
+  body?: AgentRequestBody,
 ): Promise<UpdateJob> {
   if (!baseUrl || !token) {
     throw new SystemUpdateError(
@@ -88,16 +133,32 @@ async function request(
   }
   let response: Response;
   try {
-    response = await fetchImpl(`${baseUrl}${path}`, {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+    };
+    let requestBody: BodyInit | undefined;
+    const init: RequestInit = {
       method,
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${token}`,
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
-    });
+      headers,
+      signal: AbortSignal.timeout(body?.kind === "zip" ? (body.timeoutMs ?? 600_000) : 20_000),
+    };
+    if (body?.kind === "json") {
+      headers["Content-Type"] = "application/json";
+      requestBody = JSON.stringify(body.body);
+    } else if (body?.kind === "zip") {
+      headers["Content-Type"] = "application/zip";
+      if (body.contentLength !== undefined) {
+        headers["Content-Length"] = String(body.contentLength);
+      }
+      requestBody = body.body;
+      // Node fetch requires duplex when the body is a stream.
+      if (typeof requestBody === "object" && requestBody !== null && "getReader" in (requestBody as object)) {
+        (init as RequestInit & { duplex?: string }).duplex = "half";
+      }
+    }
+    init.body = requestBody;
+    response = await fetchImpl(`${baseUrl}${path}`, init);
   } catch {
     throw new SystemUpdateError(
       503,

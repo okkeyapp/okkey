@@ -1,9 +1,11 @@
 import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
 import { isSystemUpdateError, SystemUpdateError } from "../system-updates/errors.ts";
 import {
   BUNDLE_MAX_DOCUMENT_BYTES,
+  airgapZipLimits,
   isOfflineBundleDocument,
   verifyOfflineBundle,
   type VerifiedOfflineBundle,
@@ -17,6 +19,7 @@ import {
   type RegistryPullCredentials,
 } from "../system-updates/package-format.ts";
 import type { UpdateComponentResult, UpdateJob } from "../system-updates/service.ts";
+import { streamRequestBodyToTempFile } from "../system-updates/stream-archive-upload.ts";
 import { applyVerifiedCorePackage, nodeEnvFileEngine, type UpdateApplyEngine } from "./apply.ts";
 import { applyVerifiedOfflineBundle } from "./bundle-apply.ts";
 import type { CosignRunner, VerifiedImageDigests } from "./cosign-verify.ts";
@@ -59,7 +62,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
   const engine = nodeEnvFileEngine(options.engine);
   const baseLog = options.logger ?? createUpdateAgentLogger();
 
-  async function readBody(req: IncomingMessage): Promise<unknown> {
+  async function readJsonBody(req: IncomingMessage): Promise<unknown> {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req) {
@@ -80,7 +83,27 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     }
   }
 
-  async function execute(job: StoredJob, document: unknown): Promise<void> {
+  async function readZipBody(req: IncomingMessage): Promise<Buffer> {
+    const staged = await streamRequestBodyToTempFile(req, {
+      maxBytes: airgapZipLimits().maxArchiveBytes,
+    });
+    try {
+      return await readFile(staged.path);
+    } finally {
+      await staged.cleanup();
+    }
+  }
+
+  function isZipContentType(req: IncomingMessage): boolean {
+    const value = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    return (
+      value === "application/zip" ||
+      value === "application/octet-stream" ||
+      value === "application/x-zip-compressed"
+    );
+  }
+
+  async function execute(job: StoredJob, document: unknown, bundleZip?: Buffer): Promise<void> {
     job.status = "verifying";
     job.progress = 15;
     let registryCredentials: RegistryPullCredentials | undefined;
@@ -94,8 +117,8 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
       return;
     }
     let secrets = credentialSecrets(registryCredentials);
-    if (isOfflineBundleDocument(document)) {
-      await executeBundle(job, document);
+    if (bundleZip || isOfflineBundleDocument(document)) {
+      await executeBundle(job, bundleZip ?? document, bundleZip);
       return;
     }
     const claimed = claimedPackageComponent(document);
@@ -174,7 +197,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     }
   }
 
-  async function executeBundle(job: StoredJob, document: unknown): Promise<void> {
+  async function executeBundle(job: StoredJob, document: unknown, bundleZip?: Buffer): Promise<void> {
     if (!normalizePublicKey(options.publicKeyPem)) {
       fail(
         job,
@@ -199,10 +222,14 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     }
     let bundle: VerifiedOfflineBundle;
     try {
-      bundle = verifyOfflineBundle(document, {
-        corePublicKeyPem: options.publicKeyPem,
-        enterprisePublicKeyPem: options.enterprisePublicKeyPem ?? "",
-      });
+      bundle = verifyOfflineBundle(
+        bundleZip ?? document,
+        {
+          corePublicKeyPem: options.publicKeyPem,
+          enterprisePublicKeyPem: options.enterprisePublicKeyPem ?? "",
+        },
+        bundleZip ? airgapZipLimits() : undefined,
+      );
     } catch (error) {
       fail(job, error, "VERIFICATION_INTERRUPTED");
       return;
@@ -227,6 +254,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
         coreVersionHint: options.coreVersion ?? "",
         runCosign: options.runCosign,
         verifiedDigests: options.verifiedDigests,
+        bundleZip,
       });
       report[0] = { component: "okkey", version: bundle.core.version, applied: true };
       report[1] = { component: "enterprise", version: bundle.enterprise.version, applied: true };
@@ -320,7 +348,14 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           });
           return;
         }
-        const document = await readBody(req);
+        let document: unknown;
+        let bundleZip: Buffer | undefined;
+        if (isZipContentType(req)) {
+          bundleZip = await readZipBody(req);
+          document = bundleZip;
+        } else {
+          document = await readJsonBody(req);
+        }
         const job: StoredJob = {
           id: randomUUID(),
           status: "verifying",
@@ -331,7 +366,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
         };
         jobs.set(job.id, job);
         active = true;
-        void execute(job, document).finally(() => {
+        void execute(job, document, bundleZip).finally(() => {
           active = false;
         });
         send(res, 202, { job: publicJob(job) });

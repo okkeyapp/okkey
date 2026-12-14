@@ -12,17 +12,21 @@ import {
   BUNDLE_CORE_PATH,
   BUNDLE_ENTERPRISE_PATH,
   BUNDLE_MANIFEST_PATH,
+  BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES,
   BUNDLE_MAX_APPLY_BODY_BYTES,
   BUNDLE_MAX_ARCHIVE_BYTES,
   BUNDLE_MAX_DOCUMENT_BYTES,
   buildOfflineBundle,
+  resolveAirgapArchiveMaxBytes,
   verifyOfflineBundle,
   writeZip,
 } from "../src/system-updates/offline-bundle.ts";
 import {
+  OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES,
   OFFLINE_BUNDLE_MAX_APPLY_BODY_BYTES,
   OFFLINE_BUNDLE_MAX_ARCHIVE_BYTES,
   OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES,
+  OFFLINE_BUNDLE_NGINX_AIRGAP_CLIENT_MAX_BODY_SIZE_MB,
   OFFLINE_BUNDLE_NGINX_CLIENT_MAX_BODY_SIZE_MB,
 } from "@okkey/types";
 import {
@@ -102,12 +106,22 @@ function bundleDocument(core: Buffer, enterprise: Buffer) {
 
 test("archive and body limits stay aligned with the shared UI/server constants", () => {
   assert.equal(BUNDLE_MAX_ARCHIVE_BYTES, OFFLINE_BUNDLE_MAX_ARCHIVE_BYTES);
+  assert.equal(BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES, OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES);
   assert.equal(BUNDLE_MAX_DOCUMENT_BYTES, OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES);
   assert.equal(BUNDLE_MAX_APPLY_BODY_BYTES, OFFLINE_BUNDLE_MAX_APPLY_BODY_BYTES);
   assert.equal(BUNDLE_MAX_DOCUMENT_BYTES, 4 * Math.ceil(BUNDLE_MAX_ARCHIVE_BYTES / 3) + 2048);
   assert.equal(BUNDLE_MAX_APPLY_BODY_BYTES, BUNDLE_MAX_DOCUMENT_BYTES + 512);
   assert.ok(OFFLINE_BUNDLE_NGINX_CLIENT_MAX_BODY_SIZE_MB * 1024 * 1024 >= BUNDLE_MAX_APPLY_BODY_BYTES);
   assert.ok(OFFLINE_BUNDLE_NGINX_CLIENT_MAX_BODY_SIZE_MB <= 4);
+  assert.ok(
+    OFFLINE_BUNDLE_NGINX_AIRGAP_CLIENT_MAX_BODY_SIZE_MB * 1024 * 1024 >=
+      OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES,
+  );
+  assert.equal(resolveAirgapArchiveMaxBytes({}), BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES);
+  assert.equal(
+    resolveAirgapArchiveMaxBytes({ OKKEY_OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES: "4096" }),
+    4096,
+  );
 
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   for (const relative of [
@@ -115,6 +129,12 @@ test("archive and body limits stay aligned with the shared UI/server constants",
     "deploy/docker/proxy/nginx/conf.d/okkey-compat.conf.template",
   ]) {
     const template = readFileSync(path.join(repoRoot, relative), "utf8");
+    assert.match(
+      template,
+      new RegExp(
+        String.raw`location = /system/updates/apply-archive \{[\s\S]*?client_max_body_size ${OFFLINE_BUNDLE_NGINX_AIRGAP_CLIENT_MAX_BODY_SIZE_MB}m;`,
+      ),
+    );
     assert.match(
       template,
       new RegExp(

@@ -1,5 +1,7 @@
 import {
+  OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES,
   OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES,
+  isOfflineArchiveUploadTooLarge,
   isOfflineUploadTooLarge,
 } from "@okkey/types";
 
@@ -12,10 +14,13 @@ export const OFFLINE_ARCHIVE_EXTENSIONS = [".okbundle", ".zip"] as const;
 export const OFFLINE_PACKAGE_EXTENSIONS = ["okpkg", "json", "okbundle", "zip"] as const;
 
 /**
- * Upper bound for one offline package or archive in the file field.
+ * Upper bound for one offline package JSON document in the file field.
  * Matches the server document / apply-body ceiling from `@okkey/types`.
  */
 export const OFFLINE_PACKAGE_MAX_SIZE_BYTES = OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES;
+
+/** Upper bound for a streamed offline release zip (air-gap path). */
+export const OFFLINE_ARCHIVE_MAX_SIZE_BYTES = OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES;
 
 export const OFFLINE_FILE_ACCEPT =
   ".okpkg,.json,.okbundle,.zip,application/json,application/zip";
@@ -32,8 +37,13 @@ export type OfflinePackageChoice = {
 export type OfflineArchiveChoice = {
   kind: "archive";
   fileName: string;
-  /** Parsed JSON body, present when the archive file itself is JSON. */
+  /** Parsed JSON body, present when the archive file itself is JSON or a small wrapped zip. */
   document: unknown | null;
+  /**
+   * When true, upload the original File via `POST /system/updates/apply-archive`
+   * instead of posting a JSON document.
+   */
+  streamUpload?: boolean;
 };
 
 export type OfflineInvalidChoice = {
@@ -48,8 +58,14 @@ export function isCombinedArchiveName(fileName: string): boolean {
   return OFFLINE_ARCHIVE_EXTENSIONS.some((extension) => lower.endsWith(extension));
 }
 
-/** Reject oversized offline uploads before reading or posting them. */
-export function offlineFileExceedsSizeLimit(file: { size: number }): boolean {
+/**
+ * Reject oversized offline uploads before reading or posting them.
+ * Combined archives use the air-gap ceiling; signed JSON packages use the document ceiling.
+ */
+export function offlineFileExceedsSizeLimit(file: { name: string; size: number }): boolean {
+  if (isCombinedArchiveName(file.name)) {
+    return isOfflineArchiveUploadTooLarge(file.size);
+  }
   return isOfflineUploadTooLarge(file.size);
 }
 

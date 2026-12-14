@@ -1,5 +1,8 @@
 import { formatWebMessage, type WebMessageValues } from "@okkey/i18n";
-import { OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES } from "@okkey/types";
+import {
+  OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES,
+  OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES,
+} from "@okkey/types";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -563,18 +566,30 @@ describe("system update popup", () => {
     renderModal(status({ updates: [], currentVersion: "1.0.0", offlineArchiveSupported: true }));
     const input = document.getElementById("system-update-file") as HTMLInputElement;
     const file = new File(["x"], "huge.okbundle", { type: "application/zip" });
-    Object.defineProperty(file, "size", { value: OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES + 1 });
+    Object.defineProperty(file, "size", { value: OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES + 1 });
     Object.defineProperty(input, "files", { configurable: true, value: [file] });
     fireEvent.change(input);
 
     expect(
-      await screen.findByText("The offline package is larger than the allowed size."),
+      await screen.findByText(/larger than the allowed size/i),
     ).toBeInTheDocument();
-    expect(formatWebMessage("ru", "web.systemUpdate.error.PACKAGE_TOO_LARGE")).toBe(
-      "Офлайн-пакет больше допустимого размера.",
+    expect(formatWebMessage("ru", "web.systemUpdate.error.PACKAGE_TOO_LARGE")).toMatch(
+      /допустимого размера/i,
     );
     expect(applied).toHaveLength(0);
     expect(screen.queryByTestId("system-update-offline-list")).not.toBeInTheDocument();
+  });
+
+  it("rejects an oversized signed package JSON on selection", async () => {
+    renderModal(status({ updates: [], currentVersion: "1.0.0", offlineArchiveSupported: true }));
+    const input = document.getElementById("system-update-file") as HTMLInputElement;
+    const file = new File(["x"], "huge.okpkg", { type: "application/json" });
+    Object.defineProperty(file, "size", { value: OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES + 1 });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    fireEvent.change(input);
+
+    expect(await screen.findByText(/larger than the allowed size/i)).toBeInTheDocument();
+    expect(applied).toHaveLength(0);
   });
 
   it("auto-applies an uploaded zip once archive support is on", async () => {
