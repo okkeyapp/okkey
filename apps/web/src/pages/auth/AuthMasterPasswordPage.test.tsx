@@ -6,16 +6,16 @@ const {
   loginWithMasterPassword,
   completeLoginAfterEmailConfirm,
   navigate,
-  getTwoFactorStatus,
   applyAccessTokenResponse,
   navigateAfterSession,
+  decideTotpEnrollmentOffer,
 } = vi.hoisted(() => ({
   loginWithMasterPassword: vi.fn(),
   completeLoginAfterEmailConfirm: vi.fn(),
   navigate: vi.fn(),
-  getTwoFactorStatus: vi.fn(),
   applyAccessTokenResponse: vi.fn(),
   navigateAfterSession: vi.fn(async () => {}),
+  decideTotpEnrollmentOffer: vi.fn(),
 }));
 
 vi.mock("react-router-dom", async () => {
@@ -48,12 +48,6 @@ vi.mock("@okkey/crypto", () => ({
   wipeBytes: vi.fn(),
 }));
 
-vi.mock("@okkey/auth", () => ({
-  AuthClient: class {
-    getTwoFactorStatus = getTwoFactorStatus;
-  },
-}));
-
 vi.mock("../../api/client", () => ({
   createAuthenticatedCoreClient: () => ({
     getHttpClient: () => ({}),
@@ -80,6 +74,10 @@ vi.mock("../../auth/loginMethodStorage", () => ({
   writeLastLoginMethodHint: vi.fn(),
 }));
 
+vi.mock("./totpEnrollmentOffer", () => ({
+  decideTotpEnrollmentOffer,
+}));
+
 import AuthMasterPasswordPage from "./AuthMasterPasswordPage";
 
 const sessionDto = {
@@ -94,22 +92,16 @@ describe("AuthMasterPasswordPage", () => {
     loginWithMasterPassword.mockReset();
     completeLoginAfterEmailConfirm.mockReset();
     navigate.mockReset();
-    getTwoFactorStatus.mockReset();
     applyAccessTokenResponse.mockReset();
     navigateAfterSession.mockClear();
+    decideTotpEnrollmentOffer.mockReset();
     loginWithMasterPassword.mockResolvedValue({
       authStateId: "state-1",
       userExists: true,
       nextStep: "device_check",
     });
     completeLoginAfterEmailConfirm.mockResolvedValue(sessionDto);
-    getTwoFactorStatus.mockResolvedValue({
-      enabled: false,
-      backupCodesRemaining: 0,
-      backupCodesGeneratedAt: null,
-      backupCodesExportedAt: null,
-      enrollmentAllowed: true,
-    });
+    decideTotpEnrollmentOffer.mockResolvedValue("show");
   });
 
   it("sends the login key and never the master password", async () => {
@@ -132,10 +124,10 @@ describe("AuthMasterPasswordPage", () => {
     expect(body.loginKey.length).toBeGreaterThan(0);
     expect(JSON.stringify(body).includes(masterPassword)).toBe(false);
     expect(completeLoginAfterEmailConfirm).toHaveBeenCalledWith("state-1", "device_check");
-    expect(getTwoFactorStatus).toHaveBeenCalledTimes(1);
+    expect(decideTotpEnrollmentOffer).toHaveBeenCalledWith("token-1", "user-1");
   });
 
-  it("shows the authenticator offer when enrollmentAllowed is true", async () => {
+  it("shows the authenticator offer when enrollment is allowed", async () => {
     render(
       <MemoryRouter>
         <AuthMasterPasswordPage />
@@ -151,14 +143,8 @@ describe("AuthMasterPasswordPage", () => {
     expect(navigateAfterSession).not.toHaveBeenCalled();
   });
 
-  it("skips the authenticator offer when enrollmentAllowed is false", async () => {
-    getTwoFactorStatus.mockResolvedValue({
-      enabled: false,
-      backupCodesRemaining: 0,
-      backupCodesGeneratedAt: null,
-      backupCodesExportedAt: null,
-      enrollmentAllowed: false,
-    });
+  it("skips the authenticator offer when enrollment is disallowed", async () => {
+    decideTotpEnrollmentOffer.mockResolvedValue("skip");
 
     render(
       <MemoryRouter>
@@ -175,26 +161,5 @@ describe("AuthMasterPasswordPage", () => {
     });
     expect(screen.queryByText("auth.masterPassword.totpOfferTitle")).not.toBeInTheDocument();
     expect(navigateAfterSession).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows the offer when enrollmentAllowed is omitted (legacy servers)", async () => {
-    getTwoFactorStatus.mockResolvedValue({
-      enabled: false,
-      backupCodesRemaining: 0,
-      backupCodesGeneratedAt: null,
-      backupCodesExportedAt: null,
-    });
-
-    render(
-      <MemoryRouter>
-        <AuthMasterPasswordPage />
-      </MemoryRouter>,
-    );
-    fireEvent.change(screen.getByLabelText("auth.masterPassword.label"), {
-      target: { value: "correct horse battery" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "auth.masterPassword.submit" }));
-
-    expect(await screen.findByText("auth.masterPassword.totpOfferTitle")).toBeInTheDocument();
   });
 });

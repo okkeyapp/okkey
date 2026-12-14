@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiRequestError } from "@okkey/api";
-import { AuthClient } from "@okkey/auth";
 import { deriveLoginKey, initCrypto, wipeBytes } from "@okkey/crypto";
 import type { AccessTokenResponseDto } from "@okkey/types";
 import { Alert, AlertDescription, AlertTitle, Button, Input } from "@okkey/ui";
@@ -19,6 +18,7 @@ import { writeLastLoginMethodHint } from "../../auth/loginMethodStorage";
 import { useLocale } from "../../locale/LocaleContext";
 import { AUTH_EMAIL_PATH, AUTH_OTP_PATH, AUTH_TWO_FACTOR_PATH, ITEMS_PATH } from "../../routes/paths";
 import { SETTINGS_POPUP_ID, buildPopupQueryValue, popupQuerySearch } from "../../routes/popupQuery";
+import { decideTotpEnrollmentOffer } from "./totpEnrollmentOffer";
 
 function loginErrorKey(err: unknown): string {
   if (err instanceof ApiRequestError) {
@@ -30,19 +30,6 @@ function loginErrorKey(err: unknown): string {
     }
   }
   return "auth.masterPassword.errorFailed";
-}
-
-/** Treat missing/legacy status as enrollment allowed (show offer). */
-async function isTwoFactorEnrollmentAllowed(accessToken: string): Promise<boolean> {
-  try {
-    const core = createAuthenticatedCoreClient(accessToken);
-    const auth = new AuthClient(core.getHttpClient());
-    const status = await auth.getTwoFactorStatus();
-    return status.enrollmentAllowed !== false;
-  } catch {
-    // Fail open for UI: status probe must not block sign-in or hide the offer on errors.
-    return true;
-  }
 }
 
 export default function AuthMasterPasswordPage() {
@@ -114,8 +101,9 @@ export default function AuthMasterPasswordPage() {
       }
       const dto = await authClient.completeLoginAfterEmailConfirm(res.authStateId, res.nextStep);
       setMasterPassword("");
-      const enrollmentAllowed = await isTwoFactorEnrollmentAllowed(dto.access_token);
-      if (!enrollmentAllowed) {
+      // Status requires a trusted bound device; bind first, then decide (fail closed).
+      const offer = await decideTotpEnrollmentOffer(dto.access_token, dto.user_id);
+      if (offer === "skip") {
         await finishSession(dto, false);
         return;
       }

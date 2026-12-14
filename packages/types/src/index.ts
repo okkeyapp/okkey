@@ -1053,7 +1053,10 @@ export interface TwoFactorStatusResponseDto {
    * Whether the client may offer TOTP/2FA enrollment UI for this account.
    * Default `true`. A server plugin may set this to `false` (UI signal only;
    * enroll endpoints remain server-enforced). Older servers omit the field —
-   * clients should treat missing as allowed.
+   * clients should treat missing as allowed when the response succeeds.
+   * This route requires a trusted bound device; clients should request it only
+   * after bind-session / trusted register and fail closed (hide enrollment UI)
+   * on AUTH_REQUIRED or other status errors.
    */
   enrollmentAllowed?: boolean;
 }
