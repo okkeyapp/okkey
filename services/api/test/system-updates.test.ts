@@ -2844,6 +2844,56 @@ test("compose passes optional OKKEY_LICENSE_KEY to api and update-agent only", (
   assert.match(envExample, /Optional enterprise license key/i);
 });
 
+test("isolated enterprise apply never requests registry credentials even with a license key", async () => {
+  const keys = generateUpdateKeyPair();
+  const signed = signOfflinePackage(enterprisePayload(), keys.privateKeyPem);
+  const envDir = mkdtempSync(path.join(tmpdir(), "okkey-update-"));
+  const envFile = path.join(envDir, ".env");
+  writeFileSync(envFile, "OKKEY_IMAGE_TAG=1.4.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\n");
+  const calls: string[] = [];
+  const licenseKey = "license-key-isolated-must-not-fetch-507";
+  const previousLicense = process.env.OKKEY_LICENSE_KEY;
+  const previousFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  process.env.OKKEY_LICENSE_KEY = licenseKey;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    throw new Error("isolated mode must not contact the license server");
+  }) as typeof fetch;
+  try {
+    const agent = createUpdateAgent({
+      token: "secret",
+      publicKeyPem: generateUpdateKeyPair().publicKeyPem,
+      enterprisePublicKeyPem: keys.publicKeyPem,
+      isolated: true,
+      project: "okkey",
+      envFilePath: envFile,
+      engine: recordingEngine(calls, { exists: true }),
+      verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
+    });
+    const finished = await postJob(agent, {
+      ...signed,
+      registryAccess: {
+        registry: "license.okkey.io",
+        tokenUrl: "https://license.okkey.io/v1/enterprise-updates/registry-token",
+      },
+    });
+    await agent.settle();
+    assert.equal(finished.job.status, "succeeded");
+    assert.equal(fetchCalls, 0);
+    assert.equal(calls.includes("pull"), false);
+    assert.equal(calls.filter((call) => call.startsWith("replace:")).length, 3);
+    assert.equal(readFileSync(envFile, "utf8").includes("OKKEY_LICENSE_KEY="), false);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousLicense === undefined) {
+      delete process.env.OKKEY_LICENSE_KEY;
+    } else {
+      process.env.OKKEY_LICENSE_KEY = previousLicense;
+    }
+  }
+});
+
 test("enterprise apply with registryAccess and no license key fails closed", async () => {
   const keys = generateUpdateKeyPair();
   const signed = signOfflinePackage(enterprisePayload(), keys.privateKeyPem);

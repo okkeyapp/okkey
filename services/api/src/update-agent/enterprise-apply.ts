@@ -124,11 +124,15 @@ export async function applyVerifiedEnterprisePackage(input: {
   // Resolve after early guards so CORE_UPDATE_REQUIRED / missing services win first.
   // When the feed carries registryAccess, a missing OKKEY_LICENSE_KEY fails closed
   // with LICENSE_KEY_MISSING before any pull or .env rewrite.
-  const registryCredentials = await resolveEnterprisePullCredentials({
-    existing: input.registryCredentials,
-    access: input.registryAccess,
-    env: processEnv,
-  });
+  // Isolated/air-gap applies never exchange a license key for registry credentials
+  // or touch the network (TSK-507): local images + offline cosign only.
+  const registryCredentials = input.isolated
+    ? undefined
+    : await resolveEnterprisePullCredentials({
+        existing: input.registryCredentials,
+        access: input.registryAccess,
+        env: processEnv,
+      });
   const secrets = [
     ...credentialSecrets(registryCredentials),
     ...licenseKeySecrets(processEnv),

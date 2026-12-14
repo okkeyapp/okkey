@@ -160,6 +160,74 @@ test("createDockerApplyEngine caches the negotiated version and retries once on 
   );
 });
 
+test("resolveImageDigest prefers same-repo RepoDigest and ignores other-repo digests", async () => {
+  const packageImage = "ghcr.io/okkeyapp/api:1.2.0";
+  const sameRepoDigest =
+    "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const otherRepoDigest =
+    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const transport: DockerTransport = async (_method, requestPath) => {
+    if (requestPath === "/_ping") {
+      return {
+        status: 200,
+        body: "OK",
+        headers: { "Api-Version": "1.44", MinAPIVersion: "1.44" },
+      };
+    }
+    if (requestPath.includes("/images/") && requestPath.endsWith("/json")) {
+      return {
+        status: 200,
+        body: JSON.stringify({
+          Id: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          RepoDigests: [
+            `registry.proxy.example/okkey/api@${otherRepoDigest}`,
+            `ghcr.io/okkeyapp/api@${sameRepoDigest}`,
+          ],
+        }),
+      };
+    }
+    return { status: 404, body: "" };
+  };
+  const engine = createDockerApplyEngine(transport);
+  assert.equal(
+    await engine.resolveImageDigest?.(packageImage),
+    `ghcr.io/okkeyapp/api@${sameRepoDigest}`,
+  );
+});
+
+test("resolveImageDigest fails when only other-repo RepoDigests are present", async () => {
+  const packageImage = "ghcr.io/okkeyapp/api:1.2.0";
+  const otherRepoDigest =
+    "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  const transport: DockerTransport = async (_method, requestPath) => {
+    if (requestPath === "/_ping") {
+      return {
+        status: 200,
+        body: "OK",
+        headers: { "Api-Version": "1.44", MinAPIVersion: "1.44" },
+      };
+    }
+    if (requestPath.includes("/images/") && requestPath.endsWith("/json")) {
+      return {
+        status: 200,
+        body: JSON.stringify({
+          Id: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          RepoDigests: [`registry.proxy.example/okkey/api@${otherRepoDigest}`],
+        }),
+      };
+    }
+    return { status: 404, body: "" };
+  };
+  const engine = createDockerApplyEngine(transport);
+  await assert.rejects(
+    () => engine.resolveImageDigest?.(packageImage),
+    (error: unknown) =>
+      error instanceof SystemUpdateError &&
+      error.code === "APPLY_FAILED" &&
+      /RepoDigests empty/.test(error.message),
+  );
+});
+
 test("createDockerApplyEngine uses the negotiated version for container calls", async () => {
   const calls: string[] = [];
   const transport: DockerTransport = async (method, requestPath) => {
