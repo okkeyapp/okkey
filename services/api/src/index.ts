@@ -222,6 +222,9 @@ async function main(): Promise<void> {
     resolvePublicAppBaseUrl: () => mailSettings.publicAppBaseUrl(),
     emailTemplates,
     auditEvents,
+    // Same mutable list as audit: filled after enterprise plugins load.
+    enrollmentPolicyPlugins: auditPlugins,
+    log: logger,
   });
   const webauthnService = new WebAuthnService({
     redis: storage.redis,

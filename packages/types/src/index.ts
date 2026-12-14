@@ -1049,6 +1049,13 @@ export interface TwoFactorStatusResponseDto {
    * or null if never exported (factor B for account security score).
    */
   backupCodesExportedAt: string | null;
+  /**
+   * Whether the client may offer TOTP/2FA enrollment UI for this account.
+   * Default `true`. A server plugin may set this to `false` (UI signal only;
+   * enroll endpoints remain server-enforced). Older servers omit the field —
+   * clients should treat missing as allowed.
+   */
+  enrollmentAllowed?: boolean;
 }
 
 /** Account-level recovery entitlements (always includes recovery key). */

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiRequestError } from "@okkey/api";
+import { AuthClient } from "@okkey/auth";
 import { deriveLoginKey, initCrypto, wipeBytes } from "@okkey/crypto";
 import type { AccessTokenResponseDto } from "@okkey/types";
 import { Alert, AlertDescription, AlertTitle, Button, Input } from "@okkey/ui";
@@ -31,6 +32,19 @@ function loginErrorKey(err: unknown): string {
   return "auth.masterPassword.errorFailed";
 }
 
+/** Treat missing/legacy status as enrollment allowed (show offer). */
+async function isTwoFactorEnrollmentAllowed(accessToken: string): Promise<boolean> {
+  try {
+    const core = createAuthenticatedCoreClient(accessToken);
+    const auth = new AuthClient(core.getHttpClient());
+    const status = await auth.getTwoFactorStatus();
+    return status.enrollmentAllowed !== false;
+  } catch {
+    // Fail open for UI: status probe must not block sign-in or hide the offer on errors.
+    return true;
+  }
+}
+
 export default function AuthMasterPasswordPage() {
   const { t } = useLocale();
   const navigate = useNavigate();
@@ -54,11 +68,8 @@ export default function AuthMasterPasswordPage() {
     }
   }, [email, emailChallengeId, navigate]);
 
-  async function finishSession(openTwoFactor: boolean) {
-    if (!pendingSession) {
-      return;
-    }
-    applyAccessTokenResponse(pendingSession);
+  async function finishSession(session: AccessTokenResponseDto, openTwoFactor: boolean) {
+    applyAccessTokenResponse(session);
     writeLastLoginMethodHint({ email, primary: "email" });
     clearPendingVaultBundle();
     if (await completeExtensionAuthHandoffIfPending()) {
@@ -74,7 +85,7 @@ export default function AuthMasterPasswordPage() {
       navigate(capsuleReturnUrl, { replace: true });
       return;
     }
-    const core = createAuthenticatedCoreClient(pendingSession.access_token);
+    const core = createAuthenticatedCoreClient(session.access_token);
     await navigateAfterSession(core, navigate);
   }
 
@@ -103,6 +114,11 @@ export default function AuthMasterPasswordPage() {
       }
       const dto = await authClient.completeLoginAfterEmailConfirm(res.authStateId, res.nextStep);
       setMasterPassword("");
+      const enrollmentAllowed = await isTwoFactorEnrollmentAllowed(dto.access_token);
+      if (!enrollmentAllowed) {
+        await finishSession(dto, false);
+        return;
+      }
       setPendingSession(dto);
     } catch (err) {
       setError(t(loginErrorKey(err)));
@@ -123,10 +139,20 @@ export default function AuthMasterPasswordPage() {
         logo={<OkkeyLogoMark className="h-[60px] w-[61px]" />}
       >
         <div className="flex w-full flex-col gap-3">
-          <Button type="button" variant="default" className="w-full" onClick={() => void finishSession(true)}>
+          <Button
+            type="button"
+            variant="default"
+            className="w-full"
+            onClick={() => void finishSession(pendingSession, true)}
+          >
             {t("auth.masterPassword.totpOfferEnable")}
           </Button>
-          <Button type="button" variant="outline" className="w-full" onClick={() => void finishSession(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => void finishSession(pendingSession, false)}
+          >
             {t("auth.masterPassword.totpOfferSkip")}
           </Button>
         </div>
