@@ -250,6 +250,8 @@ export {
 
 export { default as ItemRecordFavicon, isLoginItemCategory, LazyItemRecordFavicon } from "./items/ItemRecordFavicon.js";
 
+export { default as LostItemLinkFavicon } from "./items/LostItemLinkFavicon.js";
+
 export {
   ItemRecordFaviconField,
   ItemRecordFaviconUploadControl,
