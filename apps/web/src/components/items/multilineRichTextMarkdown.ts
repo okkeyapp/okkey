@@ -26,26 +26,52 @@ export function encodeMarkdownBlankLines(markdown: string): string {
 /**
  * Inverse of {@link encodeMarkdownBlankLines}: restore plain blank lines from
  * nbsp-only paragraph markers produced while editing / serializing.
+ *
+ * Implemented without nested regex quantifiers (avoids ReDoS / CodeQL alerts).
  */
 export function decodeMarkdownBlankLines(markdown: string): string {
   if (!markdown) {
     return markdown;
   }
 
-  // Fully wrapped markers: "\n\n\u00a0\n\n" (+ repeats) → extra blank lines.
-  let result = markdown.replace(/(?:\n\n(?:\u00a0|\u00A0))+\n\n/g, (match) => {
-    const count = (match.match(/\u00a0|\u00A0/g) ?? []).length;
-    return "\n".repeat(count + 2);
-  });
+  const parts = markdown.split("\n\n");
+  let start = 0;
+  let end = parts.length;
 
-  // Trailing markers without a following paragraph break (common TipTap empty para).
-  result = result.replace(/(?:\n\n(?:\u00a0|\u00A0))+$/g, "");
+  while (start < end && isEmptyParagraphText(parts[start] ?? "")) {
+    start += 1;
+  }
+  while (end > start && isEmptyParagraphText(parts[end - 1] ?? "")) {
+    end -= 1;
+  }
 
-  // Leading markers before the first real paragraph.
-  result = result.replace(/^(?:(?:\u00a0|\u00A0)\n\n)+/g, "");
-  result = result.replace(/^(?:\n\n(?:\u00a0|\u00A0))+/g, "");
+  if (start >= end) {
+    return "";
+  }
 
-  return result;
+  let out = parts[start] ?? "";
+  let index = start + 1;
+  while (index < end) {
+    const part = parts[index] ?? "";
+    if (isEmptyParagraphText(part)) {
+      let markers = 0;
+      while (index < end && isEmptyParagraphText(parts[index] ?? "")) {
+        markers += 1;
+        index += 1;
+      }
+      // K marker / blank parts between content → K extra newlines beyond `\n\n`.
+      out += "\n".repeat(markers + 2);
+      if (index < end) {
+        out += parts[index] ?? "";
+        index += 1;
+      }
+      continue;
+    }
+    out += `\n\n${part}`;
+    index += 1;
+  }
+
+  return out;
 }
 
 /**
