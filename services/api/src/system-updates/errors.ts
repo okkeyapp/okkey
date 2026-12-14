@@ -2,12 +2,17 @@
 export class SystemUpdateError extends Error {
   readonly code: string;
   readonly statusCode: number;
+  /** Optional machine-readable apply/rollback stage (backward-compatible). */
+  readonly stage?: string;
 
-  constructor(statusCode: number, code: string, message: string) {
+  constructor(statusCode: number, code: string, message: string, stage?: string) {
     super(message);
     this.name = "SystemUpdateError";
     this.statusCode = statusCode;
     this.code = code;
+    if (stage) {
+      this.stage = stage;
+    }
   }
 }
 

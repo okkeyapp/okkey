@@ -13,6 +13,7 @@ import {
   mentionsRestoreOutcome,
   replaceFailureMessage,
   setEnvValue,
+  stripRestoreOutcome,
   type ServiceContainer,
   type UpdateApplyEngine,
 } from "./apply.ts";
@@ -26,6 +27,7 @@ import {
   type VerifiedImageDigests,
 } from "./cosign-verify.ts";
 import { LICENSE_KEY_ENV, resolveEnterprisePullCredentials } from "./license-registry-token.ts";
+import { createUpdateAgentLogger, type UpdateAgentLogger } from "./log.ts";
 import { credentialSecrets, scrubSecrets } from "./registry-auth.ts";
 
 type EnterpriseTarget = {
@@ -77,7 +79,9 @@ export async function applyVerifiedEnterprisePackage(input: {
   /** Optional air-gap zip bytes to stage cosign material from (TSK-317). */
   bundleZip?: Buffer;
   processEnv?: NodeJS.ProcessEnv;
+  logger?: UpdateAgentLogger;
 }): Promise<void> {
+  const log = input.logger ?? createUpdateAgentLogger();
   if (input.payload.component !== "enterprise") {
     throw new SystemUpdateError(400, "PACKAGE_INVALID", "Package is not an enterprise update");
   }
@@ -135,6 +139,11 @@ export async function applyVerifiedEnterprisePackage(input: {
   ];
   const previousEnv = await input.engine.readEnvFile(input.envFilePath);
 
+  log.log("download", "starting enterprise image download or local check", {
+    component: "enterprise",
+    version: input.payload.version,
+    isolated: input.isolated,
+  });
   for (const target of targets) {
     if (input.isolated) {
       if (!(await input.engine.imageExists(target.image))) {
@@ -142,6 +151,7 @@ export async function applyVerifiedEnterprisePackage(input: {
           400,
           "APPLY_FAILED",
           `Image ${target.image} is not present locally, and isolated mode will not download it`,
+          "download",
         );
       }
     } else {
@@ -167,6 +177,9 @@ export async function applyVerifiedEnterprisePackage(input: {
         })
       : { material: undefined, cleanup: async () => {} };
   try {
+    log.log("signature_verify", "verifying image signatures with cosign", {
+      component: "enterprise",
+    });
     const digests =
       input.verifiedDigests ??
       (await verifyPackageImageSignatures({
@@ -180,6 +193,10 @@ export async function applyVerifiedEnterprisePackage(input: {
         offlineMaterial: prepared.material,
         processEnv,
       }));
+    log.log("signature_verify", "image signature verification succeeded", {
+      component: "enterprise",
+      images: Object.keys(digests).length,
+    });
 
     let envWritten = false;
     const replaced: Array<{ rollback: () => Promise<void>; commit: () => Promise<void> }> = [];
@@ -221,8 +238,17 @@ export async function applyVerifiedEnterprisePackage(input: {
           // The new containers are already running. A parked container can be removed later.
         }
       }
+      log.log("success", "enterprise package apply succeeded", {
+        component: "enterprise",
+        version: input.payload.version,
+      });
     } catch (error) {
       const rollbackLeftovers: string[] = [];
+      if (replaced.length > 0) {
+        log.log("rollback_start", "rolling back replaced enterprise services", {
+          count: replaced.length,
+        });
+      }
       for (const item of [...replaced].reverse()) {
         try {
           await item.rollback();
@@ -244,27 +270,47 @@ export async function applyVerifiedEnterprisePackage(input: {
               "Apply failed and the previous enterprise image tags could not be restored",
               secrets,
             ),
+            "rollback",
           );
         }
       }
+      if (replaced.length > 0 || envWritten) {
+        log.log(
+          "rollback_result",
+          rollbackLeftovers.length === 0 && envRestored
+            ? "enterprise rollback finished"
+            : "enterprise rollback incomplete",
+          { leftovers: rollbackLeftovers.length, envRestored },
+          rollbackLeftovers.length === 0 && envRestored ? "info" : "error",
+        );
+      }
       const restoreFailed = rollbackLeftovers.length > 0 || !envRestored;
       if (error instanceof SystemUpdateError) {
+        if (restoreFailed) {
+          throw new SystemUpdateError(
+            error.statusCode,
+            error.code,
+            scrubSecrets(
+              `${stripRestoreOutcome(error.message)}. The previous version could not be restored (${rollbackLeftovers.join("; ") || "enterprise image tags"})`,
+              secrets,
+            ),
+            error.stage ?? "rollback",
+          );
+        }
         if (mentionsRestoreOutcome(error.message)) {
           throw new SystemUpdateError(
             error.statusCode,
             error.code,
             scrubSecrets(error.message, secrets),
+            error.stage,
           );
         }
-        const suffix = restoreFailed
-          ? `. The previous version could not be restored (${rollbackLeftovers.join("; ") || "enterprise image tags"})`
-          : envWritten
-            ? ". The previous version was restored"
-            : "";
+        const suffix = envWritten ? ". The previous version was restored." : "";
         throw new SystemUpdateError(
           error.statusCode,
           error.code,
           scrubSecrets(`${error.message}${suffix}`, secrets),
+          error.stage,
         );
       }
       const message = error instanceof Error ? error.message : "apply failed";
@@ -276,12 +322,13 @@ export async function applyVerifiedEnterprisePackage(input: {
             `Apply failed (${message}). The previous version could not be restored (${rollbackLeftovers.join("; ") || "enterprise image tags"})`,
             secrets,
           ),
+          "rollback",
         );
       }
       const restored = envWritten
         ? `Apply failed (${message}). The previous version was restored`
         : `Apply failed (${message})`;
-      throw new SystemUpdateError(500, "APPLY_FAILED", scrubSecrets(restored, secrets));
+      throw new SystemUpdateError(500, "APPLY_FAILED", scrubSecrets(restored, secrets), "failure");
     }
   } finally {
     await prepared.cleanup();

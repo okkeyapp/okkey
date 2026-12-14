@@ -112,6 +112,8 @@ export type UpdateJob = {
   toVersion: string;
   errorCode?: string;
   errorMessage?: string;
+  /** Optional machine-readable stage when the job failed (e.g. replace, pull). */
+  errorStage?: string;
   /** Set for an offline bundle. Core is first. */
   components?: UpdateComponentResult[];
   /** Final scope and versions. Set when the job succeeds or ends as a partial bundle. */

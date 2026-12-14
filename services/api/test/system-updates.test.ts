@@ -1839,7 +1839,7 @@ test("docker apply talks to the engine socket and rolls back a failed create", a
         "ghcr.io/okkeyapp/api:1.1.0",
         { OKKEY_VERSION: "1.1.0" },
       ),
-    /could not create/,
+    /Failed to replace the api service.*previous version was restored/,
   );
   assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1-okkey-prev")));
   assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1")));
@@ -2302,7 +2302,14 @@ test("docker apply rolls back when the new enterprise container does not become 
         { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
         { requireHealthy: true },
       ),
-    /did not become healthy/,
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /previous version was restored/);
+      assert.equal(error.stage, "health_wait");
+      assert.equal(error.message.includes("/containers/"), false);
+      return true;
+    },
   );
   assert.equal(inspects, 1);
   assert.ok(calls.some((call) => call.includes("DELETE") && call.includes("new-id")));
@@ -2426,9 +2433,10 @@ test("docker replace restores the previous container when stop fails", async () 
     (error: unknown) => {
       assert.ok(error instanceof SystemUpdateError);
       assert.equal(error.code, "APPLY_FAILED");
-      assert.match(error.message, /stop/);
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /previous version was restored/);
+      assert.equal(error.message.includes("/containers/"), false);
       assert.equal(error.message.includes("could not be restored"), false);
-      assert.equal(error.message.includes("was restored"), false);
       return true;
     },
   );
@@ -2455,7 +2463,9 @@ test("docker replace restores the previous container when rename fails", async (
     (error: unknown) => {
       assert.ok(error instanceof SystemUpdateError);
       assert.equal(error.code, "APPLY_FAILED");
-      assert.match(error.message, /rename/);
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /previous version was restored/);
+      assert.equal(error.message.includes("/containers/"), false);
       assert.equal(error.message.includes("could not be restored"), false);
       return true;
     },
@@ -2482,7 +2492,9 @@ test("docker replace restores the previous container when start of the new conta
     (error: unknown) => {
       assert.ok(error instanceof SystemUpdateError);
       assert.equal(error.code, "APPLY_FAILED");
-      assert.match(error.message, /start/);
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /previous version was restored/);
+      assert.equal(error.message.includes("/containers/"), false);
       assert.equal(error.message.includes("could not be restored"), false);
       return true;
     },
@@ -2511,10 +2523,12 @@ test("docker replace reports when rollback itself fails after a bad start", asyn
     (error: unknown) => {
       assert.ok(error instanceof SystemUpdateError);
       assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /Failed to replace the api service/);
       assert.match(error.message, /could not be restored/);
       assert.match(error.message, /previous container remains stopped/);
       assert.equal(error.message.includes("was restored"), false);
       assert.equal(error.message.includes("old start failed"), false);
+      assert.equal(error.message.includes("/containers/"), false);
       return true;
     },
   );
