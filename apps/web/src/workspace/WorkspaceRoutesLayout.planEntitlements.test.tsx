@@ -40,7 +40,7 @@ vi.mock("@okkey-enterprise/monitoring", () => ({
 vi.mock("../auth/AuthVaultContext", () => ({
   useAuthVault: () => ({
     userId: "user-1",
-    profile: { email: "sasha@okkey.local", firstName: "Sasha", lastName: "Okkey" },
+    profile: { email: "user@example.com", firstName: "Test", lastName: "User" },
     logout: mocks.logout,
     passwordShareC: new Uint8Array(32),
     vaultKey: new Uint8Array(32),
