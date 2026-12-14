@@ -4,9 +4,15 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlanTier, WorkspaceResourcePermissionDto, WorkspaceRoleListItemDto } from "@okkey/types";
 
+import { act } from "@testing-library/react";
+
 import { LocaleProvider } from "../../../../locale/LocaleContext";
 import WorkspaceSettingsRolesSection from "./WorkspaceSettingsRolesSection";
-import { setBackendDeploymentMode } from "../../../../workspace/planEntitlements";
+import {
+  resetBackendEnterpriseModulesActiveForTests,
+  setBackendDeploymentMode,
+  setBackendEnterpriseModulesActive,
+} from "../../../../workspace/planEntitlements";
 
 const enterpriseModuleMock = vi.hoisted(() => ({
   EnterpriseRolesSection: null as ComponentType<unknown> | null,
@@ -49,6 +55,7 @@ vi.mock("../../../../auth/AuthVaultContext", () => ({
 }));
 
 beforeEach(() => {
+  resetBackendEnterpriseModulesActiveForTests();
   coreMock.listWorkspaceRoles.mockReset();
   coreMock.listWorkspaceRoles.mockImplementation(async () => ({ roles: builtInRoles }));
   coreMock.deleteWorkspaceRole.mockClear();
@@ -317,6 +324,26 @@ describe("WorkspaceSettingsRolesSection", () => {
     enterpriseModuleMock.EnterpriseRolesSection = EnterpriseReadOnlyStub as ComponentType<unknown>;
     enterpriseModuleMock.BuiltInRoleCardPopup = null;
     renderRolesSection("ENTERPRISE");
+
+    expect(screen.getByText("Enterprise roles editable")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Change your plan" })).not.toBeInTheDocument();
+  });
+
+  it("self-hosted: license probe flip unlocks custom roles without reload", async () => {
+    vi.stubEnv("VITE_DEPLOYMENT_MODE", "self_hosted");
+    setBackendDeploymentMode("self_hosted");
+    vi.stubEnv("VITE_ENTERPRISE_MODULES_ACTIVE", "true");
+    setBackendEnterpriseModulesActive(false);
+    enterpriseModuleMock.EnterpriseRolesSection = EnterpriseReadOnlyStub as ComponentType<unknown>;
+    enterpriseModuleMock.BuiltInRoleCardPopup = null;
+    renderRolesSection("FREE");
+
+    expect(screen.getByText("Enterprise roles read-only")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Change your plan" })).toHaveAttribute("href", "/settings/plan");
+
+    await act(async () => {
+      setBackendEnterpriseModulesActive(true);
+    });
 
     expect(screen.getByText("Enterprise roles editable")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Change your plan" })).not.toBeInTheDocument();

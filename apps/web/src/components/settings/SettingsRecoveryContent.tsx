@@ -39,6 +39,7 @@ import { SettingsRow } from "./SettingsRows";
 import { useSettingsPopupCacheEntry } from "./useSettingsPopupCache";
 import { getSettingsPopupCacheState } from "./settingsPopupCache";
 import accountRecoveryModule from "@okkey-enterprise/account-recovery";
+import { useWebPlanEntitlementsRevision } from "../../workspace/useWebPlanEntitlementsRevision";
 
 type SettingsRecoveryContentProps = {
   t: (messageKey: string, values?: WebMessageValues) => string;
@@ -160,6 +161,7 @@ function PaidMethodsUpsell({ t }: { t: SettingsRecoveryContentProps["t"] }) {
 }
 
 export default function SettingsRecoveryContent({ t }: SettingsRecoveryContentProps) {
+  useWebPlanEntitlementsRevision();
   const TrustedContactsSection = accountRecoveryModule.TrustedContactsSection;
   const { locale } = useLocale();
   const core = useAuthenticatedCoreClient();

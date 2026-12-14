@@ -38,6 +38,7 @@ import workspaceCapsulesModule from "@okkey-enterprise/workspace-capsules";
 import workspaceTenancyModule from "@okkey-enterprise/workspace-tenancy";
 
 import { webDeploymentMode, webPlanFeatureAccess } from "../../../workspace/planEntitlements";
+import { useWebPlanEntitlementsRevision } from "../../../workspace/useWebPlanEntitlementsRevision";
 import { settingsPath } from "../../../routes/paths";
 
 import { deleteKeyFieldFileAttachment } from "../../../api/key-field-files";
@@ -112,6 +113,7 @@ export default function WorkspaceSettingsGeneralSection({
 }: WorkspaceSettingsGeneralSectionProps) {
   const core = useAuthenticatedCoreClient();
   const { userId, accessToken, vaultKey } = useAuthVault();
+  useWebPlanEntitlementsRevision();
   void vaults;
   const fileInputRef = useRef<HTMLInputElement>(null);
 

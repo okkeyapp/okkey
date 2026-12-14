@@ -7,6 +7,7 @@ import enterpriseRolesModule from "@okkey-enterprise/workspace-roles";
 
 import { useAuthenticatedCoreClient } from "../../../../auth/AuthVaultContext";
 import { settingsPath } from "../../../../routes/paths";
+import { useWebPlanEntitlementsRevision } from "../../../../workspace/useWebPlanEntitlementsRevision";
 import { canManageCustomWorkspaceRoles } from "./builtinRoles";
 import BuiltInRolesLoader from "./BuiltInRolesLoader";
 import CustomRolesUpsell from "./CustomRolesUpsell";
@@ -28,6 +29,8 @@ export default function WorkspaceSettingsRolesSection({
 }: WorkspaceSettingsRolesSectionProps) {
   const core = useAuthenticatedCoreClient();
   const [builtInReloadKey, setBuiltInReloadKey] = useState(0);
+  // Re-read gated EE exports + plan helpers after `/public/features` refresh (TSK-620).
+  useWebPlanEntitlementsRevision();
   const canManageCustom = canManageCustomWorkspaceRoles(workspace);
   const EnterpriseRolesSection = enterpriseRolesModule.EnterpriseRolesSection;
   const BuiltInRoleCardPopup = enterpriseRolesModule.BuiltInRoleCardPopup;

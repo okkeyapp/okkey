@@ -6,6 +6,7 @@ import enterpriseProfilesModule from "@okkey-enterprise/workspace-profiles";
 
 import { useAuthenticatedCoreClient } from "../../../../auth/AuthVaultContext";
 import { settingsPath } from "../../../../routes/paths";
+import { useWebPlanEntitlementsRevision } from "../../../../workspace/useWebPlanEntitlementsRevision";
 import { canManageCustomWorkspaceProfiles } from "./builtinProfiles";
 import BuiltInProfilesLoader from "./BuiltInProfilesLoader";
 import CustomProfilesUpsell from "./CustomProfilesUpsell";
@@ -26,6 +27,8 @@ export default function WorkspaceSettingsProfilesSection({
   resourcePermissions = null,
 }: WorkspaceSettingsProfilesSectionProps) {
   const core = useAuthenticatedCoreClient();
+  // Re-read gated EE exports + plan helpers after `/public/features` refresh (TSK-620).
+  useWebPlanEntitlementsRevision();
   const canManageCustom = canManageCustomWorkspaceProfiles(workspace);
   const EnterpriseProfilesSection = enterpriseProfilesModule.EnterpriseProfilesSection;
   const BuiltInProfileCardPopup = enterpriseProfilesModule.BuiltInProfileCardPopup;
