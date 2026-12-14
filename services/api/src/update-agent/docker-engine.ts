@@ -287,7 +287,9 @@ export function createDockerApplyEngine(
       }
       const inspect = JSON.parse(inspectResponse.body) as Inspect;
       const previousName = (inspect.Name ?? container.name).replace(/^\//, "");
-      const parkedName = `${previousName}-okkey-prev`;
+      // Include the container id so a deferred core commit (bundle apply) does not
+      // collide with a later enterprise replace that also needs an `-okkey-prev` name.
+      const parkedName = `${previousName}-okkey-prev-${shortId}`;
       // Default to running when Docker omits State so rollback still restarts the service.
       const wasRunning = inspect.State?.Running ?? true;
 

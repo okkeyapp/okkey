@@ -1841,7 +1841,7 @@ test("docker apply talks to the engine socket and rolls back a failed create", a
       ),
     /Failed to replace the api service.*previous version was restored/,
   );
-  assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1-okkey-prev")));
+  assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1-okkey-prev-")));
   assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1")));
   assert.ok(calls.some((call) => call.endsWith("/start")));
 });
@@ -2372,7 +2372,7 @@ function dockerReplaceFixtureTransport(options: {
     }
     if (requestPath.includes("/containers/old/rename")) {
       const name = new URL(`http://docker${requestPath}`).searchParams.get("name") ?? "";
-      if (name === "okkey-api-1-okkey-prev") {
+      if (name.startsWith("okkey-api-1-okkey-prev")) {
         if (options.onRename) {
           return options.onRename(name);
         }
@@ -2444,6 +2444,7 @@ test("docker replace restores the previous container when stop fails", async () 
   assert.equal(calls.some((call) => call.includes("/containers/create")), false);
   assert.ok(calls.some((call) => call.endsWith("/old/start")));
 });
+
 
 test("docker replace restores the previous container when rename fails", async () => {
   const calls: string[] = [];

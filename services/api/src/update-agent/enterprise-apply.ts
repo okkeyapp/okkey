@@ -9,6 +9,7 @@ import {
 } from "../system-updates/package-format.ts";
 import { coreSatisfiesMinimum } from "../system-updates/versions.ts";
 import {
+  assertIsolatedImagePresent,
   imageRepository,
   mentionsRestoreOutcome,
   replaceFailureMessage,
@@ -80,6 +81,16 @@ export async function applyVerifiedEnterprisePackage(input: {
   bundleZip?: Buffer;
   processEnv?: NodeJS.ProcessEnv;
   logger?: UpdateAgentLogger;
+  /**
+   * Verify signatures, local image binding, and running services, then return
+   * without mutating containers or the env file.
+   */
+  preflightOnly?: boolean;
+  /**
+   * When set (bundle preflight before core is swapped), use this version for the
+   * minCoreVersion gate instead of the still-running core.
+   */
+  assumedCoreVersion?: string;
 }): Promise<void> {
   const log = input.logger ?? createUpdateAgentLogger();
   if (input.payload.component !== "enterprise") {
@@ -96,7 +107,8 @@ export async function applyVerifiedEnterprisePackage(input: {
     }
   }
 
-  const coreVersion = await resolveRunningCoreVersion(input);
+  const assumed = input.assumedCoreVersion?.trim() ?? "";
+  const coreVersion = assumed || (await resolveRunningCoreVersion(input));
   if (!coreSatisfiesMinimum(coreVersion, minimum)) {
     const running = coreVersion || "unknown";
     throw new SystemUpdateError(
@@ -150,14 +162,7 @@ export async function applyVerifiedEnterprisePackage(input: {
   });
   for (const target of targets) {
     if (input.isolated) {
-      if (!(await input.engine.imageExists(target.image))) {
-        throw new SystemUpdateError(
-          400,
-          "APPLY_FAILED",
-          `Image ${target.image} is not present locally, and isolated mode will not download it`,
-          "download",
-        );
-      }
+      await assertIsolatedImagePresent(input.engine, target.image);
     } else {
       await input.engine.pullImage(target.image, registryCredentials, {
         allowedRegistry:
@@ -201,6 +206,10 @@ export async function applyVerifiedEnterprisePackage(input: {
       component: "enterprise",
       images: Object.keys(digests).length,
     });
+
+    if (input.preflightOnly) {
+      return;
+    }
 
     let envWritten = false;
     const replaced: Array<{ rollback: () => Promise<void>; commit: () => Promise<void> }> = [];

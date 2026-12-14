@@ -396,6 +396,105 @@ test("empty RepoDigests with matching local Id pins by verified image Id", async
   );
 });
 
+test("isolated digest ref with empty RepoDigests pins by verified config Id after docker load", async () => {
+  const { material, configDigests, manifestDigests } = await offlineMaterialRoot(["api"]);
+  const digestRef = `license.okkey.io/okkey-enterprise/api@${manifestDigests.api}`;
+  const taggedLoad = "ghcr.io/okkeyapp/okkey-enterprise/api:2.0.0";
+  const verified = await verifyPackageImageSignatures({
+    images: { api: digestRef },
+    component: "okkey",
+    envFileContents: "",
+    engine: {
+      ...engineStub({
+        digestError: new Error("cannot resolve digest for image after pull (RepoDigests empty)"),
+        // Inspect by digest ref fails (empty RepoDigests); inspect by config Id succeeds.
+        localIds: { [taggedLoad]: configDigests.api!, [configDigests.api!]: configDigests.api! },
+      }),
+      async imageExists(image: string) {
+        return image === taggedLoad || image === configDigests.api;
+      },
+      async resolveLocalImageId(image: string) {
+        if (image === digestRef) {
+          throw new Error(`No such image: ${image}`);
+        }
+        if (image === configDigests.api || image === taggedLoad) {
+          return configDigests.api!;
+        }
+        throw new Error(`no local id for ${image}`);
+      },
+    },
+    isolated: true,
+    offlineMaterial: {
+      trustedRootPath: material.trustedRootPath,
+      localImageDirs: { api: material.localImageDirs.api! },
+    },
+    runCosign: okRunner(),
+  });
+  assert.equal(verified.api, configDigests.api);
+});
+
+test("isolated digest ref fails closed when package digest does not match verified OCI layout", async () => {
+  const { material, configDigests } = await offlineMaterialRoot(["api"]);
+  const foreign =
+    "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+  const digestRef = `license.okkey.io/okkey-enterprise/api@${foreign}`;
+  await assert.rejects(
+    () =>
+      verifyPackageImageSignatures({
+        images: { api: digestRef },
+        component: "okkey",
+        envFileContents: "",
+        engine: engineStub({
+          digestError: new Error("RepoDigests empty"),
+          localIds: { [configDigests.api!]: configDigests.api! },
+        }),
+        isolated: true,
+        offlineMaterial: {
+          trustedRootPath: material.trustedRootPath,
+          localImageDirs: { api: material.localImageDirs.api! },
+        },
+        runCosign: okRunner(),
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "IMAGE_SIGNATURE_INVALID");
+      assert.match(error.message, /package digest does not match/i);
+      return true;
+    },
+  );
+});
+
+test("isolated digest ref fails closed when no local image matches verified config Id", async () => {
+  const { material, manifestDigests } = await offlineMaterialRoot(["api"]);
+  const digestRef = `license.okkey.io/okkey-enterprise/api@${manifestDigests.api}`;
+  await assert.rejects(
+    () =>
+      verifyPackageImageSignatures({
+        images: { api: digestRef },
+        component: "okkey",
+        envFileContents: "",
+        engine: {
+          ...engineStub({ noLocalId: true }),
+          async resolveLocalImageId() {
+            throw new Error("No such image");
+          },
+        },
+        isolated: true,
+        offlineMaterial: {
+          trustedRootPath: material.trustedRootPath,
+          localImageDirs: { api: material.localImageDirs.api! },
+        },
+        runCosign: okRunner(),
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "IMAGE_SIGNATURE_INVALID");
+      assert.match(error.message, /local image Id could not be resolved/i);
+      return true;
+    },
+  );
+});
+
 test("tampered bundle (signatures for A, loaded image B) is rejected", async () => {
   // Cosign verifies layout A; docker load left image B tagged as the package ref.
   const { material, configDigests } = await offlineMaterialRoot(["api"]);
