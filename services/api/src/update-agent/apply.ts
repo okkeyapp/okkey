@@ -16,6 +16,7 @@ import {
   type CosignRunner,
   type VerifiedImageDigests,
 } from "./cosign-verify.ts";
+import { createUpdateAgentLogger, type UpdateAgentLogger } from "./log.ts";
 
 export type ServiceContainer = {
   id: string;
@@ -130,7 +131,9 @@ export async function applyVerifiedCorePackage(input: {
   /** Optional air-gap zip bytes to stage cosign material from (TSK-317). */
   bundleZip?: Buffer;
   processEnv?: NodeJS.ProcessEnv;
+  logger?: UpdateAgentLogger;
 }): Promise<void> {
+  const log = input.logger ?? createUpdateAgentLogger();
   if (input.payload.component !== "okkey") {
     throw new SystemUpdateError(
       409,
@@ -139,6 +142,11 @@ export async function applyVerifiedCorePackage(input: {
     );
   }
   const images = input.payload.images;
+  log.log("download", "starting core image download or local check", {
+    component: "okkey",
+    version: input.payload.version,
+    isolated: input.isolated,
+  });
   for (const service of CORE_IMAGE_SERVICES) {
     const image = images[service];
     if (!image) {
@@ -150,6 +158,7 @@ export async function applyVerifiedCorePackage(input: {
           400,
           "APPLY_FAILED",
           `Image ${image} is not present locally, and isolated mode will not download it`,
+          "download",
         );
       }
     } else {
@@ -170,6 +179,9 @@ export async function applyVerifiedCorePackage(input: {
         })
       : { material: undefined, cleanup: async () => {} };
   try {
+    log.log("signature_verify", "verifying image signatures with cosign", {
+      component: "okkey",
+    });
     const digests =
       input.verifiedDigests ??
       (await verifyPackageImageSignatures({
@@ -183,6 +195,10 @@ export async function applyVerifiedCorePackage(input: {
         offlineMaterial: prepared.material,
         processEnv: input.processEnv,
       }));
+    log.log("signature_verify", "image signature verification succeeded", {
+      component: "okkey",
+      images: Object.keys(digests).length,
+    });
 
     const containers: ServiceContainer[] = [];
     for (const service of CORE_IMAGE_SERVICES) {
@@ -233,8 +249,17 @@ export async function applyVerifiedCorePackage(input: {
           // The new containers are already running. A parked container can be removed later.
         }
       }
+      log.log("success", "core package apply succeeded", {
+        component: "okkey",
+        version: input.payload.version,
+      });
     } catch (error) {
       const rollbackLeftovers: string[] = [];
+      if (replaced.length > 0) {
+        log.log("rollback_start", "rolling back replaced core services", {
+          count: replaced.length,
+        });
+      }
       for (const item of [...replaced].reverse()) {
         try {
           await item.rollback();
@@ -243,14 +268,36 @@ export async function applyVerifiedCorePackage(input: {
           rollbackLeftovers.push(replaceFailureMessage(rollbackError));
         }
       }
+      if (replaced.length > 0) {
+        log.log(
+          "rollback_result",
+          rollbackLeftovers.length === 0
+            ? "core service rollback finished"
+            : "core service rollback incomplete",
+          { leftovers: rollbackLeftovers.length },
+          rollbackLeftovers.length === 0 ? "info" : "error",
+        );
+      }
       if (error instanceof SystemUpdateError) {
-        if (rollbackLeftovers.length === 0 || mentionsRestoreOutcome(error.message)) {
+        if (replaced.length === 0 && rollbackLeftovers.length === 0) {
+          throw error;
+        }
+        if (rollbackLeftovers.length > 0) {
+          throw new SystemUpdateError(
+            error.statusCode,
+            error.code,
+            `${stripRestoreOutcome(error.message)}. The previous version could not be restored (${rollbackLeftovers.join("; ")})`,
+            error.stage ?? "rollback",
+          );
+        }
+        if (mentionsRestoreOutcome(error.message)) {
           throw error;
         }
         throw new SystemUpdateError(
           error.statusCode,
           error.code,
-          `${error.message}. The previous version could not be restored (${rollbackLeftovers.join("; ")})`,
+          `${error.message}. The previous version was restored.`,
+          error.stage,
         );
       }
       const message = error instanceof Error ? error.message : "apply failed";
@@ -259,12 +306,14 @@ export async function applyVerifiedCorePackage(input: {
           500,
           "APPLY_FAILED",
           `Apply failed (${message}). The previous version could not be restored (${rollbackLeftovers.join("; ")})`,
+          "rollback",
         );
       }
       throw new SystemUpdateError(
         500,
         "APPLY_FAILED",
         `Apply failed (${message}). The previous version was restored`,
+        "failure",
       );
     }
   } finally {
@@ -279,6 +328,14 @@ export function mentionsRestoreOutcome(message: string): boolean {
     message.includes("could not be restored") ||
     message.includes("Nothing was changed")
   );
+}
+
+/** Drop a trailing restore clause so a later failure can replace it. */
+export function stripRestoreOutcome(message: string): string {
+  return message
+    .replace(/\.?\s*The previous version was restored\.?$/i, "")
+    .replace(/\.?\s*The previous version could not be restored(?:\s*\([^)]*\))?\.?$/i, "")
+    .trim();
 }
 
 export function replaceFailureMessage(error: unknown): string {
