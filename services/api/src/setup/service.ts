@@ -486,8 +486,12 @@ export class SetupService {
   /**
    * Exclusive empty-catalog claim + registration auth state for the owner email.
    * Replaces the old email-start bootstrap path.
-   * If the same owner already exists on an incomplete setup (recovery exported),
-   * rebinds the setup session so finish can complete without creating a second owner.
+   *
+   * Incomplete-setup resume:
+   * - Recovery already exported → rebind session (`alreadyRegistered`) so finish can run.
+   * - Recovery never exported (left on the Recovery key step) → remove the sole incomplete
+   *   owner and mint a fresh auth state so the wizard can re-register safely.
+   * Never takes over a completed owner / multi-user catalog.
    */
   async beginRegistration(
     token: string,
@@ -505,7 +509,11 @@ export class SetupService {
       if (rebound) {
         return rebound;
       }
-      throw new SetupError("EMAIL_TAKEN", 409, "email already registered");
+      const replaced = await this.tryReplaceUnexportedIncompleteOwner(existing.id);
+      if (!replaced) {
+        throw new SetupError("EMAIL_TAKEN", 409, "email already registered");
+      }
+      // Catalog empty again — continue as first-owner registration below.
     }
 
     const claimed = await this.authService.claimEmptyCatalogBootstrap(email);
@@ -552,7 +560,7 @@ export class SetupService {
       [userId],
     );
     if (!recoveryRows[0]?.exported_at) {
-      // Owner exists but recovery was never saved — cannot safely skip registration.
+      // Recovery never saved — caller may replace this incomplete owner and re-register.
       return null;
     }
 
@@ -563,6 +571,64 @@ export class SetupService {
     await this.saveSession(session);
     const expiresAt = new Date(this.now().getTime() + ttl * 1000).toISOString();
     return { email, expiresAt, alreadyRegistered: true };
+  }
+
+  /**
+   * Drop the sole incomplete owner when the recovery key was never exported, so a
+   * valid setup session can re-run registration (new master password + new recovery key).
+   * Refuses when setup is complete, other users exist, or exported_at is set.
+   */
+  private async tryReplaceUnexportedIncompleteOwner(userId: string): Promise<boolean> {
+    if (await this.isSetupCompleted()) {
+      return false;
+    }
+
+    return this.postgres.transaction(async (tx) => {
+      const countRows = await tx.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM users`,
+      );
+      if (Number(countRows[0]?.count ?? "0") !== 1) {
+        return false;
+      }
+      const soleRows = await tx.query<{ id: string }>(
+        `
+          SELECT id
+          FROM users
+          WHERE id = $1
+          LIMIT 1
+        `,
+        [userId],
+      );
+      if (!soleRows[0]) {
+        return false;
+      }
+
+      const recoveryRows = await tx.query<{ exported_at: string | Date | null }>(
+        `
+          SELECT exported_at
+          FROM user_vault_recovery_wrap
+          WHERE user_id = $1
+          LIMIT 1
+        `,
+        [userId],
+      );
+      if (recoveryRows[0]?.exported_at) {
+        return false;
+      }
+
+      // workspace_id is ON DELETE RESTRICT — clear before dropping the workspace.
+      await tx.query(
+        `
+          UPDATE server_instance_settings
+          SET workspace_id = NULL
+          WHERE workspace_id IN (SELECT id FROM workspaces WHERE owner_id = $1)
+        `,
+        [userId],
+      );
+      await tx.query(`DELETE FROM workspaces WHERE owner_id = $1`, [userId]);
+      await tx.query(`DELETE FROM users WHERE id = $1`, [userId]);
+      return true;
+    });
   }
 
   private async resolveOwnerRegistrationIds(
