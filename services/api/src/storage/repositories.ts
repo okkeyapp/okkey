@@ -1164,9 +1164,12 @@ async function deleteSessionsForDevices(
 
 /** Presented public key does not match the trusted device that already owns this fingerprint. */
 export class TrustedDeviceKeyConflictError extends Error {
-  constructor() {
+  readonly deviceId: string;
+
+  constructor(deviceId: string) {
     super("trusted device keys cannot be replaced");
     this.name = "TrustedDeviceKeyConflictError";
+    this.deviceId = deviceId;
   }
 }
 
@@ -1764,7 +1767,7 @@ export class DevicesRepository {
         if (current.status === "trusted") {
           if (current.device_public_key.trim() !== input.devicePublicKey.trim()) {
             if (!input.allowPendingAlongsideTrusted) {
-              throw new TrustedDeviceKeyConflictError();
+              throw new TrustedDeviceKeyConflictError(current.id);
             }
             const replaced = await replacePendingRowsForFingerprint(tx, {
               userId: input.userId,
@@ -1900,7 +1903,7 @@ export class DevicesRepository {
             );
             const row = sibling[0];
             if (!row || row.status === "trusted") {
-              throw new TrustedDeviceKeyConflictError();
+              throw new TrustedDeviceKeyConflictError(current.id);
             }
             return {
               ...mapDevice(row),

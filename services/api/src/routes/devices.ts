@@ -476,8 +476,8 @@ export function createRegisterDeviceRoute(
       // Rebind only the new pending row. Never attach this session to the existing trusted device.
       const bindRecoveryPending = recoveryPending && result.status === "pending_approval";
       // Reject unbinds the Bearer (device_id NULL). "Request approval again" reopens the
-      // same pending row (created=false); without a rebind, GET /devices stays fingerprint-
-      // only and passkey approval options return 403.
+      // same pending row (created=false); without a rebind, GET /devices stays empty for
+      // unbound sessions and passkey approval options return 403.
       const bindUnboundPending =
         sessionUnbound && result.status === "pending_approval";
       if (
@@ -842,13 +842,11 @@ export function createListDevicesRoute(
         sessionDeviceId !== "" &&
         result.devices.some((row) => sameDeviceId(row.deviceId, sessionDeviceId));
       const ownDeviceOnly = realBearer && sessionDeviceId !== "" && !sessionDeviceIsTrusted;
-      const fingerprint = (currentFingerprint ?? "").trim().toLowerCase();
       const visible = <T extends { deviceId: string; deviceFingerprint: string }>(rows: T[]): T[] => {
+        // Unbound Bearer: fingerprint in the query is not proof of ownership.
+        // Clients must register / complete bind-challenge before device rows are visible.
         if (unboundBearer) {
-          if (!fingerprint) {
-            return [];
-          }
-          return rows.filter((row) => row.deviceFingerprint.trim().toLowerCase() === fingerprint);
+          return [];
         }
         if (ownDeviceOnly) {
           return rows.filter((row) => sameDeviceId(row.deviceId, sessionDeviceId));

@@ -615,6 +615,9 @@ export class DeviceService {
           "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
           409,
           "trusted device keys cannot be replaced",
+          // device_id only — clients prove possession via bind-challenge before
+          // any other device metadata is visible on an unbound session.
+          { device_id: error.deviceId },
         );
       }
       if (error instanceof PendingDeviceLimitError) {

@@ -536,7 +536,7 @@ test("registerDevice does not register when sole-device reclaim preconditions fa
 test("registerDevice does not accept new keys for an existing trusted fingerprint", async () => {
   const service = createService({
     registerOrUpdate: async () => {
-      throw new TrustedDeviceKeyConflictError();
+      throw new TrustedDeviceKeyConflictError("d-trusted");
     },
   });
   await assert.rejects(
@@ -544,7 +544,8 @@ test("registerDevice does not accept new keys for an existing trusted fingerprin
     (error: unknown) =>
       error instanceof DeviceServiceError &&
       error.code === "DEVICE_FINGERPRINT_ALREADY_TRUSTED" &&
-      error.statusCode === 409,
+      error.statusCode === 409 &&
+      error.details?.device_id === "d-trusted",
   );
 });
 

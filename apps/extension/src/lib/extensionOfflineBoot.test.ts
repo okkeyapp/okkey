@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   extensionVaultCacheIsUsable,
+  resolveExtensionBlockedOrRejectedScreen,
   resolveExtensionTrustErrorBoot,
   shouldPollExtensionTrustRecovery,
   shouldReloadVaultAfterTrustRecovery,
@@ -145,4 +146,12 @@ test("shouldReloadVaultAfterTrustRecovery remounts vault data when already unloc
     shouldReloadVaultAfterTrustRecovery({ nextTrustStatus: "pending", hasUnlockSecrets: true }),
     false,
   );
+});
+
+test("resolveExtensionBlockedOrRejectedScreen keeps blocked and rejected screens", () => {
+  assert.equal(resolveExtensionBlockedOrRejectedScreen("blocked"), "blocked");
+  assert.equal(resolveExtensionBlockedOrRejectedScreen("rejected"), "rejected");
+  assert.equal(resolveExtensionBlockedOrRejectedScreen("trusted"), null);
+  assert.equal(resolveExtensionBlockedOrRejectedScreen("pending"), null);
+  assert.equal(resolveExtensionBlockedOrRejectedScreen("error"), null);
 });

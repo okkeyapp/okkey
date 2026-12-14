@@ -260,6 +260,7 @@ test("POST /devices/register returns 409 when trusted fingerprint keys differ", 
           "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
           409,
           "trusted device keys cannot be replaced",
+          { device_id: "d-existing" },
         );
       },
     }),
@@ -278,8 +279,12 @@ test("POST /devices/register returns 409 when trusted fingerprint keys differ", 
   });
 
   assert.equal(res.statusCode, 409);
-  const payload = JSON.parse(res.body) as { error: string };
+  const payload = JSON.parse(res.body) as {
+    error: string;
+    details?: Record<string, unknown>;
+  };
   assert.equal(payload.error, "DEVICE_FINGERPRINT_ALREADY_TRUSTED");
+  assert.deepEqual(payload.details, { device_id: "d-existing" });
   assert.equal(bound, false);
 });
 
@@ -778,11 +783,11 @@ test("POST /devices/:id/bind-session rejects non-string share proof fields", asy
   assert.equal(JSON.parse(publicKey.body).error, "DEVICE_BAD_REQUEST");
 });
 
-test("GET /devices hides other device ids from an unbound bearer session", async () => {
-  const fingerprint = "a".repeat(64);
+test("GET /devices returns no device rows for an unbound bearer even with a guessed fingerprint", async () => {
+  const fingerprint = "web_app-chrome-linux-unknown";
   const res = await dispatch({
     method: "GET",
-    url: `/devices?device_fingerprint=${fingerprint}`,
+    url: `/devices?device_fingerprint=${encodeURIComponent(fingerprint)}`,
     headers: { authorization: "Bearer tok-unbound" },
     sessionService: createSessionServiceStub({
       resolveAccessToken: async () => ({
@@ -801,11 +806,134 @@ test("GET /devices hides other device ids from an unbound bearer session", async
             deviceFingerprint: fingerprint,
             status: "trusted",
             platform: "web",
+            osName: "Linux",
+            osVersion: "unknown",
+            appVersion: "web",
+            clientType: "chrome",
+            userAgent: "Mozilla/5.0 Chrome",
+            ipAddress: "127.0.0.1",
+            country: "SG",
+            city: "Singapore",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: "2026-01-02T00:00:00.000Z",
+            approvedAt: "2026-01-01T00:00:00.000Z",
+            isCurrent: true,
+            approvalExpiresAt: null,
+            blockedUntil: null,
+          },
+          {
+            deviceId: "d-other",
+            deviceName: "Work laptop",
+            deviceFingerprint: "b".repeat(64),
+            status: "trusted",
+            platform: "web",
             osName: "macOS",
             osVersion: "14",
             appVersion: "web",
             clientType: "chrome",
             userAgent: "ua",
+            ipAddress: "10.0.0.8",
+            country: null,
+            city: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: null,
+            approvedAt: null,
+            isCurrent: false,
+            approvalExpiresAt: null,
+            blockedUntil: null,
+          },
+        ],
+        pending: [
+          {
+            deviceId: "d-pending",
+            deviceName: "Pending phone",
+            deviceFingerprint: fingerprint,
+            status: "pending_approval",
+            platform: "web",
+            osName: "Android",
+            osVersion: "14",
+            appVersion: "web",
+            clientType: "chrome",
+            userAgent: "ua",
+            ipAddress: "10.0.0.9",
+            country: null,
+            city: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: null,
+            approvedAt: null,
+            isCurrent: false,
+            approvalExpiresAt: "2026-01-01T01:00:00.000Z",
+            blockedUntil: null,
+          },
+        ],
+        blocked: [
+          {
+            deviceId: "d-blocked",
+            deviceName: "Blocked tablet",
+            deviceFingerprint: fingerprint,
+            status: "blocked",
+            platform: "web",
+            osName: "iOS",
+            osVersion: "17",
+            appVersion: "web",
+            clientType: "safari",
+            userAgent: "ua",
+            ipAddress: "10.0.0.10",
+            country: null,
+            city: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: null,
+            approvedAt: null,
+            isCurrent: false,
+            approvalExpiresAt: null,
+            blockedUntil: null,
+          },
+        ],
+      }),
+    }),
+  });
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as {
+    devices: unknown[];
+    pending: unknown[];
+    blocked: unknown[];
+  };
+  assert.deepEqual(payload.devices, []);
+  assert.deepEqual(payload.pending, []);
+  assert.deepEqual(payload.blocked, []);
+  assert.equal(res.body.includes("d-mine"), false);
+  assert.equal(res.body.includes("127.0.0.1"), false);
+  assert.equal(res.body.includes("Mozilla/5.0 Chrome"), false);
+});
+
+test("GET /devices for a trusted bound session still returns the full device list", async () => {
+  const fingerprint = "web_app-chrome-linux-unknown";
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices?device_fingerprint=${encodeURIComponent(fingerprint)}`,
+    headers: { authorization: "Bearer tok-bound" },
+    sessionService: createSessionServiceStub({
+      resolveAccessToken: async () => ({
+        userId: "u1",
+        deviceId: "d-mine",
+        scope: null,
+        tokenHash: "hash:tok-bound",
+      }),
+    }),
+    deviceService: createDeviceServiceStub({
+      listDevices: async () => ({
+        devices: [
+          {
+            deviceId: "d-mine",
+            deviceName: "This browser",
+            deviceFingerprint: fingerprint,
+            status: "trusted",
+            platform: "web",
+            osName: "Linux",
+            osVersion: "unknown",
+            appVersion: "web",
+            clientType: "chrome",
+            userAgent: "Mozilla/5.0 Chrome",
             ipAddress: "127.0.0.1",
             country: null,
             city: null,
@@ -847,7 +975,7 @@ test("GET /devices hides other device ids from an unbound bearer session", async
   const payload = JSON.parse(res.body) as { devices: Array<{ device_id: string }> };
   assert.deepEqual(
     payload.devices.map((device) => device.device_id),
-    ["d-mine"],
+    ["d-mine", "d-other"],
   );
 });
 

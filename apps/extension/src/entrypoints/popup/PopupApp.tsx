@@ -79,6 +79,7 @@ import {
 } from "../../lib/extensionUnlock";
 import {
   extensionVaultCacheIsUsable,
+  resolveExtensionBlockedOrRejectedScreen,
   resolveExtensionTrustErrorBoot,
   shouldPollExtensionTrustRecovery,
   shouldReloadVaultAfterTrustRecovery,
@@ -281,6 +282,7 @@ export function PopupApp() {
     try {
       const core = createCoreClient(apiBaseUrl, accessToken);
       const account = await core.getAccountProfile();
+      // Pending sessions receive display name only (no email / idle prefs).
       const nextIdentity = {
         email: (account.email ?? "").trim(),
         firstName: (account.first_name ?? "").trim(),
@@ -288,14 +290,16 @@ export function PopupApp() {
       };
       setIdentity(nextIdentity);
       await writeAccountIdentity(nextIdentity);
-      if (userId) {
-        const idleMs = await resolveExtensionIdleLockMs({
-          userId,
-          serverIdleLockSeconds: account.vault_idle_lock_seconds,
-        });
-        setVaultIdleLockMs(idleMs);
-      } else {
-        setVaultIdleLockMs(vaultIdleLockMsFromServerSeconds(account.vault_idle_lock_seconds));
+      if (typeof account.vault_idle_lock_seconds === "number") {
+        if (userId) {
+          const idleMs = await resolveExtensionIdleLockMs({
+            userId,
+            serverIdleLockSeconds: account.vault_idle_lock_seconds,
+          });
+          setVaultIdleLockMs(idleMs);
+        } else {
+          setVaultIdleLockMs(vaultIdleLockMsFromServerSeconds(account.vault_idle_lock_seconds));
+        }
       }
       return account;
     } catch (err: unknown) {
@@ -406,17 +410,19 @@ export function PopupApp() {
 
   const applyTrustSnapshot = useCallback(
     async (snapshot: DeviceTrustSnapshot, userId?: string) => {
-      if (snapshot.status === "blocked" || snapshot.status === "rejected") {
-        toast.error(
-          snapshot.status === "blocked"
-            ? t("web.devicePending.blockedTitle")
-            : t("web.devicePending.rejectedTitle"),
-        );
-        // deviceTrust already cleared the signing key for blocked/rejected.
-        await wipeLocalAndReset();
+      setTrust(snapshot);
+      const blockedOrRejected = resolveExtensionBlockedOrRejectedScreen(snapshot.status);
+      if (blockedOrRejected) {
+        // Keep the account session so the blocked / rejected screen matches the
+        // server status (same in Chromium and Firefox). Unlock material must go.
+        wipeUnlockSecrets(unlockSecretsRef.current);
+        unlockSecretsRef.current = null;
+        setUnlockSecrets(null);
+        setEncryptedPrivateKeyPayload(null);
+        void clearExtensionSessionArea();
+        setScreen(blockedOrRejected);
         return;
       }
-      setTrust(snapshot);
       if (snapshot.status === "trusted") {
         // Trust recovered while already unlocked (offline unlock → server back).
         // Keep in-memory secrets (no second biometric / PIN) and remount vault data.
@@ -504,7 +510,7 @@ export function PopupApp() {
         setScreen("pending");
       }
     },
-    [t, tryRestoreUnlockSession, wipeLocalAndReset],
+    [tryRestoreUnlockSession],
   );
 
   const refreshTrust = useCallback(
@@ -1339,21 +1345,56 @@ export function PopupApp() {
   }
 
   if (screen === "error") {
+    const deviceCheckFailed = trust?.status === "error" && !trust.needsRecovery;
     return (
       <PopupFrame>
-        <AuthShell compact logo={shellLogo} topRight={languageSelect}>
-          <Button
-            type="button"
-            className="w-full"
-            onClick={() => {
-              void (async () => {
-                await wipeLocalAndReset();
-                setError(null);
-              })();
-            }}
-          >
-            {t("auth.extension.signingInBack")}
-          </Button>
+        <AuthShell
+          compact
+          logo={shellLogo}
+          topRight={languageSelect}
+          title={deviceCheckFailed ? t("web.devicePending.errorTitle") : undefined}
+          description={deviceCheckFailed ? t("web.devicePending.errorBody") : undefined}
+        >
+          <div className="flex w-full flex-col gap-3">
+            {deviceCheckFailed && profile && session ? (
+              <Button
+                type="button"
+                className="w-full"
+                disabled={retrying}
+                aria-busy={retrying || undefined}
+                onClick={() => {
+                  void (async () => {
+                    setRetrying(true);
+                    try {
+                      await refreshTrust(
+                        profile.apiBaseUrl,
+                        session.access_token,
+                        session.user_id,
+                      );
+                    } finally {
+                      setRetrying(false);
+                    }
+                  })();
+                }}
+              >
+                {retrying ? <Spinner className="size-4" /> : null}
+                {t("web.devicePending.errorRetry")}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant={deviceCheckFailed ? "outline" : "default"}
+              className="w-full"
+              onClick={() => {
+                void (async () => {
+                  await wipeLocalAndReset();
+                  setError(null);
+                })();
+              }}
+            >
+              {t("auth.extension.signingInBack")}
+            </Button>
+          </div>
         </AuthShell>
       </PopupFrame>
     );
