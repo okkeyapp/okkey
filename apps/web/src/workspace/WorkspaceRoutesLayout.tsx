@@ -448,6 +448,7 @@ export default function WorkspaceRoutesLayout() {
     workspaceList,
     resolvedWorkspaceId,
     userId,
+    planEntitlementsRevision,
   ]);
 
   // Vault rows: each link is `/items?vault=…`. Active when that vault id matches the query and we are not in folder-only mode (`folder` is cleared if both were set).

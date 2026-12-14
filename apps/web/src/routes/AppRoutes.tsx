@@ -46,6 +46,7 @@ import ToolsIndexRedirect from "../pages/workspace/ToolsIndexRedirect";
 import WorkspacesPage from "../pages/workspaces/WorkspacesPage";
 import ProtectedVaultLayout from "../auth/ProtectedVaultLayout";
 import WorkspaceRoutesLayout from "../workspace/WorkspaceRoutesLayout";
+import { useWebPlanEntitlementsRevision } from "../workspace/useWebPlanEntitlementsRevision";
 import PublicCapsulePage from "../pages/capsules/PublicCapsulePage";
 import {
   ACCOUNT_DEVICE_PENDING_PATH,
@@ -124,6 +125,9 @@ function LegacyNavigate({ to }: { to: string }) {
 }
 
 export default function AppRoutes() {
+  // Re-render the route tree when `/public/features` entitlements change so
+  // module getters (e.g. monitoringPath) can mount routes without a full reload.
+  useWebPlanEntitlementsRevision();
   const monitoringRoutePath = visiblePasswordMonitoringPath(passwordMonitoringModule.monitoringPath);
   return (
     <Routes>
