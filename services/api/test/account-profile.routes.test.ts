@@ -230,7 +230,7 @@ test("GET /account/profile for a pending session returns only the display name",
   assert.deepEqual(Object.keys(payload).sort(), ["first_name", "last_name"]);
 });
 
-test("GET /account/profile for an unbound session still returns the full profile", async () => {
+test("GET /account/profile for an unbound session returns only the display name", async () => {
   const res = await dispatch({
     method: "GET",
     url: "/account/profile",
@@ -251,15 +251,14 @@ test("GET /account/profile for an unbound session still returns the full profile
 
   assert.equal(res.statusCode, 200);
   const payload = JSON.parse(res.body) as {
-    email: string;
     first_name: string | null;
     last_name: string | null;
-    vault_idle_lock_seconds: number;
+    email?: string;
   };
-  assert.equal(payload.email, "user@example.com");
   assert.equal(payload.first_name, "Ann");
   assert.equal(payload.last_name, "Bee");
-  assert.equal(payload.vault_idle_lock_seconds, 900);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "email"), false);
+  assert.deepEqual(Object.keys(payload).sort(), ["first_name", "last_name"]);
 });
 
 test("GET /account/profile for a trusted bound session returns the full profile", async () => {

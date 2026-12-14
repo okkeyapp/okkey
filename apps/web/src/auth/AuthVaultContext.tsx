@@ -1473,7 +1473,20 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
           const client = createAuthenticatedCoreClient(accessToken);
           const fingerprint = getOrCreateDeviceFingerprint();
           // Same fingerprint as the reopened row: refresh wrap keys / OT pubs.
-          await registerCurrentBrowserDevice(client, fingerprint, { userId });
+          // 409 means the fingerprint is already trusted under another key —
+          // resolveDeviceTrust binds via wrap proof using details.device_id.
+          try {
+            await registerCurrentBrowserDevice(client, fingerprint, { userId });
+          } catch (error: unknown) {
+            if (
+              !(
+                error instanceof ApiRequestError &&
+                error.body.error === "DEVICE_FINGERPRINT_ALREADY_TRUSTED"
+              )
+            ) {
+              throw error;
+            }
+          }
           const snapshot = await resolveDeviceTrust(client, userId);
           if (snapshot.status === "blocked" && snapshot.blockedUntil == null) {
             foreverBlockedRef.current = true;
@@ -1515,7 +1528,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
           setDeviceTrustStatus("blocked");
           return;
         }
-        setDeviceTrustStatus("rejected");
+        setDeviceTrustStatus("error");
       }
       return;
     }
@@ -1528,7 +1541,19 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
     const client = createAuthenticatedCoreClient(accessToken);
     try {
       const fingerprint = getOrCreateDeviceFingerprint();
-      await registerCurrentBrowserDevice(client, fingerprint, { userId });
+      // 409: fingerprint already trusted — resolveDeviceTrust binds via wrap proof.
+      try {
+        await registerCurrentBrowserDevice(client, fingerprint, { userId });
+      } catch (error: unknown) {
+        if (
+          !(
+            error instanceof ApiRequestError &&
+            error.body.error === "DEVICE_FINGERPRINT_ALREADY_TRUSTED"
+          )
+        ) {
+          throw error;
+        }
+      }
       const snapshot = await resolveDeviceTrust(client, userId);
       if (snapshot.status === "blocked" && snapshot.blockedUntil == null) {
         foreverBlockedRef.current = true;

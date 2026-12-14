@@ -226,7 +226,7 @@ test("vault routes reject pending, revoked, and blocked devices and keep device 
     assert.equal(code, 401, `unbound ${path.method} ${path.url} -> ${code}`);
   }
   assert.equal((await call("GET", "/devices")).statusCode, 200);
-  await assertProfileReadableButNotWritable("unbound", true);
+  await assertProfileReadableButNotWritable("unbound", false);
   await assertRecoveryMethodsOpen("unbound");
 
   deviceStatus = "trusted";

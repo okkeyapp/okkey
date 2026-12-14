@@ -171,6 +171,19 @@ describe("DevicePendingPage copy", () => {
     expect(screen.queryByText(/a trusted device rejected this sign-in/i)).not.toBeInTheDocument();
   });
 
+  it("shows a retryable error screen for network failures, not denied", () => {
+    auth.deviceTrustStatus = "error";
+    auth.deviceNeedsRecovery = false;
+    renderPage();
+
+    expect(screen.getByRole("heading", { name: "Couldn’t confirm this device" })).toBeInTheDocument();
+    expect(screen.getByText(/check your connection and try again/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "This device was denied" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/a trusted device rejected this sign-in/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/waiting for approval/i)).not.toBeInTheDocument();
+  });
+
   it("shows the denied page from the approval-status credential without a session", () => {
     auth.accessToken = null;
     auth.deviceApprovalWatch = true;

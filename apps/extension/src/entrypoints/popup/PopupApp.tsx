@@ -1345,21 +1345,56 @@ export function PopupApp() {
   }
 
   if (screen === "error") {
+    const deviceCheckFailed = trust?.status === "error" && !trust.needsRecovery;
     return (
       <PopupFrame>
-        <AuthShell compact logo={shellLogo} topRight={languageSelect}>
-          <Button
-            type="button"
-            className="w-full"
-            onClick={() => {
-              void (async () => {
-                await wipeLocalAndReset();
-                setError(null);
-              })();
-            }}
-          >
-            {t("auth.extension.signingInBack")}
-          </Button>
+        <AuthShell
+          compact
+          logo={shellLogo}
+          topRight={languageSelect}
+          title={deviceCheckFailed ? t("web.devicePending.errorTitle") : undefined}
+          description={deviceCheckFailed ? t("web.devicePending.errorBody") : undefined}
+        >
+          <div className="flex w-full flex-col gap-3">
+            {deviceCheckFailed && profile && session ? (
+              <Button
+                type="button"
+                className="w-full"
+                disabled={retrying}
+                aria-busy={retrying || undefined}
+                onClick={() => {
+                  void (async () => {
+                    setRetrying(true);
+                    try {
+                      await refreshTrust(
+                        profile.apiBaseUrl,
+                        session.access_token,
+                        session.user_id,
+                      );
+                    } finally {
+                      setRetrying(false);
+                    }
+                  })();
+                }}
+              >
+                {retrying ? <Spinner className="size-4" /> : null}
+                {t("web.devicePending.errorRetry")}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant={deviceCheckFailed ? "outline" : "default"}
+              className="w-full"
+              onClick={() => {
+                void (async () => {
+                  await wipeLocalAndReset();
+                  setError(null);
+                })();
+              }}
+            >
+              {t("auth.extension.signingInBack")}
+            </Button>
+          </div>
         </AuthShell>
       </PopupFrame>
     );

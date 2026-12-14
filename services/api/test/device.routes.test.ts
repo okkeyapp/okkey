@@ -260,6 +260,7 @@ test("POST /devices/register returns 409 when trusted fingerprint keys differ", 
           "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
           409,
           "trusted device keys cannot be replaced",
+          { device_id: "d-existing" },
         );
       },
     }),
@@ -278,8 +279,12 @@ test("POST /devices/register returns 409 when trusted fingerprint keys differ", 
   });
 
   assert.equal(res.statusCode, 409);
-  const payload = JSON.parse(res.body) as { error: string };
+  const payload = JSON.parse(res.body) as {
+    error: string;
+    details?: Record<string, unknown>;
+  };
   assert.equal(payload.error, "DEVICE_FINGERPRINT_ALREADY_TRUSTED");
+  assert.deepEqual(payload.details, { device_id: "d-existing" });
   assert.equal(bound, false);
 });
 

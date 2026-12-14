@@ -95,6 +95,16 @@ function isTrustedRow(device: { status?: string }): boolean {
   return device.status == null || device.status === "trusted";
 }
 
+/** device_id from DEVICE_FINGERPRINT_ALREADY_TRUSTED — no other metadata. */
+function deviceIdFromTrustedFingerprintConflict(error: ApiRequestError): string | null {
+  const details = error.body.details;
+  if (!details || typeof details !== "object") {
+    return null;
+  }
+  const id = details.device_id;
+  return typeof id === "string" && id.trim() !== "" ? id.trim() : null;
+}
+
 function sameListedDeviceId(left: unknown, right: unknown): boolean {
   if (left == null || right == null) {
     return false;
@@ -547,10 +557,50 @@ export async function resolveDeviceTrust(
       error instanceof ApiRequestError &&
       error.body.error === "DEVICE_FINGERPRINT_ALREADY_TRUSTED"
     ) {
-      const conflictId = trustedMatch?.device_id ?? pendingMatch?.device_id ?? null;
+      // Unbound GET /devices is empty, so the conflict id comes from details only.
+      // The register body already minted a non-matching signing key — prove wrap
+      // possession and rotate, without reading fp/IP/UA/name from the trusted row.
+      const conflictId =
+        deviceIdFromTrustedFingerprintConflict(error) ??
+        trustedMatch?.device_id ??
+        pendingMatch?.device_id ??
+        null;
+      if (conflictId) {
+        const shareB64 = readVaultBundle(userId)?.device_share_b64?.trim() ?? "";
+        if (!shareB64) {
+          return {
+            status: "error",
+            deviceId: conflictId,
+            approverDevices: listed.devices,
+            needsRecovery: true,
+            errorMessage: "DEVICE_REBIND_REQUIRES_RECOVERY",
+          };
+        }
+        try {
+          await clearDeviceSigningKey();
+          await bindDeviceWithWrapProof(core, conflictId, userId, shareB64);
+          const after = await core.listDevices(fingerprint).catch(() => listed);
+          return {
+            status: "trusted",
+            deviceId: conflictId,
+            approverDevices: after.devices,
+          };
+        } catch (bindError: unknown) {
+          const errorMessage =
+            bindError instanceof Error ? bindError.message : String(bindError);
+          return {
+            status: "error",
+            deviceId: conflictId,
+            approverDevices: listed.devices,
+            needsRecovery:
+              errorMessage === "DEVICE_REBIND_REQUIRES_RECOVERY" ? true : undefined,
+            errorMessage,
+          };
+        }
+      }
       return {
         status: "error",
-        deviceId: conflictId,
+        deviceId: null,
         approverDevices: listed.devices,
         needsRecovery: true,
         errorMessage: "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
@@ -800,10 +850,13 @@ export async function pollDeviceTrust(
     };
   }
 
+  // Empty list without a known pending row is not a denial (e.g. unbound Bearer
+  // before bind, or a transient list failure). Keep this distinct from rejected.
   return {
-    status: "rejected",
+    status: "error",
     deviceId: null,
     approverDevices: listed.devices,
+    errorMessage: "DEVICE_TRUST_STATUS_UNKNOWN",
   };
 }
 

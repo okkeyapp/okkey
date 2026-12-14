@@ -830,9 +830,9 @@ export function createApiApp(
     );
   }
   if (deps.sessionService !== undefined && deps.usersRepository) {
-    // Unbound and trusted sessions keep the full profile. A pending (or other
-    // non-trusted bound) session may read display name only — no email or prefs.
-    // Profile writes still require a trusted device.
+    // Trusted bound sessions keep the full profile. Unbound sessions and
+    // pending (or other non-trusted bound) sessions may read display name only —
+    // no email or prefs. Profile writes still require a trusted device.
     const resolveAccountProfileAccess = async (req: IncomingMessage) => {
       const session = resolveSessionAllowUnboundDevice
         ? await resolveSessionAllowUnboundDevice(req)
@@ -843,7 +843,7 @@ export function createApiApp(
       }
       const deviceId = session.deviceId?.trim() ?? "";
       if (!deviceId) {
-        return { userId: session.userId, access: "full" as const };
+        return { userId: session.userId, access: "display_name_only" as const };
       }
       if (deps.deviceService?.isSessionDeviceTrusted) {
         const trusted = await deps.deviceService.isSessionDeviceTrusted(

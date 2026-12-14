@@ -1,4 +1,4 @@
-import type { CoreApiClient } from "@okkey/api";
+import { ApiRequestError, type CoreApiClient } from "@okkey/api";
 import {
   classifySplitKeyShareBWire,
   deviceBindWrapSign,
@@ -77,6 +77,16 @@ function bytesToBase64(bytes: Uint8Array): string {
     binary += String.fromCharCode(bytes[i]!);
   }
   return btoa(binary);
+}
+
+/** device_id from DEVICE_FINGERPRINT_ALREADY_TRUSTED — no other metadata. */
+function deviceIdFromTrustedFingerprintConflict(error: ApiRequestError): string | null {
+  const details = error.body.details;
+  if (!details || typeof details !== "object") {
+    return null;
+  }
+  const id = details.device_id;
+  return typeof id === "string" && id.trim() !== "" ? id.trim() : null;
 }
 
 function base64ToBytes(value: string): Uint8Array {
@@ -567,11 +577,52 @@ export async function resolveExtensionDeviceTrust(
       approverDevices: after.devices,
     };
   } catch (error: unknown) {
+    if (
+      error instanceof ApiRequestError &&
+      error.body.error === "DEVICE_FINGERPRINT_ALREADY_TRUSTED"
+    ) {
+      const conflictId = deviceIdFromTrustedFingerprintConflict(error);
+      const shareB64 = options?.deviceShareB64?.trim() ?? "";
+      const userId = options?.userId?.trim() ?? "";
+      if (conflictId && shareB64 && userId) {
+        try {
+          await clearExtensionDeviceSigningKey();
+          await bindExtensionDeviceWithWrapProof(core, conflictId, userId, shareB64);
+          await writeDeviceId(conflictId);
+          await clearDeviceDeferred();
+          const after = await core.listDevices(fingerprint).catch(() => listed);
+          return {
+            status: "trusted",
+            deviceId: conflictId,
+            approverDevices: after.devices,
+          };
+        } catch (bindError: unknown) {
+          const errorMessage =
+            bindError instanceof Error ? bindError.message : String(bindError);
+          return {
+            status: "error",
+            deviceId: conflictId,
+            approverDevices: listed.devices,
+            needsRecovery:
+              errorMessage === "DEVICE_REBIND_REQUIRES_RECOVERY" ? true : undefined,
+            errorMessage,
+          };
+        }
+      }
+      return {
+        status: "error",
+        deviceId: conflictId,
+        approverDevices: listed.devices,
+        needsRecovery: true,
+        errorMessage: "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
+      };
+    }
     return {
       status: "error",
       deviceId: null,
       approverDevices: listed.devices,
       errorMessage: error instanceof Error ? error.message : String(error),
+      serverUnreachable: isServerUnreachableError(error),
     };
   }
 }
@@ -775,11 +826,18 @@ export async function pollExtensionDeviceTrust(
   }
   if (rejectedId) {
     await clearExtensionDeviceSigningKey();
+    return {
+      status: "rejected",
+      deviceId: rejectedId,
+      approverDevices: listed.devices,
+    };
   }
 
+  // Empty list without a known pending/deferred row is not a denial.
   return {
-    status: "rejected",
-    deviceId: rejectedId,
+    status: "error",
+    deviceId: null,
     approverDevices: listed.devices,
+    errorMessage: "DEVICE_TRUST_STATUS_UNKNOWN",
   };
 }
