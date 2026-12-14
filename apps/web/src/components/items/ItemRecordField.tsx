@@ -17,7 +17,7 @@ import {
   mutedSurfaceHoverBgClassName,
   type KeyFieldSurfaceRounding,
 } from "@okkey/ui";
-import type { KeyFormItemFieldRenderProps } from "@okkey/vault-ui";
+import { LostItemLinkFavicon, type KeyFormItemFieldRenderProps } from "@okkey/vault-ui";
 import { forwardRef, useCallback, useMemo, useState, type ComponentPropsWithoutRef, type SVGProps } from "react";
 import { useSearchParams } from "react-router-dom";
 
@@ -449,7 +449,7 @@ export default function ItemRecordField({
           <ItemRecordOptionRow option={selectedFromRecords} />
         ) : (
           <>
-            <ItemRecordFavicon categoryId="login" title={itemId} size={FAVICON_SIZE} alt="" />
+            <LostItemLinkFavicon size={FAVICON_SIZE} alt="" />
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="truncate text-sm font-medium leading-5 text-muted-foreground">
                 {t("web.items.detail.signInWith.linkLost")}
