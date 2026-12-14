@@ -11,6 +11,7 @@ import {
   webPlanFeatureAccess,
   workspaceHasPlanFeature,
 } from "../../../../workspace/planEntitlements";
+import { useWebPlanEntitlementsRevision } from "../../../../workspace/useWebPlanEntitlementsRevision";
 import type { WebMessageValues } from "@okkey/i18n";
 import { useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -62,6 +63,7 @@ export default function WorkspaceSettingsVaultsSection({
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  useWebPlanEntitlementsRevision();
 
   const canManageSharedPlan = workspaceHasPlanFeature(workspace, "sharedVaults");
   const sharedVaultsAccess = webPlanFeatureAccess(workspace, "sharedVaults");

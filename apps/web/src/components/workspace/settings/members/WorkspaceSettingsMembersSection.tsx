@@ -22,6 +22,7 @@ import MembersSectionHeader from "./MembersSectionHeader";
 import { canInviteAdditionalWorkspaceMembers } from "./membersPlanAccess";
 import LapsedLicenseNote from "../../../../plan/LapsedLicenseNote";
 import { webPlanFeatureAccess } from "../../../../workspace/planEntitlements";
+import { useWebPlanEntitlementsRevision } from "../../../../workspace/useWebPlanEntitlementsRevision";
 
 type WorkspaceSettingsMembersSectionProps = {
   workspaceId: string;
@@ -39,6 +40,7 @@ export default function WorkspaceSettingsMembersSection({
   const core = useAuthenticatedCoreClient();
   const navigate = useNavigate();
   const location = useLocation();
+  useWebPlanEntitlementsRevision();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
