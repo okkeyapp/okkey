@@ -126,6 +126,7 @@ import {
 } from "../monitoring-features/nav";
 import { webDisplayPlanTier } from "./planEntitlements";
 import { planTierLabel } from "./planTierLabel";
+import { useWebPlanEntitlementsRevision } from "./useWebPlanEntitlementsRevision";
 
 function SharedVaultMembersIcon({ className }: { className?: string }) {
   return (
@@ -221,6 +222,7 @@ export default function WorkspaceRoutesLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const pathname = location.pathname;
+  const planEntitlementsRevision = useWebPlanEntitlementsRevision();
 
   const workspaceParam = searchParams.get(WORKSPACE_QUERY_PARAM)?.trim() ?? "";
   const vaultQ = searchParams.get(VAULT_QUERY_PARAM)?.trim() ?? "";
@@ -783,7 +785,7 @@ export default function WorkspaceRoutesLayout() {
         {expanded && isMultiWorkspaceUi ? <ShellChevrons /> : null}
       </>
     );
-  }, [shownWorkspace, isMultiWorkspaceUi, t]);
+  }, [shownWorkspace, isMultiWorkspaceUi, t, planEntitlementsRevision]);
 
   const workspaceSwitcherDropdown = useMemo(() => {
     if (!userId || !isMultiWorkspaceUi) {
@@ -852,6 +854,7 @@ export default function WorkspaceRoutesLayout() {
     setPhase,
     isMultiWorkspaceUi,
     shownWorkspace,
+    planEntitlementsRevision,
   ]);
 
   if (phase === "loading" || !resolvedWorkspaceId) {

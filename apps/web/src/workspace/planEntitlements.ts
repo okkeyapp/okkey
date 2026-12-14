@@ -21,6 +21,8 @@ type WorkspaceLike = {
   planFeatureOverrides?: PlanFeatureOverrides | null;
 };
 
+type PlanEntitlementsListener = () => void;
+
 /**
  * Backend modules flag from GET /public/features.
  * `null` = not probed yet (fall back to Vite-only).
@@ -54,9 +56,37 @@ let backendEnterpriseLicenseLapsed: boolean | null = null;
  */
 let backendEnterpriseLicenseExpiresAt: string | null = null;
 
+/** Bumped on every probe-cache mutation so React can subscribe via useSyncExternalStore. */
+let planEntitlementsRevision = 0;
+const planEntitlementsListeners = new Set<PlanEntitlementsListener>();
+
+function notifyPlanEntitlementsListeners(): void {
+  planEntitlementsRevision += 1;
+  for (const listener of planEntitlementsListeners) {
+    listener();
+  }
+}
+
+/** Subscribe to `/public/features` probe cache updates (sidebar badge, plan gates). */
+export function subscribeWebPlanEntitlements(listener: PlanEntitlementsListener): () => void {
+  planEntitlementsListeners.add(listener);
+  return () => {
+    planEntitlementsListeners.delete(listener);
+  };
+}
+
+/** Snapshot for {@link subscribeWebPlanEntitlements} / useSyncExternalStore. */
+export function getWebPlanEntitlementsRevision(): number {
+  return planEntitlementsRevision;
+}
+
 /** Apply API probe result so web entitlements cannot exceed backend modules. */
 export function setBackendEnterpriseModulesActive(active: boolean): void {
+  if (backendEnterpriseModulesActive === active) {
+    return;
+  }
   backendEnterpriseModulesActive = active;
+  notifyPlanEntitlementsListeners();
 }
 
 /**
@@ -64,23 +94,41 @@ export function setBackendEnterpriseModulesActive(active: boolean): void {
  * Does not enable gated features.
  */
 export function setBackendEnterpriseLicenseManagementAvailable(available: boolean): void {
+  if (backendEnterpriseLicenseManagementAvailable === available) {
+    return;
+  }
   backendEnterpriseLicenseManagementAvailable = available;
+  notifyPlanEntitlementsListeners();
 }
 
 /** Apply API effective deployment mode (hosted only after plugin confirmation). */
 export function setBackendDeploymentMode(mode: DeploymentMode): void {
-  backendDeploymentMode = mode === "saas" ? "saas" : "self_hosted";
+  const next = mode === "saas" ? "saas" : "self_hosted";
+  if (backendDeploymentMode === next) {
+    return;
+  }
+  backendDeploymentMode = next;
+  notifyPlanEntitlementsListeners();
 }
 
 /** Apply API soft-lock flag (self-hosted shared vaults / seats / module writes). */
 export function setBackendEnterpriseLicenseLapsed(lapsed: boolean): void {
+  if (backendEnterpriseLicenseLapsed === lapsed) {
+    return;
+  }
   backendEnterpriseLicenseLapsed = lapsed;
+  notifyPlanEntitlementsListeners();
 }
 
 /** Apply API license end instant for pre-expiry banners. */
 export function setBackendEnterpriseLicenseExpiresAt(expiresAtIso: string | null): void {
-  backendEnterpriseLicenseExpiresAt =
+  const next =
     typeof expiresAtIso === "string" && expiresAtIso.trim() !== "" ? expiresAtIso.trim() : null;
+  if (backendEnterpriseLicenseExpiresAt === next) {
+    return;
+  }
+  backendEnterpriseLicenseExpiresAt = next;
+  notifyPlanEntitlementsListeners();
 }
 
 /** Test helper — reset probe cache between vitest cases. */
@@ -90,6 +138,7 @@ export function resetBackendEnterpriseModulesActiveForTests(): void {
   backendDeploymentMode = null;
   backendEnterpriseLicenseLapsed = null;
   backendEnterpriseLicenseExpiresAt = null;
+  notifyPlanEntitlementsListeners();
 }
 
 function viteEnterpriseModulesActive(): boolean {
