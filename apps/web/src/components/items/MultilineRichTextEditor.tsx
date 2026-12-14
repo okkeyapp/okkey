@@ -2,7 +2,7 @@ import Highlight from "@tiptap/extension-highlight";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
-import { posToDOMRect, type JSONContent } from "@tiptap/core";
+import { posToDOMRect } from "@tiptap/core";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
@@ -23,6 +23,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Markdown } from "tiptap-markdown";
 
 import { Button, cn } from "@okkey/ui";
+
+import { encodeMarkdownBlankLines } from "./multilineRichTextMarkdown";
+import { serializeMultilineRichTextMarkdown } from "./multilineRichTextSerialize";
+
+export {
+  encodeMarkdownBlankLines,
+  normalizeSerializedMarkdown,
+} from "./multilineRichTextMarkdown";
+export { serializeMultilineRichTextMarkdown } from "./multilineRichTextSerialize";
 
 /** Persist highlight as `==text==` and restore via `<mark>` before TipTap DOM parse. */
 const MarkdownHighlight = Highlight.extend({
@@ -68,69 +77,6 @@ export type MultilineRichTextEditorProps = {
 };
 
 type BlockStyle = "paragraph" | "h1" | "h2" | "h3";
-
-/** Invisible placeholder so empty paragraphs survive markdown round-trips. */
-const EMPTY_PARAGRAPH_MARK = "\u00a0";
-
-type MarkdownStorage = {
-  getMarkdown?: () => string;
-  serializer?: { serialize: (content: unknown) => string };
-};
-
-function isEmptyParagraphText(text: string): boolean {
-  return text.length === 0 || text === EMPTY_PARAGRAPH_MARK || text === "\u00A0";
-}
-
-/**
- * Turn runs of blank lines into nbsp-only paragraphs so markdown parsers
- * do not collapse consecutive empty blocks.
- */
-export function encodeMarkdownBlankLines(markdown: string): string {
-  if (!markdown) {
-    return markdown;
-  }
-  return markdown.replace(/\n{2,}/g, (match) => {
-    const emptyCount = match.length - 2;
-    if (emptyCount <= 0) {
-      return "\n\n";
-    }
-    const empties = Array.from({ length: emptyCount }, () => EMPTY_PARAGRAPH_MARK).join("\n\n");
-    return `\n\n${empties}\n\n`;
-  });
-}
-
-function patchEmptyParagraphsInJson(node: JSONContent): JSONContent {
-  if (node.type === "paragraph") {
-    const text = (node.content ?? []).map((child) => (child.text ?? "")).join("");
-    if (!node.content || node.content.length === 0 || isEmptyParagraphText(text)) {
-      return {
-        type: "paragraph",
-        content: [{ type: "text", text: EMPTY_PARAGRAPH_MARK }],
-      };
-    }
-  }
-  if (!node.content) {
-    return node;
-  }
-  return {
-    ...node,
-    content: node.content.map(patchEmptyParagraphsInJson),
-  };
-}
-
-function readMarkdown(editor: Editor): string {
-  const storage = editor.storage as { markdown?: MarkdownStorage };
-  const patched = patchEmptyParagraphsInJson(editor.getJSON());
-  try {
-    const doc = editor.schema.nodeFromJSON(patched);
-    if (storage.markdown?.serializer?.serialize) {
-      return storage.markdown.serializer.serialize(doc);
-    }
-  } catch {
-    // Fall through to default getMarkdown.
-  }
-  return storage.markdown?.getMarkdown?.() ?? editor.getText();
-}
 
 function blockStyleLabel(style: BlockStyle): string {
   switch (style) {
@@ -540,7 +486,7 @@ export function MultilineRichTextEditor({
       },
     },
     onUpdate: ({ editor: current }) => {
-      const markdown = readMarkdown(current);
+      const markdown = serializeMultilineRichTextMarkdown(current);
       lastEmittedRef.current = markdown;
       onChangeRef.current(markdown);
     },
