@@ -54,10 +54,12 @@ import { isIsolatedExtensionBuild } from "../../lib/extensionBuildFlags";
 import {
   assertServerUrlAllowedByManagedPolicy,
   isSaasHostAllowed,
+  managedPoliciesEqual,
   MANAGED_POLICY_DENY_EXTERNAL_URL_ERROR,
   MANAGED_POLICY_DENY_NO_ALLOWED_URL_ERROR,
-  readManagedPolicy,
+  resolveManagedPolicySnapshot,
   resolvePreferredServerUrl,
+  subscribeManagedPolicy,
   type ExtensionManagedPolicy,
   EMPTY_MANAGED_POLICY,
 } from "../../lib/managedPolicy";
@@ -203,6 +205,8 @@ function ServerUrlHelpIcon(props: React.SVGProps<SVGSVGElement>) {
 
 export function PopupApp() {
   const [screen, setScreen] = useState<Screen>("loading");
+  const screenRef = useRef<Screen>(screen);
+  screenRef.current = screen;
   const [locale, setLocale] = useState<WebLocale>(() => readStoredExtensionLocale());
   const [profile, setProfile] = useState<ExtensionProfile | null>(null);
   const [session, setSession] = useState<ExtensionSession | null>(null);
@@ -215,6 +219,8 @@ export function PopupApp() {
   const [hostMode, setHostMode] = useState<ExtensionHostMode>("self-hosted");
   const [baseUrlInput, setBaseUrlInput] = useState("");
   const [managedPolicy, setManagedPolicy] = useState<ExtensionManagedPolicy>(EMPTY_MANAGED_POLICY);
+  const managedPolicyRef = useRef(managedPolicy);
+  managedPolicyRef.current = managedPolicy;
   const isolatedBuild = isIsolatedExtensionBuild();
   const enableSaasSignin =
     ENABLE_SAAS_SIGNIN_DEFAULT &&
@@ -390,6 +396,31 @@ export function PopupApp() {
     setBaseUrlInput(mode === "saas" ? OKKEY_SAAS_WEB_BASE_URL : webBaseUrl);
   }, []);
 
+  const applyManagedPolicyToUi = useCallback(
+    async (policy: ExtensionManagedPolicy) => {
+      if (!managedPoliciesEqual(managedPolicyRef.current, policy)) {
+        setManagedPolicy(policy);
+      }
+      if (policy.serverUrl) {
+        applyServerPreference("self-hosted", policy.serverUrl);
+        return;
+      }
+      // Policy removed / unset: unlock the field on the server screen and restore
+      // the last self-hosted preference when present.
+      const currentScreen = screenRef.current;
+      if (currentScreen !== "server" && currentScreen !== "loading") {
+        return;
+      }
+      const lastServer = await readLastServer();
+      if (lastServer?.hostMode === "self-hosted" && lastServer.webBaseUrl) {
+        applyServerPreference("self-hosted", lastServer.webBaseUrl);
+      } else {
+        applyServerPreference("self-hosted", "");
+      }
+    },
+    [applyServerPreference],
+  );
+
   const resetToServerAfterWipe = useCallback(async () => {
     setProfile(null);
     setSession(null);
@@ -397,34 +428,34 @@ export function PopupApp() {
     setIdentity(null);
     setUnlockSecrets(null);
     setEncryptedPrivateKeyPayload(null);
-    const policy = await readManagedPolicy();
-    setManagedPolicy(policy);
+    const policy = await resolveManagedPolicySnapshot();
+    await applyManagedPolicyToUi(policy);
     const saasAllowed = isSaasHostAllowed({
       policy,
       isolatedBuild,
       saasWebBaseUrl: OKKEY_SAAS_WEB_BASE_URL,
     });
-    const lastServer = await readLastServer();
-    if (policy.serverUrl) {
-      applyServerPreference("self-hosted", policy.serverUrl);
-    } else if (lastServer) {
-      const mode: ExtensionHostMode =
-        !saasAllowed || lastServer.hostMode !== "saas" ? "self-hosted" : "saas";
-      applyServerPreference(
-        mode,
-        mode === "self-hosted"
-          ? lastServer.hostMode === "self-hosted"
-            ? lastServer.webBaseUrl
-            : ""
-          : OKKEY_SAAS_WEB_BASE_URL,
-      );
-    } else if (saasAllowed && ENABLE_SAAS_SIGNIN_DEFAULT) {
-      applyServerPreference("saas", OKKEY_SAAS_WEB_BASE_URL);
-    } else {
-      applyServerPreference("self-hosted", "");
+    if (!policy.serverUrl) {
+      const lastServer = await readLastServer();
+      if (lastServer) {
+        const mode: ExtensionHostMode =
+          !saasAllowed || lastServer.hostMode !== "saas" ? "self-hosted" : "saas";
+        applyServerPreference(
+          mode,
+          mode === "self-hosted"
+            ? lastServer.hostMode === "self-hosted"
+              ? lastServer.webBaseUrl
+              : ""
+            : OKKEY_SAAS_WEB_BASE_URL,
+        );
+      } else if (saasAllowed && ENABLE_SAAS_SIGNIN_DEFAULT) {
+        applyServerPreference("saas", OKKEY_SAAS_WEB_BASE_URL);
+      } else {
+        applyServerPreference("self-hosted", "");
+      }
     }
     setScreen("server");
-  }, [applyServerPreference, isolatedBuild]);
+  }, [applyManagedPolicyToUi, applyServerPreference, isolatedBuild]);
 
   const wipeLocalAndReset = useCallback(async () => {
     wipeUnlockSecrets(unlockSecretsRef.current);
@@ -612,7 +643,8 @@ export function PopupApp() {
     let cancelled = false;
     async function boot(): Promise<void> {
       void applyExtensionStoredTheme();
-      const policy = await readManagedPolicy();
+      // Shared snapshot + brief retry covers the force-install managed-storage race.
+      const policy = await resolveManagedPolicySnapshot();
       if (cancelled) return;
       setManagedPolicy(policy);
       const saasAllowed =
@@ -687,6 +719,14 @@ export function PopupApp() {
       // closing the popup must leave the session in chrome.storage.session for restore.
     };
   }, [applyServerPreference, isolatedBuild, refreshTrust]);
+
+  // Keep the server URL field in sync when enterprise policy arrives or is removed
+  // after the first open (Chrome force-install race / live policy updates).
+  useEffect(() => {
+    return subscribeManagedPolicy((policy) => {
+      void applyManagedPolicyToUi(policy);
+    });
+  }, [applyManagedPolicyToUi]);
 
   // Tell the background SW the popup is open (resets idle) / closed (starts idle or locks).
   useEffect(() => {
@@ -873,7 +913,7 @@ export function PopupApp() {
     setBusy(true);
     setError(null);
     try {
-      const policy = await readManagedPolicy();
+      const policy = await resolveManagedPolicySnapshot();
       setManagedPolicy(policy);
       const saasAllowed =
         ENABLE_SAAS_SIGNIN_DEFAULT &&
