@@ -6,7 +6,8 @@
  * On SaaS, catalog `plan_tier` stays for quotas; paid features and growth soft-lock.
  *
  * Soft-lock covers paid features AND growth features (shared vaults / seats).
- * Shared-vault ITEM_CREATE/UPDATE return PLAN_LICENSE_LAPSED when lapsed; DELETE stays allowed.
+ * Shared-vault ITEM_CREATE/content UPDATE return PLAN_LICENSE_LAPSED when lapsed;
+ * pure soft-delete UPDATE, DELETE, and PURGE stay allowed.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -111,7 +112,7 @@ test("lapsed self-host growth writes return 402 even under FREE quotas", () => {
   }
 });
 
-test("shared-vault ITEM create/update return PLAN_LICENSE_LAPSED when license lapsed; delete stays allowed", () => {
+test("shared-vault ITEM create/update return PLAN_LICENSE_LAPSED when license lapsed; soft-delete/delete stay allowed", () => {
   const workspace = {
     id: "w1",
     name: "Workspace",
@@ -155,6 +156,17 @@ test("shared-vault ITEM create/update return PLAN_LICENSE_LAPSED when license la
       assert.equal(denied.statusCode, 402, eventType);
     }
   }
+  assert.equal(
+    evaluateSharedVaultItemWriteGate({
+      vault: sharedVault,
+      workspace,
+      config: lapsedRuntime,
+      eventType: "ITEM_UPDATE",
+      itemSoftDeleted: true,
+      alreadySoftDeleted: false,
+    }).ok,
+    true,
+  );
   assert.equal(
     evaluateSharedVaultItemWriteGate({
       vault: sharedVault,

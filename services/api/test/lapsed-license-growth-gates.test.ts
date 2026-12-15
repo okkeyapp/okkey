@@ -64,7 +64,7 @@ const activeConfig = entitlementConfig({
   enterpriseLicenseLapsed: false,
 });
 
-test("lapsed: shared vault ITEM_CREATE/UPDATE return PLAN_LICENSE_LAPSED; DELETE stays allowed", () => {
+test("lapsed: shared vault ITEM_CREATE/content UPDATE return PLAN_LICENSE_LAPSED; soft-delete/DELETE/PURGE allowed", () => {
   for (const eventType of ["ITEM_CREATE", "ITEM_UPDATE"] as const) {
     const decision = evaluateSharedVaultItemWriteGate({
       vault: sharedVault,
@@ -83,7 +83,27 @@ test("lapsed: shared vault ITEM_CREATE/UPDATE return PLAN_LICENSE_LAPSED; DELETE
       vault: sharedVault,
       workspace,
       config: lapsedConfig,
+      eventType: "ITEM_UPDATE",
+      itemSoftDeleted: true,
+      alreadySoftDeleted: false,
+    }).ok,
+    true,
+  );
+  assert.equal(
+    evaluateSharedVaultItemWriteGate({
+      vault: sharedVault,
+      workspace,
+      config: lapsedConfig,
       eventType: "ITEM_DELETE",
+    }).ok,
+    true,
+  );
+  assert.equal(
+    evaluateSharedVaultItemWriteGate({
+      vault: sharedVault,
+      workspace,
+      config: lapsedConfig,
+      eventType: "ITEM_PURGE",
     }).ok,
     true,
   );

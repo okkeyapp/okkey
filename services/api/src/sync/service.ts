@@ -609,9 +609,13 @@ export class SyncService {
     if (
       input.eventType === "ITEM_CREATE" ||
       input.eventType === "ITEM_UPDATE" ||
-      input.eventType === "ITEM_DELETE"
+      input.eventType === "ITEM_DELETE" ||
+      input.eventType === "ITEM_PURGE"
     ) {
-      await this.assertSharedVaultItemMutationAllowed(vault, input.eventType);
+      await this.assertSharedVaultItemMutationAllowed(vault, input.eventType, {
+        itemSoftDeleted: input.itemSoftDeleted,
+        referencedItemId: input.referencedItemId,
+      });
     }
     if (!Number.isInteger(input.baseVersion) || input.baseVersion < 0) {
       throw new SyncServiceError(
@@ -944,14 +948,19 @@ export class SyncService {
   }
 
   /**
-   * Shared-vault item CREATE / UPDATE / DELETE:
-   * - license / SaaS subscription lapse → CREATE/UPDATE 402; DELETE stays allowed
-   * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE stay allowed
+   * Shared-vault item CREATE / UPDATE / DELETE / PURGE:
+   * - license / SaaS subscription lapse → CREATE and content UPDATE 402;
+   *   pure soft-delete UPDATE, DELETE, and PURGE stay allowed; restore is blocked as edit
+   * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE/PURGE stay allowed
    * Unit fixtures without a workspaces repo keep UPDATE/DELETE ungated when not lapsed.
    */
   private async assertSharedVaultItemMutationAllowed(
     vault: VaultRecord,
     eventType: SharedVaultItemMutation,
+    options?: {
+      itemSoftDeleted?: boolean | null;
+      referencedItemId?: string | null;
+    },
   ): Promise<void> {
     if (vault.isPersonal) {
       return;
@@ -967,14 +976,27 @@ export class SyncService {
         : {}),
     };
 
+    let alreadySoftDeleted = false;
+    if (
+      planConfig.enterpriseLicenseLapsed === true &&
+      eventType === "ITEM_UPDATE" &&
+      options?.itemSoftDeleted === true &&
+      options.referencedItemId &&
+      this.softDeletes
+    ) {
+      alreadySoftDeleted = await this.softDeletes.exists(vault.id, options.referencedItemId);
+    }
+
     // Lapse soft-lock (create/update) does not need a workspace row — config flag is enough.
-    // DELETE stays allowed after lapse; CREATE still needs the feature gate when not lapsed.
+    // Soft-delete / DELETE / PURGE stay allowed after lapse; CREATE still needs the feature gate when not lapsed.
     if (planConfig.enterpriseLicenseLapsed === true) {
       const decision = evaluateSharedVaultItemWriteGate({
         vault,
         workspace: null,
         config: planConfig,
         eventType,
+        itemSoftDeleted: options?.itemSoftDeleted,
+        alreadySoftDeleted,
       });
       if (!decision.ok) {
         throw new SyncServiceError(decision.code, decision.statusCode, decision.message);
@@ -999,6 +1021,8 @@ export class SyncService {
       workspace,
       config: planConfig,
       eventType,
+      itemSoftDeleted: options?.itemSoftDeleted,
+      alreadySoftDeleted,
     });
     if (!decision.ok) {
       throw new SyncServiceError(decision.code, decision.statusCode, decision.message);
