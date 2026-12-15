@@ -22,6 +22,7 @@ import { useLocale } from "../../locale/LocaleContext";
 import { ITEM_QUERY_PARAM, WORKSPACES_PATH } from "../../routes/paths";
 import ItemsListLeftPane, { type ItemsListRecord } from "./ItemsListLeftPane";
 import ItemsShellTopBar from "./ItemsShellTopBar";
+import BuildPastUpdatesUntilBanner from "../../plan/BuildPastUpdatesUntilBanner";
 import LicenseExpiryBanner from "../../plan/LicenseExpiryBanner";
 import SystemUpdateSidebarButton from "../../system-updates/SystemUpdateSidebarButton";
 import SidebarTipsBanner from "../../tips/SidebarTipsBanner";
@@ -251,6 +252,11 @@ export default function WorkspaceSidebarLayout({
             </div>
           </div>
           <LicenseExpiryBanner
+            t={t}
+            locale={locale}
+            isAdmin={Boolean(tipsIsWorkspaceOwner)}
+          />
+          <BuildPastUpdatesUntilBanner
             t={t}
             locale={locale}
             isAdmin={Boolean(tipsIsWorkspaceOwner)}
