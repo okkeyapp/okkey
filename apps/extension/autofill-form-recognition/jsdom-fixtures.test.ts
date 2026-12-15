@@ -810,6 +810,7 @@ describe("owned complex fixtures", () => {
       document.querySelector("#trap-offscreen"),
       document.querySelector("#trap-zero"),
       document.querySelector("#trap-aria"),
+      document.querySelector("#trap-clipped"),
     ] as HTMLInputElement[];
     stubOnScreenInput(user);
     stubOnScreenInput(pass);
@@ -818,6 +819,18 @@ describe("owned complex fixtures", () => {
     Object.defineProperty(traps[2]!, "getClientRects", {
       configurable: true,
       value: () => [{ width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 }],
+    });
+    // Ancestor height:0 overflow:hidden — child still reports a normal client rect.
+    const clipped = traps[4]!;
+    Object.defineProperty(clipped, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 160, height: 24, top: 40, left: 20, bottom: 64, right: 180 }],
+    });
+    const clipWrap = document.querySelector("#trap-clip-wrap") as HTMLElement;
+    Object.defineProperty(clipWrap, "getBoundingClientRect", {
+      configurable: true,
+      value: () =>
+        ({ width: 200, height: 0, top: 0, left: 0, bottom: 0, right: 200, x: 0, y: 0, toJSON() {} }) as DOMRect,
     });
     for (const trap of traps) {
       expect(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true })).toBe(false);

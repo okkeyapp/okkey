@@ -22,7 +22,9 @@ type RectStub = {
 
 function installDom(html: string): {
   document: Document;
+  window: Window & typeof globalThis;
   stubRect: (el: Element, rect: RectStub | null) => void;
+  stubBounds: (el: Element, rect: RectStub) => void;
 } {
   const dom = new JSDOM(html, { pretendToBeVisual: true });
   const { window } = dom;
@@ -47,11 +49,18 @@ function installDom(html: string): {
     });
   };
 
+  const stubBounds = (el: Element, rect: RectStub): void => {
+    Object.defineProperty(el, "getBoundingClientRect", {
+      configurable: true,
+      value: () => rect,
+    });
+  };
+
   for (const el of Array.from(window.document.querySelectorAll("input"))) {
     stubRect(el, { width: 100, height: 20, top: 10, left: 10, bottom: 30, right: 110 });
   }
 
-  return { document: window.document, stubRect };
+  return { document: window.document, window: window as unknown as Window & typeof globalThis, stubRect, stubBounds };
 }
 
 function visibleLoginHtml(trapAttrs = ""): string {
@@ -142,6 +151,84 @@ describe("multi-step fill target visibility", () => {
     assert.equal(trap.value, "");
     assert.equal(user.value, "");
     assert.equal(pass.value, "");
+  });
+
+  it("ancestor height:0 overflow:hidden clips password to not visibly fillable", () => {
+    const { document, stubRect, stubBounds } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <input id="user" type="text" autocomplete="username" />
+        <div id="clip" style="height:0;overflow:hidden">
+          <input id="trap" type="password" autocomplete="current-password" />
+        </div>
+        <input id="pass" type="password" autocomplete="current-password" />
+      </form>
+    </body></html>`);
+    const trap = document.querySelector("#trap") as HTMLInputElement;
+    const clip = document.querySelector("#clip") as HTMLElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    // Child still reports a normal client rect while the clipper has zero height.
+    stubRect(trap, { width: 160, height: 24, top: 40, left: 20, bottom: 64, right: 180 });
+    stubBounds(clip, { width: 200, height: 0, top: 0, left: 0, bottom: 0, right: 200 });
+    assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+    assert.equal(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true }), false);
+    assert.equal(shouldContinueMultiStepFillOnFocus(pass, { focusTrusted: true }), true);
+
+    const user = document.querySelector("#user") as HTMLInputElement;
+    fillLoginForm(document, { username: "alice", password: "secret" }, { forceFill: trap });
+    assert.equal(trap.value, "");
+    assert.equal(user.value, "");
+    assert.equal(pass.value, "");
+  });
+
+  it("ancestor width:0 overflow:hidden clips password to not visibly fillable", () => {
+    const { document, stubRect, stubBounds } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <div id="clip" style="width:0;overflow:hidden">
+          <input id="trap" type="password" autocomplete="current-password" />
+        </div>
+        <input id="pass" type="password" autocomplete="current-password" />
+      </form>
+    </body></html>`);
+    const trap = document.querySelector("#trap") as HTMLInputElement;
+    const clip = document.querySelector("#clip") as HTMLElement;
+    stubRect(trap, { width: 160, height: 24, top: 10, left: 20, bottom: 34, right: 180 });
+    stubBounds(clip, { width: 0, height: 40, top: 0, left: 0, bottom: 40, right: 0 });
+    assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+    assert.equal(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true }), false);
+  });
+
+  it("ancestor overflow:clip with tiny box clips password", () => {
+    const { document, stubRect, stubBounds } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <div id="clip" style="width:1px;height:1px;overflow:clip">
+          <input id="trap" type="password" autocomplete="current-password" />
+        </div>
+      </form>
+    </body></html>`);
+    const trap = document.querySelector("#trap") as HTMLInputElement;
+    const clip = document.querySelector("#clip") as HTMLElement;
+    stubRect(trap, { width: 160, height: 24, top: 10, left: 10, bottom: 34, right: 170 });
+    stubBounds(clip, { width: 1, height: 1, top: 0, left: 0, bottom: 1, right: 1 });
+    assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+  });
+
+  it("nested ancestor overflow:hidden clips password", () => {
+    const { document, stubRect, stubBounds } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <div id="outer" style="height:0;overflow:hidden">
+          <div id="inner">
+            <input id="trap" type="password" autocomplete="current-password" />
+          </div>
+        </div>
+        <input id="pass" type="password" autocomplete="current-password" />
+      </form>
+    </body></html>`);
+    const trap = document.querySelector("#trap") as HTMLInputElement;
+    const outer = document.querySelector("#outer") as HTMLElement;
+    stubRect(trap, { width: 160, height: 24, top: 40, left: 20, bottom: 64, right: 180 });
+    stubBounds(outer, { width: 300, height: 0, top: 0, left: 0, bottom: 0, right: 300 });
+    assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+    assert.equal(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true }), false);
   });
 
   it("visible password on step 2 remains a valid multi-step continue target", () => {

@@ -689,6 +689,8 @@ export default defineContentScript({
       if (!input) {
         return;
       }
+      // MutationObserver / unlock re-bind is not a user focus gesture.
+      lastAutofillFocusTrusted = false;
       activateAutofillForInput(input);
     }
 
@@ -3897,6 +3899,9 @@ export default defineContentScript({
         }
         const target = eventComposedInputTarget(event);
         if (!target || !isPageVisibleAutofillInput(target)) {
+          // Non-visible / non-input focus must not keep a prior trusted flag for
+          // multi-step continue (e.g. script focus on a clipped honeypot).
+          lastAutofillFocusTrusted = false;
           // Focus moved to body/main/non-input (e.g. dialog closed) — drop any orphan toggle.
           const raw = event.target;
           if (raw instanceof Element && isNonFieldFocusTarget(raw)) {
