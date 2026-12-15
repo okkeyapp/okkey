@@ -1,6 +1,7 @@
 /**
- * TSK-275: self-hosted license lapse soft-locks shared-vault item writes,
+ * License / SaaS subscription lapse soft-locks shared-vault item create/update,
  * new shared vaults, and new member seats with PLAN_LICENSE_LAPSED (402).
+ * Shared-vault item delete stays allowed after lapse.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -63,8 +64,8 @@ const activeConfig = entitlementConfig({
   enterpriseLicenseLapsed: false,
 });
 
-test("lapsed: shared vault ITEM_CREATE/UPDATE/DELETE return PLAN_LICENSE_LAPSED", () => {
-  for (const eventType of ["ITEM_CREATE", "ITEM_UPDATE", "ITEM_DELETE"] as const) {
+test("lapsed: shared vault ITEM_CREATE/UPDATE return PLAN_LICENSE_LAPSED; DELETE stays allowed", () => {
+  for (const eventType of ["ITEM_CREATE", "ITEM_UPDATE"] as const) {
     const decision = evaluateSharedVaultItemWriteGate({
       vault: sharedVault,
       workspace,
@@ -77,6 +78,15 @@ test("lapsed: shared vault ITEM_CREATE/UPDATE/DELETE return PLAN_LICENSE_LAPSED"
       assert.equal(decision.statusCode, PLAN_LICENSE_LAPSED_STATUS, eventType);
     }
   }
+  assert.equal(
+    evaluateSharedVaultItemWriteGate({
+      vault: sharedVault,
+      workspace,
+      config: lapsedConfig,
+      eventType: "ITEM_DELETE",
+    }).ok,
+    true,
+  );
 });
 
 test("lapsed: personal vault item writes stay allowed", () => {

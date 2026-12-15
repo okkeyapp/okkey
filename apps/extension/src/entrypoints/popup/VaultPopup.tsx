@@ -1069,16 +1069,14 @@ export function VaultPopup(props: VaultPopupProps) {
 
   const canDeleteItem = useCallback(
     (vaultId: string, itemCreatedByUserId?: string | null) => {
-      if (extensionSharedVaultItemsReadOnly() && !personalVaultIds.has(vaultId)) {
-        return false;
-      }
+      // After lapse, shared-vault items stay deletable; only create/update soft-lock.
       if (!profilesReady) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId, itemCreatedByUserId);
       return ctx ? profileAllowsEntriesDelete(ctx) : false;
     },
-    [buildPermitsContext, personalVaultIds, profilesReady],
+    [buildPermitsContext, profilesReady],
   );
 
   const canUseFunction = useCallback(

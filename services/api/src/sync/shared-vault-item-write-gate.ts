@@ -2,7 +2,7 @@ import {
   PLAN_LICENSE_LAPSED,
   PLAN_LICENSE_LAPSED_MESSAGE,
   PLAN_LICENSE_LAPSED_STATUS,
-  isSelfHostedEnterpriseLicenseLapsed,
+  isPlanLicenseLapsed,
 } from "@okkey/types";
 
 import type { VaultRecord, WorkspaceRecord } from "../storage/repositories.ts";
@@ -24,10 +24,11 @@ export type SharedVaultItemWriteGateResult =
     };
 
 /**
- * Shared (org/team) vault item mutations when a self-hosted enterprise license lapses.
+ * Shared (org/team) vault item mutations when a license / SaaS subscription has lapsed.
  * Personal vaults are never gated here. Reads stay allowed.
  *
- * - Lapsed → `ITEM_CREATE` / `ITEM_UPDATE` / `ITEM_DELETE` → 402 {@link PLAN_LICENSE_LAPSED}
+ * - Lapsed → `ITEM_CREATE` / `ITEM_UPDATE` → 402 {@link PLAN_LICENSE_LAPSED}
+ * - Lapsed → `ITEM_DELETE` stays allowed (existing shared items remain deletable)
  * - Not lapsed, `sharedVaults` off → only `ITEM_CREATE` (incl. move-into) → 403
  * - `ITEM_UPDATE` / `ITEM_DELETE` stay allowed when the feature is merely unavailable
  *   (existing shared vaults remain editable after a plan downgrade that is not a lapse)
@@ -44,11 +45,13 @@ export function evaluateSharedVaultItemWriteGate(input: {
 
   // Soft-lock from config alone (workspace row optional for UPDATE/DELETE fixtures).
   if (
-    isSelfHostedEnterpriseLicenseLapsed({
-      deploymentMode: input.config.deploymentMode,
+    isPlanLicenseLapsed({
       enterpriseLicenseLapsed: input.config.enterpriseLicenseLapsed === true,
     })
   ) {
+    if (input.eventType === "ITEM_DELETE") {
+      return { ok: true };
+    }
     return {
       ok: false,
       code: PLAN_LICENSE_LAPSED,

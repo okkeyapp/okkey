@@ -204,16 +204,14 @@ export function useWorkspaceVaultProfilesState(input: {
 
   const canDeleteItem = useCallback(
     (vaultId: string, itemCreatedByUserId?: string | null) => {
-      if (sharedVaultItemsReadOnly && !personalVaultIds.has(vaultId)) {
-        return false;
-      }
+      // After lapse, shared-vault items stay deletable; only create/update soft-lock.
       if (!ready) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId, itemCreatedByUserId);
       return ctx ? profileAllowsEntriesDelete(ctx) : false;
     },
-    [buildPermitsContext, personalVaultIds, ready, sharedVaultItemsReadOnly],
+    [buildPermitsContext, ready],
   );
 
   const canUseFunction = useCallback(

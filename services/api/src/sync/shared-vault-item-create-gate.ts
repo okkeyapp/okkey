@@ -9,8 +9,8 @@ export type SharedVaultItemCreateGateResult = SharedVaultItemWriteGateResult;
 
 /**
  * When `sharedVaults` is off, existing shared vaults stay readable/editable, but ITEM_CREATE
- * (including move-into shared) requires the feature. A self-hosted license lapse soft-locks
- * shared-vault item creates with {@link PLAN_LICENSE_LAPSED}.
+ * (including move-into shared) requires the feature. A license / SaaS subscription lapse
+ * soft-locks shared-vault item creates with {@link PLAN_LICENSE_LAPSED}.
  */
 export function evaluateSharedVaultItemCreateGate(input: {
   vault: VaultRecord;

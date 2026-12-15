@@ -31,12 +31,7 @@ import type {
 import type { VaultItemSoftDeletesRepository } from "../storage/vault-item-soft-deletes.ts";
 import type { UsersRepository } from "../storage/repositories.ts";
 import type { ApiConfig } from "../config.ts";
-import {
-  PLAN_LICENSE_LAPSED,
-  PLAN_LICENSE_LAPSED_MESSAGE,
-  PLAN_LICENSE_LAPSED_STATUS,
-  SYNC_EVENTS_BATCH_MAX,
-} from "@okkey/types";
+import { SYNC_EVENTS_BATCH_MAX } from "@okkey/types";
 import {
   decodeEncryptedBlobFromStorage,
   mergeEncryptedBlobMeta,
@@ -950,9 +945,9 @@ export class SyncService {
 
   /**
    * Shared-vault item CREATE / UPDATE / DELETE:
-   * - self-hosted license lapse → 402 (read-only shared vaults; personal unaffected)
+   * - license / SaaS subscription lapse → CREATE/UPDATE 402; DELETE stays allowed
    * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE stay allowed
-   * Unit fixtures without a workspaces repo keep UPDATE/DELETE ungated (pre-TSK-275).
+   * Unit fixtures without a workspaces repo keep UPDATE/DELETE ungated when not lapsed.
    */
   private async assertSharedVaultItemMutationAllowed(
     vault: VaultRecord,
@@ -972,16 +967,19 @@ export class SyncService {
         : {}),
     };
 
-    // Lapse soft-lock does not need a workspace row — config flag is enough.
-    if (
-      planConfig.deploymentMode === "self_hosted" &&
-      planConfig.enterpriseLicenseLapsed === true
-    ) {
-      throw new SyncServiceError(
-        PLAN_LICENSE_LAPSED,
-        PLAN_LICENSE_LAPSED_STATUS,
-        PLAN_LICENSE_LAPSED_MESSAGE,
-      );
+    // Lapse soft-lock (create/update) does not need a workspace row — config flag is enough.
+    // DELETE stays allowed after lapse; CREATE still needs the feature gate when not lapsed.
+    if (planConfig.enterpriseLicenseLapsed === true) {
+      const decision = evaluateSharedVaultItemWriteGate({
+        vault,
+        workspace: null,
+        config: planConfig,
+        eventType,
+      });
+      if (!decision.ok) {
+        throw new SyncServiceError(decision.code, decision.statusCode, decision.message);
+      }
+      return;
     }
 
     if (eventType !== "ITEM_CREATE") {
