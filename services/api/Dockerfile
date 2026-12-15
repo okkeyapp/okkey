@@ -144,6 +144,13 @@ ARG TARGETARCH
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
 ENV DEBIAN_FRONTEND=noninteractive
+# Pinned distroless/cc-debian12:nonroot still ships libc6 2.36-9+deb12u14
+# (CVE-2026-136270). Upgrade glibc here so the assemble stage can overlay
+# deb12u15+ libraries and scanner metadata onto the sealed rootfs.
+RUN apt-get update \
+  && apt-get install -y --only-upgrade --no-install-recommends libc6 libc-bin \
+  && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge '2.36-9+deb12u15' \
+  && rm -rf /var/lib/apt/lists/*
 # gcr.io/distroless/cc-debian12:nonroot — glibc + libgcc/libstdc++ + CA certs.
 # Cosign is not baked in: the update-agent runs a pinned cosign image via the
 # Docker socket (see createDockerCosignRunner) so api/worker stay free of
@@ -163,6 +170,43 @@ case "${TARGETARCH}" in
   arm64) LIBDIR=aarch64-linux-gnu ;;
   *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;;
 esac
+# Overlay fixed libc6 onto the distroless rootfs (libs + Trivy status.d).
+while IFS= read -r path; do
+  case "${path}" in
+    /lib/*|/lib64/*|/usr/lib/*/gconv/*|/usr/share/doc/libc6/*|/usr/share/lintian/overrides/libc6)
+      if [ -d "${path}" ]; then
+        mkdir -p "/export${path}"
+      elif [ -e "${path}" ]; then
+        mkdir -p "/export$(dirname "${path}")"
+        cp -a "${path}" "/export${path}"
+      fi
+      ;;
+  esac
+done < <(dpkg -L libc6)
+dpkg-query -s libc6 \
+  | awk 'BEGIN{ORS="\n"} /^Package:|^Source:|^Version:|^Architecture:|^Maintainer:|^Installed-Size:|^Depends:|^Breaks:|^Replaces:|^Homepage:|^Priority:|^Section:|^Multi-Arch:|^Description:/{print}' \
+  > /export/var/lib/dpkg/status.d/libc6
+md5sums=""
+for candidate in \
+  "/var/lib/dpkg/info/libc6.md5sums" \
+  "/var/lib/dpkg/info/libc6:${TARGETARCH}.md5sums"; do
+  if [ -f "${candidate}" ]; then
+    md5sums="${candidate}"
+    break
+  fi
+done
+if [ -z "${md5sums}" ]; then
+  echo "libc6.md5sums not found for TARGETARCH=${TARGETARCH}" >&2
+  ls -la /var/lib/dpkg/info/libc6* >&2 || true
+  exit 1
+fi
+cp -a "${md5sums}" /export/var/lib/dpkg/status.d/libc6.md5sums
+libc6_ver="$(awk '/^Version:/{print $2; exit}' /export/var/lib/dpkg/status.d/libc6)"
+if ! dpkg --compare-versions "${libc6_ver}" ge '2.36-9+deb12u15'; then
+  echo "libc6 overlay is still vulnerable: ${libc6_ver}" >&2
+  cat /export/var/lib/dpkg/status.d/libc6 >&2
+  exit 1
+fi
 # Drop system OpenSSL from the distroless/cc rootfs (libs + scanner metadata).
 rm -f \
   /export/usr/lib/${LIBDIR}/libssl.so.3* \
