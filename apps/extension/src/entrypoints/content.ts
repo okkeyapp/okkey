@@ -89,6 +89,7 @@ import {
   resolveAutofillFillRoot,
   resolveAutofillKindForElement,
   resolvePageAddressLocale,
+  shouldContinueMultiStepFillOnFocus,
   submitLoginFormIfReady,
   watchAndFillAutofillValues,
 } from "../lib/loginFormFields";
@@ -578,19 +579,15 @@ export default defineContentScript({
     }
 
     /**
-     * Like isVisibleFillableElement, but ignores readOnly — suppressNativeAutocomplete
-     * briefly sets readOnly on focus, which must not abort generator / overlay paint.
+     * Full visibility gate (opacity / off-screen / aria-hidden / zero-size), but
+     * ignores readOnly — suppressNativeAutocomplete briefly sets readOnly on focus.
      */
     function isPageVisibleAutofillInput(el: HTMLInputElement): boolean {
-      if (el.disabled) {
-        return false;
-      }
-      const style = el.ownerDocument.defaultView?.getComputedStyle(el);
-      if (style && (style.visibility === "hidden" || style.display === "none")) {
-        return false;
-      }
-      return el.getClientRects().length > 0;
+      return isVisibleFillableElement(el, { allowReadonly: true });
     }
+
+    /** Last focusin that activated autofill — used to gate multi-step auto-continue. */
+    let lastAutofillFocusTrusted = false;
 
     /** True when focus landed on the page shell (body/main) after dialog teardown. */
     function isNonFieldFocusTarget(el: Element | null): boolean {
@@ -3116,6 +3113,8 @@ export default defineContentScript({
       }
       cachedSuggestions = response.suggestions;
       // Multi-step continuation: prior same-origin user gesture preferred this item.
+      // Only on a visibly fillable field with a trusted focus (SPA step-2 uses the
+      // MutationObserver watcher instead of programmatic focus).
       const preferred = cachedSuggestions.find((row) => row.preferredForMultiStep);
       const focusedKindForContinue = resolveAutofillKindForElement(
         input,
@@ -3124,9 +3123,14 @@ export default defineContentScript({
       if (
         preferred &&
         input.value.trim().length === 0 &&
-        (focusedKindForContinue === "password" || focusedKindForContinue === "otp")
+        (focusedKindForContinue === "password" || focusedKindForContinue === "otp") &&
+        shouldContinueMultiStepFillOnFocus(input, {
+          focusTrusted: lastAutofillFocusTrusted,
+        })
       ) {
-        void applyFillForItem(preferred.itemId, preferred.fillOverrides);
+        void applyFillForItem(preferred.itemId, preferred.fillOverrides, {
+          requireVisibleTarget: true,
+        });
         return;
       }
       if (isRegisterUsernameField(input, formType)) {
@@ -3492,7 +3496,7 @@ export default defineContentScript({
         multiStepObserver = null;
         multiStepWatchItemId = null;
         activeInput = target;
-        void applyFillForItem(itemId);
+        void applyFillForItem(itemId, undefined, { requireVisibleTarget: true });
       };
       tryContinue();
       multiStepObserver = new MutationObserver(() => tryContinue());
@@ -3509,6 +3513,7 @@ export default defineContentScript({
     async function applyFillForItem(
       itemId: string,
       fillOverrides?: Record<string, string>,
+      options?: { requireVisibleTarget?: boolean },
     ): Promise<void> {
       // Capture before await — blur / overlay paint must not drop the open-shadow ref.
       const deepFocused = deepActiveElement();
@@ -3518,6 +3523,14 @@ export default defineContentScript({
           : isDomHtmlInputElement(deepFocused) && isPageConnected(deepFocused)
             ? deepFocused
             : null;
+      // Auto-continue paths must not fill when the anchor target is not visible
+      // (and must not fill sibling visible fields on that trigger either).
+      if (
+        options?.requireVisibleTarget &&
+        (!fillTarget || !isVisibleFillableElement(fillTarget, { allowReadonly: true }))
+      ) {
+        return;
+      }
       const focusedKind = fillTarget
         ? resolveAutofillKindForElement(
             fillTarget,
@@ -3892,6 +3905,7 @@ export default defineContentScript({
           }
           return;
         }
+        lastAutofillFocusTrusted = event.isTrusted;
         activateAutofillForInput(target);
       },
       true,

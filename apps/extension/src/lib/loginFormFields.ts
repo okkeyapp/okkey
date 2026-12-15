@@ -58,8 +58,26 @@ export function classifyLoginInput(input: AutofillInputHints): LoginFieldKind | 
   return classifyLoginInputImpl(input);
 }
 
-export function isVisibleFillableElement(el: HTMLInputElement | HTMLTextAreaElement): boolean {
-  return isElementVisiblyFillable(el);
+export function isVisibleFillableElement(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  options?: { allowZeroOpacityParent?: boolean; allowReadonly?: boolean },
+): boolean {
+  return isElementVisiblyFillable(el, options);
+}
+
+/**
+ * Whether multi-step autofill may continue into this focused password/OTP field.
+ * Requires a visibly fillable target; optional trusted-focus gate for focus-driven continue.
+ */
+export function shouldContinueMultiStepFillOnFocus(
+  input: HTMLInputElement,
+  options?: { focusTrusted?: boolean },
+): boolean {
+  if (options?.focusTrusted === false) {
+    return false;
+  }
+  // allowReadonly: native-autocomplete suppress may briefly set readOnly on focus.
+  return isElementVisiblyFillable(input, { allowReadonly: true });
 }
 
 function isSingleDigitOtpCandidate(input: HTMLInputElement): boolean {
@@ -544,15 +562,27 @@ function mayFillLoginTarget(
   kind: "username" | "password",
   options?: FillLoginFormOptions,
 ): boolean {
+  const force = options?.forceFill;
+  // When forceFill points at a non-visible field, refuse the entire fill so
+  // neither that target nor sibling visible fields receive values.
+  if (
+    isDomHtmlInputElement(force) &&
+    !isElementVisiblyFillable(force, { allowReadonly: true })
+  ) {
+    return false;
+  }
   if (isAutofillTargetElement(el, kind, options)) {
     return true;
   }
   // Open-shadow / focus races: keep filling the focused ref and its same-tree siblings.
-  const force = options?.forceFill;
-  if (force === el && isConnectedFillableTarget(el)) {
-    return true;
+  // Companions must still be visibly fillable.
+  if (!isConnectedFillableTarget(el)) {
+    return false;
   }
-  return isSameFillTreeAsForce(el, force);
+  if (!isElementVisiblyFillable(el, { allowReadonly: true })) {
+    return false;
+  }
+  return force === el || isSameFillTreeAsForce(el, force);
 }
 
 function pushUniqueLoginField(

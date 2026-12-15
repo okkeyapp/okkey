@@ -27,9 +27,16 @@ export type AutofillFieldGroup = {
  */
 export function isElementVisiblyFillable(
   el: HTMLInputElement | HTMLTextAreaElement,
-  options?: { allowZeroOpacityParent?: boolean },
+  options?: {
+    allowZeroOpacityParent?: boolean;
+    /**
+     * When true, ignore `readOnly` (content script briefly sets readOnly while
+     * suppressing native autocomplete on focus).
+     */
+    allowReadonly?: boolean;
+  },
 ): boolean {
-  if (el.disabled || el.readOnly) {
+  if (el.disabled || (el.readOnly && !options?.allowReadonly)) {
     return false;
   }
   if ((el instanceof HTMLInputElement && el.type.toLowerCase() === "hidden") || el.hidden) {

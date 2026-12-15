@@ -796,6 +796,36 @@ describe("owned complex fixtures", () => {
     expect(pass.value).toBe("frame-pass");
   });
 
+  it("hidden password traps are not multi-step continue targets", async () => {
+    const { shouldContinueMultiStepFillOnFocus } = await import(
+      "../src/lib/loginFormFields.ts"
+    );
+    loadHtmlIntoDocument(
+      readFileSync(path.join(FIXTURES_DIR, "multi-step-hidden-trap.html"), "utf8"),
+    );
+    const user = document.querySelector("#user") as HTMLInputElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    const traps = [
+      document.querySelector("#trap-opacity"),
+      document.querySelector("#trap-offscreen"),
+      document.querySelector("#trap-zero"),
+      document.querySelector("#trap-aria"),
+    ] as HTMLInputElement[];
+    stubOnScreenInput(user);
+    stubOnScreenInput(pass);
+    // Match real trap geometry / opacity / aria for visibility checks.
+    stubOffScreenInput(traps[1]!);
+    Object.defineProperty(traps[2]!, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 }],
+    });
+    for (const trap of traps) {
+      expect(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true })).toBe(false);
+      expect(isElementVisiblyFillable(trap, { allowReadonly: true })).toBe(false);
+    }
+    expect(shouldContinueMultiStepFillOnFocus(pass, { focusTrusted: true })).toBe(true);
+  });
+
   it("Shopify-like sole new-password login still receives vault password", () => {
     loadHtmlIntoDocument(`<!DOCTYPE html><html><body>
       <h1>Sign in</h1>
