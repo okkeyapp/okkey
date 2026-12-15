@@ -1646,6 +1646,7 @@
   "auth.extension.errorBaseUrlRequired": "Basis-URL is verplicht",
   "auth.extension.errorBaseUrlScheme": "Basis-URL moet http of https gebruiken",
   "auth.extension.errorServerUnreachable": "De server is niet bereikbaar. Controleer de URL en of de server draait.",
+  "auth.extension.errorServerUrlDeniedByPolicy": "Deze server-URL wordt geblokkeerd door het beheerde beleid van uw organisatie.",
   "auth.extension.signingInContinue": "Doorgaan",
   "auth.extension.signingInBack": "Terug",
   "auth.extension.hostModeLabel": "Host",

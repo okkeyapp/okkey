@@ -1646,6 +1646,7 @@
   "auth.extension.errorBaseUrlRequired": "Base URL is required",
   "auth.extension.errorBaseUrlScheme": "Base URL must use http or https",
   "auth.extension.errorServerUnreachable": "Could not reach the server. Check the URL and that the server is running.",
+  "auth.extension.errorServerUrlDeniedByPolicy": "This server URL is blocked by your organization's managed policy.",
   "auth.extension.signingInContinue": "Continue",
   "auth.extension.signingInBack": "Back",
   "auth.extension.hostModeLabel": "Host",

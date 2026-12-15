@@ -5,10 +5,17 @@
  * fingerprint prefix aligned with the product plan.
  */
 
+import { resolveSaasWebBaseUrl } from "./extensionBuildFlags.ts";
+
 export const EXTENSION_DEVICE_CHANNEL = "Extension" as const;
 
-/** SaaS web base URL preset — reserved for E1 server-URL UI. */
-export const OKKEY_SAAS_WEB_BASE_URL = "https://okkey.app";
+/**
+ * SaaS web base URL preset for the store / default build.
+ * Value comes from Vite `import.meta.env.OKKEY_SAAS_WEB_BASE_URL` (set in
+ * wxt.config.ts). Isolated builds define it to "" so there is no working
+ * path to the SaaS host in the packaged extension.
+ */
+export const OKKEY_SAAS_WEB_BASE_URL = resolveSaasWebBaseUrl();
 
 /**
  * Fingerprint prefix for extension devices (`extension-…`), distinct from
