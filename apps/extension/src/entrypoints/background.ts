@@ -2,7 +2,9 @@ import { defineBackground } from "wxt/utils/define-background";
 
 import {
   broadcastAutofillUnlocked,
+  clearPendingFillOffer,
   clearPendingSaveOffer,
+  getPendingFillOffer,
   getPendingSaveOffer,
   handleAutofillFill,
   handleAutofillLoginLinkTargets,
@@ -19,9 +21,12 @@ import {
   markPendingSaveInteracted,
   openExtensionUnlockPrompt,
   runBackgroundDeviceTrustProbe,
+  setPendingFillOffer,
   setPendingSaveOffer,
+  wirePendingFillTabCleanup,
   wirePendingSaveTabCleanup,
 } from "../lib/autofillBroker";
+import { clearAllPendingFillOffers } from "../lib/autofillPendingFill";
 import { clearAllPendingSaveOffers } from "../lib/autofillPendingSave";
 import { AUTOFILL_MSG } from "../lib/autofillMessages";
 import { EXTENSION_DEVICE_CHANNEL } from "../lib/deviceChannel";
@@ -155,6 +160,7 @@ export default defineBackground(() => {
   console.info(`[okkey] background ready (channel=${EXTENSION_DEVICE_CHANNEL})`);
   wireHttpBasicAuth();
   wirePendingSaveTabCleanup();
+  wirePendingFillTabCleanup();
   wireExtensionVaultLifecycle();
 
   void browser.alarms.create(DEVICE_TRUST_ALARM, { periodInMinutes: DEVICE_TRUST_PERIOD_MINUTES });
@@ -189,7 +195,9 @@ export default defineBackground(() => {
       "type" in message &&
       (message as { type?: unknown }).type === EXTENSION_DATA_WIPED_MSG
     ) {
-      return clearAllPendingSaveOffers().then(() => ({ ok: true }));
+      return Promise.all([clearAllPendingSaveOffers(), clearAllPendingFillOffers()]).then(() => ({
+        ok: true,
+      }));
     }
     if (!isAutofillRuntimeMessage(message)) {
       const handoff = startPasskeyHandoff(message);
@@ -201,11 +209,17 @@ export default defineBackground(() => {
       }
       return undefined;
     }
+    const tabId = sender.tab?.id;
     if (message.type === AUTOFILL_MSG.query) {
-      return handleAutofillQuery(message.pageUrl, message.fieldKinds, message.formType);
+      return handleAutofillQuery(message.pageUrl, message.fieldKinds, message.formType, {
+        tabId: tabId ?? undefined,
+      });
     }
     if (message.type === AUTOFILL_MSG.fill) {
-      return handleAutofillFill(message.itemId, message.pageUrl, message.fillOverrides);
+      return handleAutofillFill(message.itemId, message.pageUrl, message.fillOverrides, {
+        otpOnly: Boolean(message.otpOnly),
+        tabId: tabId ?? undefined,
+      });
     }
     if (message.type === AUTOFILL_MSG.unlock) {
       return openExtensionUnlockPrompt().then(() => ({ ok: true }));
@@ -271,7 +285,6 @@ export default defineBackground(() => {
       // Content script handles applyFill; SW ignores.
       return Promise.resolve({ ok: true });
     }
-    const tabId = sender.tab?.id;
     if (message.type === AUTOFILL_MSG.pendingSaveSet) {
       if (tabId == null) {
         return Promise.resolve({ ok: false });
@@ -311,6 +324,27 @@ export default defineBackground(() => {
       }
       // No-op (legacy): destination clicks must not suppress post-redirect restore.
       return markPendingSaveInteracted(tabId, message.currentUrl).then(() => ({ ok: true }));
+    }
+    if (message.type === AUTOFILL_MSG.pendingFillSet) {
+      if (tabId == null) {
+        return Promise.resolve({ ok: false });
+      }
+      return setPendingFillOffer(tabId, {
+        itemId: message.itemId,
+        pageUrl: message.pageUrl,
+      }).then(() => ({ ok: true }));
+    }
+    if (message.type === AUTOFILL_MSG.pendingFillGet) {
+      if (tabId == null) {
+        return Promise.resolve({ status: "none" as const });
+      }
+      return getPendingFillOffer(tabId, message.pageUrl);
+    }
+    if (message.type === AUTOFILL_MSG.pendingFillClear) {
+      if (tabId == null) {
+        return Promise.resolve({ ok: true });
+      }
+      return clearPendingFillOffer(tabId).then(() => ({ ok: true }));
     }
     return undefined;
   });

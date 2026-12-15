@@ -137,16 +137,37 @@ export function readAutofillFixture(fileName: string): string {
  * Serve an autofill fixture on a dedicated loopback origin distinct from
  * the Okkey web app (`E2E_BASE_URL`), so `isOkkeyWebAppOrigin()` stays false and
  * the extension content script attaches normally.
+ *
+ * When `serveFixturesDir` is true, path basenames under `/` resolve to other
+ * files in the fixtures folder (needed for same-origin iframe hosts).
  */
 export async function startAutofillFixtureServer(input: {
   fileName: string;
   pathSuffix?: string;
+  /** Serve sibling fixture files by basename (iframe host + frame). */
+  serveFixturesDir?: boolean;
 }): Promise<{
   url: string;
   close: () => Promise<void>;
 }> {
   const html = readAutofillFixture(input.fileName);
-  const server = http.createServer((_req, res) => {
+  const server = http.createServer((req, res) => {
+    if (input.serveFixturesDir) {
+      const rawPath = (req.url ?? "/").split("?")[0] ?? "/";
+      const base = path.basename(rawPath);
+      if (base && base !== "/" && base.endsWith(".html")) {
+        try {
+          const sibling = readAutofillFixture(base);
+          res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          res.end(sibling);
+          return;
+        } catch {
+          res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+          res.end("not found");
+          return;
+        }
+      }
+    }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(html);
   });

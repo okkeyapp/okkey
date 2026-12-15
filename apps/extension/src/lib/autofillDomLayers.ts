@@ -1,6 +1,10 @@
 /**
  * DOM extraction layers for autofill: orphan fields, nested forms, visibility,
- * open shadow roots. Closed shadow DOM and payment cross-origin iframes are out of scope.
+ * open shadow roots. Closed shadow DOM is out of scope.
+ *
+ * Cross-origin iframes: the content script runs in each frame with that frame's
+ * URL. Fill is allowed when credentials were matched to the frame origin (never
+ * reuse the top page's credential for a third-party frame).
  */
 
 import { queryAutofillInputs } from "./autofillFieldClassify.ts";
@@ -16,16 +20,120 @@ export type AutofillFieldGroup = {
   nested: boolean;
 };
 
+type ClientRectLike = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  width: number;
+  height: number;
+};
+
+function overflowAxisClips(value: string): boolean {
+  return value === "hidden" || value === "clip";
+}
+
+function ancestorOverflowClips(style: CSSStyleDeclaration): boolean {
+  const ox = style.overflowX || style.overflow;
+  const oy = style.overflowY || style.overflow;
+  return (
+    overflowAxisClips(ox) ||
+    overflowAxisClips(oy) ||
+    overflowAxisClips(style.overflow) ||
+    style.contentVisibility === "hidden"
+  );
+}
+
+/** True when clip-path / legacy clip fully hides the painted area. */
+function styleFullyClipsPaint(style: CSSStyleDeclaration): boolean {
+  const clipPath =
+    style.clipPath ||
+    (typeof style.getPropertyValue === "function" ? style.getPropertyValue("clip-path") : "");
+  if (clipPath && clipPath !== "none") {
+    const normalized = clipPath.replace(/\s+/g, "").toLowerCase();
+    if (
+      normalized.includes("inset(100%") ||
+      normalized.includes("inset(50%") ||
+      normalized === "circle(0)" ||
+      normalized.startsWith("circle(0px") ||
+      normalized.startsWith("circle(0%") ||
+      normalized === "polygon(0px0px,0px0px,0px0px,0px0px)"
+    ) {
+      return true;
+    }
+  }
+  // Legacy CSS clip (only applies when positioned).
+  const clip = style.clip;
+  if (clip && clip !== "auto" && style.position !== "static") {
+    // rect(0px, 0px, 0px, 0px) / rect(0, 0, 0, 0)
+    if (/^rect\(\s*0(px|%)?\s*,\s*0(px|%)?\s*,\s*0(px|%)?\s*,\s*0(px|%)?\s*\)$/i.test(clip)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when an ancestor clips this element's border box to a near-zero visible area
+ * (height:0 / width:0 / tiny overflow:hidden|clip containers, clip-path, legacy clip).
+ * Matches identifier-first and honeypot patterns where getClientRects() stays non-zero.
+ */
+export function isClippedByAncestor(
+  el: Element,
+  rect: ClientRectLike,
+  view: Window,
+): boolean {
+  let parent: Element | null = el.parentElement;
+  const root = el.ownerDocument?.documentElement ?? null;
+  while (parent && parent !== root) {
+    const style = view.getComputedStyle(parent);
+    if (styleFullyClipsPaint(style)) {
+      return true;
+    }
+    if (ancestorOverflowClips(style)) {
+      const pr = parent.getBoundingClientRect();
+      // Zero / near-zero clipper: children have no visible painted area.
+      if (pr.width < 1 || pr.height < 1) {
+        return true;
+      }
+      // Fully outside the clipping box.
+      if (
+        rect.bottom <= pr.top ||
+        rect.top >= pr.bottom ||
+        rect.right <= pr.left ||
+        rect.left >= pr.right
+      ) {
+        return true;
+      }
+      // Intersection collapses to less than 1×1 CSS pixel.
+      const overlapW = Math.min(rect.right, pr.right) - Math.max(rect.left, pr.left);
+      const overlapH = Math.min(rect.bottom, pr.bottom) - Math.max(rect.top, pr.top);
+      if (overlapW < 1 || overlapH < 1) {
+        return true;
+      }
+    }
+    parent = parent.parentElement;
+  }
+  return false;
+}
+
 /**
  * Shared visibility check for form-type detection and fill.
- * Hidden / zero-size / off-screen / aria-hidden / inert fields must never
- * count as credentials or receive values.
+ * Hidden / zero-size / off-screen / aria-hidden / inert / ancestor-clipped fields
+ * must never count as credentials or receive values.
  */
 export function isElementVisiblyFillable(
   el: HTMLInputElement | HTMLTextAreaElement,
-  options?: { allowZeroOpacityParent?: boolean },
+  options?: {
+    allowZeroOpacityParent?: boolean;
+    /**
+     * When true, ignore `readOnly` (content script briefly sets readOnly while
+     * suppressing native autocomplete on focus).
+     */
+    allowReadonly?: boolean;
+  },
 ): boolean {
-  if (el.disabled || el.readOnly) {
+  if (el.disabled || (el.readOnly && !options?.allowReadonly)) {
     return false;
   }
   if ((el instanceof HTMLInputElement && el.type.toLowerCase() === "hidden") || el.hidden) {
@@ -52,6 +160,9 @@ export function isElementVisiblyFillable(
     if (style.visibility === "hidden" || style.display === "none") {
       return false;
     }
+    if (styleFullyClipsPaint(style)) {
+      return false;
+    }
     const opacity = Number.parseFloat(style.opacity || "1");
     if (!options?.allowZeroOpacityParent && Number.isFinite(opacity) && opacity === 0) {
       return false;
@@ -74,6 +185,9 @@ export function isElementVisiblyFillable(
         (vw > 0 && rect.left > vw + 50) ||
         (vh > 0 && rect.top > vh + 50)
       ) {
+        return false;
+      }
+      if (isClippedByAncestor(el, rect, view)) {
         return false;
       }
     }
@@ -400,12 +514,40 @@ export function isForeignOriginFrame(
   }
 }
 
+export type FrameFillGateOptions = {
+  /**
+   * Set when the caller already matched credentials to THIS frame's origin
+   * (e.g. broker `loginItemMatchesTab` against the frame `pageUrl`).
+   * Required to fill a cross-origin frame; never set from the top page's URL.
+   */
+  credentialMatchedToFrameOrigin?: boolean;
+};
+
 /**
- * Security gate: never fill a foreign-origin frame with values intended for another site.
- * Same-origin iframes (and the top frame) are allowed.
+ * Security gate for writing values into the current frame.
+ * - Same-origin iframes / top frame: always allowed at the DOM layer.
+ * - Cross-origin frames: only when {@link FrameFillGateOptions.credentialMatchedToFrameOrigin}
+ *   is true (credential URL matched the frame origin, not the top page).
+ *
+ * @deprecated Prefer {@link assertFrameFillAllowed}; kept as an alias for older call sites.
  */
 export function assertSameOriginFillAllowed(
   frameWindow: Window | null | undefined = typeof window !== "undefined" ? window : undefined,
+  options?: FrameFillGateOptions,
 ): boolean {
-  return !isForeignOriginFrame(frameWindow);
+  return assertFrameFillAllowed(frameWindow, options);
+}
+
+/**
+ * Whether this frame may receive autofill writes.
+ * Cross-origin frames require an explicit credential↔frame-origin match.
+ */
+export function assertFrameFillAllowed(
+  frameWindow: Window | null | undefined = typeof window !== "undefined" ? window : undefined,
+  options?: FrameFillGateOptions,
+): boolean {
+  if (!isForeignOriginFrame(frameWindow)) {
+    return true;
+  }
+  return Boolean(options?.credentialMatchedToFrameOrigin);
 }
