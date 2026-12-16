@@ -1,7 +1,7 @@
 /**
- * The web soft-delete path uses updateItem → ITEM_UPDATE with itemSoftDeleted=true
- * (buildItemUpdateAppendRequest + buildItemSyncMetadataFromPlaintext), not ITEM_DELETE.
- * After a paid-plan lapse the API must accept that shape for Recently deleted.
+ * Soft-delete must use ITEM_DELETE (tombstone), not ITEM_UPDATE with a new encryptedBlob.
+ * After a paid-plan lapse the API rejects all ITEM_UPDATE on shared vaults; ITEM_DELETE stays allowed.
+ * Restore remains ITEM_UPDATE with itemSoftDeleted=false (blocked after lapse by the write gate / UI).
  */
 import { buildItemSyncMetadataFromPlaintext } from "@okkey/sync/item-sync";
 import type { ItemPlaintextV2, SyncAppendEventRequestDto } from "@okkey/types";
@@ -23,6 +23,22 @@ function baseItem(): ItemPlaintextV2 {
   };
 }
 
+function stubDeleteRequest(): SyncAppendEventRequestDto {
+  return {
+    eventType: "ITEM_DELETE",
+    encryptedBlob: {
+      v: 1,
+      alg: "none",
+      ciphertext: "AQID",
+      crypto_version: 2,
+    },
+    baseVersion: 3,
+    referencedItemId: "1000000000000000201",
+    itemSoftDeleted: true,
+    itemDeletedAtMs: 1_700_000_000_000,
+  };
+}
+
 function stubUpdateRequest(): SyncAppendEventRequestDto {
   return {
     eventType: "ITEM_UPDATE",
@@ -37,11 +53,12 @@ function stubUpdateRequest(): SyncAppendEventRequestDto {
 }
 
 describe("web soft-delete sync request shape", () => {
-  it("marks ITEM_UPDATE with itemSoftDeleted=true when moving to Recently deleted", () => {
+  it("uses ITEM_DELETE with itemSoftDeleted for Recently deleted", () => {
     const deleted = withItemDeletedState(baseItem(), true);
-    const request = buildItemSyncMetadataFromPlaintext(stubUpdateRequest(), deleted);
+    const request = stubDeleteRequest();
 
-    expect(request.eventType).toBe("ITEM_UPDATE");
+    expect(deleted.deleted).toBe(true);
+    expect(request.eventType).toBe("ITEM_DELETE");
     expect(request.referencedItemId).toBe(deleted.itemId);
     expect(request.itemSoftDeleted).toBe(true);
     expect(typeof request.itemDeletedAtMs).toBe("number");

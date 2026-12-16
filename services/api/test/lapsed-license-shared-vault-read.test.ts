@@ -202,7 +202,7 @@ test("lapsed: SyncService.listEvents returns shared vault events for a member (r
   assert.equal(events[0]?.encryptedPayload, Buffer.from([1, 2, 3]).toString("base64"));
 });
 
-test("lapsed: SyncService shared vault read succeeds; content UPDATE denied; soft-delete/DELETE not lapsed", async () => {
+test("lapsed: SyncService shared vault read succeeds; any UPDATE denied; ITEM_DELETE not lapsed", async () => {
   const { service, wasAppendCalled } = createLapsedSharedVaultSyncService();
 
   const events = await service.listEvents(SHARED_VAULT_ID, MEMBER_USER_ID, 0);
@@ -222,8 +222,7 @@ test("lapsed: SyncService shared vault read succeeds; content UPDATE denied; sof
   );
   assert.equal(wasAppendCalled(), false, "storage append must not run for lapsed content UPDATE");
 
-  // Soft-delete ITEM_UPDATE and ITEM_DELETE are allowed after lapse; append may still
-  // fail for other reasons (soft-delete plumbing). Soft-lock must not be the cause.
+  // Soft-delete-shaped ITEM_UPDATE is also rejected after lapse (ciphertext is opaque).
   await assert.rejects(
     () =>
       service.appendEvent(SHARED_VAULT_ID, MEMBER_USER_ID, {
@@ -234,9 +233,10 @@ test("lapsed: SyncService shared vault read succeeds; content UPDATE denied; sof
         itemSoftDeleted: true,
         itemDeletedAtMs: Date.now(),
       }),
-    (error: unknown) => !isLapseError(error),
-    "soft-delete ITEM_UPDATE must not be rejected with PLAN_LICENSE_LAPSED",
+    (error: unknown) => isLapseError(error),
+    "soft-delete ITEM_UPDATE must be rejected with PLAN_LICENSE_LAPSED",
   );
+  // ITEM_DELETE (web soft-delete path) stays allowed; append may still fail for other reasons.
   await assert.rejects(
     () =>
       service.appendEvent(SHARED_VAULT_ID, MEMBER_USER_ID, {

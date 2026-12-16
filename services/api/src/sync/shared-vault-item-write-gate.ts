@@ -28,31 +28,13 @@ export type SharedVaultItemWriteGateResult =
     };
 
 /**
- * True when an ITEM_UPDATE is only the soft-delete transition into Recently deleted.
- * Ciphertext is opaque to the server, so purity is the soft-delete flag flip:
- * `itemSoftDeleted=true` and the item is not already in the soft-delete index.
- * A second UPDATE while already soft-deleted would smuggle an edit and is rejected.
- */
-export function isPureSharedVaultSoftDeleteUpdate(input: {
-  eventType: SharedVaultItemMutation;
-  itemSoftDeleted?: boolean | null;
-  alreadySoftDeleted?: boolean;
-}): boolean {
-  return (
-    input.eventType === "ITEM_UPDATE" &&
-    input.itemSoftDeleted === true &&
-    input.alreadySoftDeleted !== true
-  );
-}
-
-/**
  * Shared (org/team) vault item mutations when a license / SaaS subscription has lapsed.
  * Personal vaults are never gated here. Reads stay allowed.
  *
- * - Lapsed → `ITEM_CREATE` / content `ITEM_UPDATE` / restore → 402 {@link PLAN_LICENSE_LAPSED}
- * - Lapsed → pure soft-delete `ITEM_UPDATE` (`itemSoftDeleted=true`, not already trashed) allowed
- * - Lapsed → `ITEM_DELETE` / `ITEM_PURGE` stay allowed
- * - Restore (`ITEM_UPDATE` with `itemSoftDeleted=false`) is treated as an edit and blocked
+ * - Lapsed → `ITEM_CREATE` / any `ITEM_UPDATE` (incl. soft-delete flag / restore) → 402 {@link PLAN_LICENSE_LAPSED}
+ * - Lapsed → `ITEM_DELETE` (Recently deleted) / `ITEM_PURGE` stay allowed
+ * - Ciphertext is opaque, so soft-delete after lapse must use `ITEM_DELETE` (tombstone), never
+ *   an `ITEM_UPDATE` that could smuggle a new encryptedBlob behind `itemSoftDeleted=true`
  * - Not lapsed, `sharedVaults` off → only `ITEM_CREATE` (incl. move-into) → 403
  * - `ITEM_UPDATE` / `ITEM_DELETE` / `ITEM_PURGE` stay allowed when the feature is merely unavailable
  *   (existing shared vaults remain editable after a plan downgrade that is not a lapse)
@@ -62,9 +44,9 @@ export function evaluateSharedVaultItemWriteGate(input: {
   workspace: WorkspaceRecord | null;
   config: PlanEntitlementRuntimeConfig;
   eventType: SharedVaultItemMutation;
-  /** Soft-delete hint from the append request (ITEM_UPDATE path used by web). */
+  /** Soft-delete hint from the append request (unused after lapse; kept for call-site compatibility). */
   itemSoftDeleted?: boolean | null;
-  /** True when the referenced item is already in Recently deleted. */
+  /** True when the referenced item is already in Recently deleted (unused after lapse). */
   alreadySoftDeleted?: boolean;
 }): SharedVaultItemWriteGateResult {
   if (input.vault.isPersonal) {
@@ -78,9 +60,6 @@ export function evaluateSharedVaultItemWriteGate(input: {
     })
   ) {
     if (input.eventType === "ITEM_DELETE" || input.eventType === "ITEM_PURGE") {
-      return { ok: true };
-    }
-    if (isPureSharedVaultSoftDeleteUpdate(input)) {
       return { ok: true };
     }
     return {

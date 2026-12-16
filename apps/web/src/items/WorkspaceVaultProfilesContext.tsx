@@ -216,13 +216,21 @@ export function useWorkspaceVaultProfilesState(input: {
 
   const canUseFunction = useCallback(
     (vaultId: string, action: ProfileFunctionActionId) => {
+      // After lapse, archive/favorite are ITEM_UPDATE writes and always get 402 on shared vaults.
+      if (
+        sharedVaultItemsReadOnly &&
+        !personalVaultIds.has(vaultId) &&
+        (action === "archive" || action === "favorite")
+      ) {
+        return false;
+      }
       if (!ready) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId);
       return ctx ? profileAllowsFunction(ctx, action) : false;
     },
-    [buildPermitsContext, ready],
+    [buildPermitsContext, personalVaultIds, ready, sharedVaultItemsReadOnly],
   );
 
   const canViewFieldType = useCallback(

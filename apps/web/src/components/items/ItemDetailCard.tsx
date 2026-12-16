@@ -241,18 +241,22 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
   }, [item, profile, userId, getItemActivityById, resolveMemberDisplayName, syncVersion]);
 
   const handleToggleDelete = useCallback(() => {
-    if (!canDelete && !(listRecord?.deleted ?? false)) {
-      return;
-    }
-    const nextDeleted = !(listRecord?.deleted ?? false);
-    if (!nextDeleted) {
+    const isDeleted = listRecord?.deleted ?? false;
+    // Restore is an ITEM_UPDATE edit — blocked after plan lapse (canEdit already soft-locks).
+    if (isDeleted) {
+      if (!canEdit) {
+        return;
+      }
       void (async () => {
         await setItemDeleted(itemId, false);
       })();
       return;
     }
+    if (!canDelete) {
+      return;
+    }
     setDeleteConfirmOpen(true);
-  }, [canDelete, itemId, listRecord?.deleted, setItemDeleted]);
+  }, [canDelete, canEdit, itemId, listRecord?.deleted, setItemDeleted]);
 
   const handlePurgeItem = useCallback(() => {
     if (!canDelete || !(listRecord?.deleted ?? false)) {

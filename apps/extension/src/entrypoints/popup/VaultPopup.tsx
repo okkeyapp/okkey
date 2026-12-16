@@ -1789,7 +1789,13 @@ export function VaultPopup(props: VaultPopupProps) {
                 userId={userId}
                 favorite={itemFavoriteByItemId.has(selectedItem.itemId)}
                 canFavorite={
-                  serverOffline ? true : canUseFunction(selectedItem.vaultId, "favorite")
+                  serverOffline
+                    ? true
+                    : extensionSharedVaultItemsReadOnly() &&
+                        selectedVault != null &&
+                        !selectedVault.isPersonal
+                      ? false
+                      : canUseFunction(selectedItem.vaultId, "favorite")
                 }
                 canEdit={
                   serverOffline

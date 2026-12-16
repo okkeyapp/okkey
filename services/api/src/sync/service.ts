@@ -949,8 +949,8 @@ export class SyncService {
 
   /**
    * Shared-vault item CREATE / UPDATE / DELETE / PURGE:
-   * - license / SaaS subscription lapse → CREATE and content UPDATE 402;
-   *   pure soft-delete UPDATE, DELETE, and PURGE stay allowed; restore is blocked as edit
+   * - license / SaaS subscription lapse → CREATE and any UPDATE 402;
+   *   ITEM_DELETE (Recently deleted) and PURGE stay allowed
    * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE/PURGE stay allowed
    * Unit fixtures without a workspaces repo keep UPDATE/DELETE ungated when not lapsed.
    */
@@ -976,19 +976,8 @@ export class SyncService {
         : {}),
     };
 
-    let alreadySoftDeleted = false;
-    if (
-      planConfig.enterpriseLicenseLapsed === true &&
-      eventType === "ITEM_UPDATE" &&
-      options?.itemSoftDeleted === true &&
-      options.referencedItemId &&
-      this.softDeletes
-    ) {
-      alreadySoftDeleted = await this.softDeletes.exists(vault.id, options.referencedItemId);
-    }
-
     // Lapse soft-lock (create/update) does not need a workspace row — config flag is enough.
-    // Soft-delete / DELETE / PURGE stay allowed after lapse; CREATE still needs the feature gate when not lapsed.
+    // ITEM_DELETE / PURGE stay allowed after lapse; CREATE still needs the feature gate when not lapsed.
     if (planConfig.enterpriseLicenseLapsed === true) {
       const decision = evaluateSharedVaultItemWriteGate({
         vault,
@@ -996,7 +985,6 @@ export class SyncService {
         config: planConfig,
         eventType,
         itemSoftDeleted: options?.itemSoftDeleted,
-        alreadySoftDeleted,
       });
       if (!decision.ok) {
         throw new SyncServiceError(decision.code, decision.statusCode, decision.message);
@@ -1022,7 +1010,6 @@ export class SyncService {
       config: planConfig,
       eventType,
       itemSoftDeleted: options?.itemSoftDeleted,
-      alreadySoftDeleted,
     });
     if (!decision.ok) {
       throw new SyncServiceError(decision.code, decision.statusCode, decision.message);

@@ -94,7 +94,7 @@ test("SaaS lapsed: growth features soft-lock; TEAM quotas stay (no Free-quota fa
   assert.equal(limits.maxSharedVaults, 5);
 });
 
-test("SaaS lapsed: shared vault ITEM_CREATE/content UPDATE → 402; soft-delete/DELETE/PURGE allowed", () => {
+test("SaaS lapsed: shared vault ITEM_CREATE/any UPDATE → 402; ITEM_DELETE/PURGE allowed", () => {
   for (const eventType of ["ITEM_CREATE", "ITEM_UPDATE"] as const) {
     const decision = evaluateSharedVaultItemWriteGate({
       vault: sharedVault,
@@ -117,7 +117,7 @@ test("SaaS lapsed: shared vault ITEM_CREATE/content UPDATE → 402; soft-delete/
       itemSoftDeleted: true,
       alreadySoftDeleted: false,
     }).ok,
-    true,
+    false,
   );
   assert.equal(
     evaluateSharedVaultItemWriteGate({

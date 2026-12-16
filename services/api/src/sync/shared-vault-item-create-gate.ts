@@ -11,7 +11,7 @@ export type SharedVaultItemCreateGateResult = SharedVaultItemWriteGateResult;
  * When `sharedVaults` is off, existing shared vaults stay readable/editable, but ITEM_CREATE
  * (including move-into shared) requires the feature. A license / SaaS subscription lapse
  * soft-locks shared-vault item creates with {@link PLAN_LICENSE_LAPSED}
- * (soft-delete / purge of existing items stay allowed via the write gate).
+ * (ITEM_DELETE / purge of existing items stay allowed via the write gate).
  */
 export function evaluateSharedVaultItemCreateGate(input: {
   vault: VaultRecord;

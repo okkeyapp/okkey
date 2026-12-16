@@ -1,7 +1,7 @@
 /**
- * After a license / SaaS subscription lapse, the web soft-delete path uses
- * ITEM_UPDATE with itemSoftDeleted=true (not ITEM_DELETE). That pure soft-delete
- * transition must succeed; content edits and restore stay blocked with 402.
+ * After a license / SaaS subscription lapse, soft-delete must use ITEM_DELETE
+ * (tombstone). Any ITEM_UPDATE — including itemSoftDeleted=true with a new blob —
+ * returns 402 PLAN_LICENSE_LAPSED so content cannot be smuggled behind a soft-delete flag.
  * ITEM_PURGE (permanent delete from Recently deleted) stays allowed.
  */
 import assert from "node:assert/strict";
@@ -10,10 +10,7 @@ import test from "node:test";
 import { PLAN_LICENSE_LAPSED, PLAN_LICENSE_LAPSED_STATUS } from "@okkey/types";
 
 import { SyncService, SyncServiceError } from "../src/sync/service.ts";
-import {
-  evaluateSharedVaultItemWriteGate,
-  isPureSharedVaultSoftDeleteUpdate,
-} from "../src/sync/shared-vault-item-write-gate.ts";
+import { evaluateSharedVaultItemWriteGate } from "../src/sync/shared-vault-item-write-gate.ts";
 import { createTestApiConfig } from "./test-api-config.ts";
 
 const WORKSPACE_ID = "1000000000000000100";
@@ -69,44 +66,14 @@ function isLapseError(error: unknown): boolean {
   );
 }
 
-test("gate: pure soft-delete ITEM_UPDATE is allowed after lapse", () => {
-  assert.equal(
-    isPureSharedVaultSoftDeleteUpdate({
-      eventType: "ITEM_UPDATE",
-      itemSoftDeleted: true,
-      alreadySoftDeleted: false,
-    }),
-    true,
-  );
-  assert.equal(
-    evaluateSharedVaultItemWriteGate({
-      vault: sharedVault,
-      workspace,
-      config: lapsedRuntime,
-      eventType: "ITEM_UPDATE",
-      itemSoftDeleted: true,
-      alreadySoftDeleted: false,
-    }).ok,
-    true,
-  );
-});
-
-test("gate: ITEM_UPDATE soft-delete while already trashed is rejected (edit smuggle)", () => {
-  assert.equal(
-    isPureSharedVaultSoftDeleteUpdate({
-      eventType: "ITEM_UPDATE",
-      itemSoftDeleted: true,
-      alreadySoftDeleted: true,
-    }),
-    false,
-  );
+test("gate: ITEM_UPDATE with itemSoftDeleted=true is rejected after lapse (no content smuggle)", () => {
   const decision = evaluateSharedVaultItemWriteGate({
     vault: sharedVault,
     workspace,
     config: lapsedRuntime,
     eventType: "ITEM_UPDATE",
     itemSoftDeleted: true,
-    alreadySoftDeleted: true,
+    alreadySoftDeleted: false,
   });
   assert.equal(decision.ok, false);
   if (!decision.ok) {
@@ -130,6 +97,18 @@ test("gate: restore ITEM_UPDATE (itemSoftDeleted=false) is blocked as edit after
   }
 });
 
+test("gate: ITEM_DELETE stays allowed after lapse (web soft-delete path)", () => {
+  assert.equal(
+    evaluateSharedVaultItemWriteGate({
+      vault: sharedVault,
+      workspace,
+      config: lapsedRuntime,
+      eventType: "ITEM_DELETE",
+    }).ok,
+    true,
+  );
+});
+
 test("gate: ITEM_PURGE stays allowed after lapse", () => {
   assert.equal(
     evaluateSharedVaultItemWriteGate({
@@ -148,6 +127,7 @@ function createLapsedSyncService(options?: { alreadySoftDeleted?: boolean }) {
   );
   let appendCalled = false;
   let appendedEventType: string | null = null;
+  let appendedPayload: string | null = null;
   const service = new SyncService({
     vaults: {
       findById: async () => sharedVault,
@@ -191,6 +171,10 @@ function createLapsedSyncService(options?: { alreadySoftDeleted?: boolean }) {
       append: async (input) => {
         appendCalled = true;
         appendedEventType = input.eventType;
+        appendedPayload =
+          typeof input.encryptedBlob?.payload === "string"
+            ? input.encryptedBlob.payload
+            : null;
         return {
           id: "1000000000000000299",
           vaultId: SHARED_VAULT_ID,
@@ -212,30 +196,13 @@ function createLapsedSyncService(options?: { alreadySoftDeleted?: boolean }) {
     service,
     wasAppendCalled: () => appendCalled,
     appendedEventType: () => appendedEventType,
+    appendedPayload: () => appendedPayload,
     softDeleted,
   };
 }
 
-test("SyncService lapsed: web soft-delete ITEM_UPDATE with itemSoftDeleted=true succeeds", async () => {
-  const { service, wasAppendCalled, appendedEventType, softDeleted } = createLapsedSyncService();
-
-  const event = await service.appendEvent(SHARED_VAULT_ID, MEMBER_USER_ID, {
-    eventType: "ITEM_UPDATE",
-    encryptedBlob: mkBlob("soft-delete"),
-    baseVersion: 1,
-    referencedItemId: ITEM_ID,
-    itemSoftDeleted: true,
-    itemDeletedAtMs: Date.now(),
-  });
-
-  assert.equal(wasAppendCalled(), true);
-  assert.equal(appendedEventType(), "ITEM_UPDATE");
-  assert.equal(event.itemSoftDeleted, true);
-  assert.equal(softDeleted.has(ITEM_ID), true);
-});
-
-test("SyncService lapsed: ITEM_UPDATE soft-delete + already trashed is rejected with PLAN_LICENSE_LAPSED", async () => {
-  const { service, wasAppendCalled } = createLapsedSyncService({ alreadySoftDeleted: true });
+test("SyncService lapsed: ITEM_UPDATE with itemSoftDeleted=true and new blob returns 402", async () => {
+  const { service, wasAppendCalled } = createLapsedSyncService();
 
   await assert.rejects(
     () =>
@@ -283,6 +250,24 @@ test("SyncService lapsed: restore ITEM_UPDATE is rejected as edit", async () => 
     (error: unknown) => isLapseError(error),
   );
   assert.equal(wasAppendCalled(), false);
+});
+
+test("SyncService lapsed: ITEM_DELETE soft-delete succeeds (web Recently deleted path)", async () => {
+  const { service, wasAppendCalled, appendedEventType, softDeleted } = createLapsedSyncService();
+
+  const event = await service.appendEvent(SHARED_VAULT_ID, MEMBER_USER_ID, {
+    eventType: "ITEM_DELETE",
+    encryptedBlob: mkBlob("tombstone"),
+    baseVersion: 1,
+    referencedItemId: ITEM_ID,
+    itemSoftDeleted: true,
+    itemDeletedAtMs: Date.now(),
+  });
+
+  assert.equal(wasAppendCalled(), true);
+  assert.equal(appendedEventType(), "ITEM_DELETE");
+  assert.equal(event.itemSoftDeleted, true);
+  assert.equal(softDeleted.has(ITEM_ID), true);
 });
 
 test("SyncService lapsed: ITEM_PURGE of a trashed item succeeds", async () => {
