@@ -180,13 +180,58 @@ fn ed25519_kat() {
 
 #[test]
 fn x25519_kat() {
-  // RFC 7748 test vector 1
+  // RFC 7748 §5.2 test vector (Alice private × Bob public)
   let sk = hex_decode("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a").unwrap();
   let pk = hex_decode("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f").unwrap();
   let expected = hex_decode("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742").unwrap();
 
   let shared = x25519::derive_shared_secret(&sk, &pk).expect("shared");
   assert_eq!(shared, expected);
+}
+
+#[test]
+fn ed25519_pre_bump_signature_still_verifies() {
+  // Fixture produced with ed25519-dalek 2.2.0 / curve25519-dalek 4.1.3 before the 5.x bump.
+  let sk = hex_decode("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef").unwrap();
+  let pk = hex_decode("207a067892821e25d770f1fba0c47c11ff4b813e54162ece9eb839e076231ab6").unwrap();
+  let msg = b"okkey-pre-bump-compat-v1";
+  let sig = hex_decode(
+    "0abfde54a792e47715f6af080cfaf4d8f926e792f162e0b03bb03d670e2696c4\
+     4602849c7a28b04c98db2f117b851edb58f5427932f3fe518d917674674cca05",
+  )
+  .unwrap();
+
+  assert_eq!(sign::public_key(&sk).expect("pk"), pk);
+  assert!(sign::verify(&pk, msg, &sig).expect("verify"));
+  assert_eq!(sign::sign(&sk, msg).expect("resign"), sig);
+}
+
+#[test]
+fn x25519_pre_bump_shared_secret_byte_identical() {
+  // Fixture produced with x25519-dalek 2.0.1 / curve25519-dalek 4.1.3 before the 5.x bump
+  // (RFC 7748 §6.1 Alice private × Bob public).
+  let sk = hex_decode("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4").unwrap();
+  let pk = hex_decode("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c").unwrap();
+  let expected = hex_decode("c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552").unwrap();
+
+  let shared = x25519::derive_shared_secret(&sk, &pk).expect("shared");
+  assert_eq!(shared, expected);
+}
+
+#[test]
+fn ed25519_to_x25519_pre_bump_conversion_byte_identical() {
+  // Fixture produced with curve25519-dalek 4.1.3 before the 5.x bump.
+  let ed_sk = hex_decode("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef").unwrap();
+  let ed_pk = hex_decode("207a067892821e25d770f1fba0c47c11ff4b813e54162ece9eb839e076231ab6").unwrap();
+  let expected_x_sk =
+    hex_decode("b5829ce3ccf1d8edd5da1132d46271b0169f58b6414fd263d3c98da627170f5e").unwrap();
+  let expected_x_pk =
+    hex_decode("9b9a64f844da787de2234d43f2a999bafaa9d82db37c38bf6338a67f26c07275").unwrap();
+
+  let x_sk = crate::ed25519_x25519::secret_to_x25519(&ed_sk).expect("sk");
+  let x_pk = crate::ed25519_x25519::public_to_x25519(&ed_pk).expect("pk");
+  assert_eq!(x_sk.as_slice(), expected_x_sk.as_slice());
+  assert_eq!(x_pk.as_slice(), expected_x_pk.as_slice());
 }
 
 #[test]
