@@ -231,6 +231,84 @@ describe("multi-step fill target visibility", () => {
     assert.equal(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true }), false);
   });
 
+  for (const stripPx of [1, 2, 3] as const) {
+    it(`height:${stripPx}px overflow:hidden strip is not visibly fillable`, () => {
+      const { document, stubRect, stubBounds } = installDom(`<!DOCTYPE html><html><body>
+        <form>
+          <input id="user" type="text" autocomplete="username" />
+          <div id="clip" style="height:${stripPx}px;overflow:hidden">
+            <input id="trap" type="password" autocomplete="current-password" />
+          </div>
+          <input id="pass" type="password" autocomplete="current-password" />
+        </form>
+      </body></html>`);
+      const trap = document.querySelector("#trap") as HTMLInputElement;
+      const clip = document.querySelector("#clip") as HTMLElement;
+      const pass = document.querySelector("#pass") as HTMLInputElement;
+      // Child reports a full box; only a ${stripPx}px-tall strip shows through the clipper.
+      stubRect(trap, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+      stubBounds(clip, {
+        width: 260,
+        height: stripPx,
+        top: 0,
+        left: 0,
+        bottom: stripPx,
+        right: 260,
+      });
+      assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+      assert.equal(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true }), false);
+      assert.equal(shouldContinueMultiStepFillOnFocus(pass, { focusTrusted: true }), true);
+
+      const user = document.querySelector("#user") as HTMLInputElement;
+      fillLoginForm(document, { username: "alice", password: "secret" }, { forceFill: trap });
+      assert.equal(trap.value, "");
+      assert.equal(user.value, "");
+      assert.equal(pass.value, "");
+    });
+
+    it(`width:${stripPx}px overflow:hidden strip is not visibly fillable`, () => {
+      const { document, stubRect, stubBounds } = installDom(`<!DOCTYPE html><html><body>
+        <form>
+          <div id="clip" style="width:${stripPx}px;overflow:hidden">
+            <input id="trap" type="password" autocomplete="current-password" />
+          </div>
+          <input id="pass" type="password" autocomplete="current-password" />
+        </form>
+      </body></html>`);
+      const trap = document.querySelector("#trap") as HTMLInputElement;
+      const clip = document.querySelector("#clip") as HTMLElement;
+      stubRect(trap, { width: 160, height: 24, top: 0, left: 0, bottom: 24, right: 160 });
+      stubBounds(clip, {
+        width: stripPx,
+        height: 24,
+        top: 0,
+        left: 0,
+        bottom: 24,
+        right: stripPx,
+      });
+      assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+      assert.equal(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true }), false);
+    });
+  }
+
+  it("normal visible password inside a tall overflow:hidden ancestor remains fillable", () => {
+    const { document, stubRect, stubBounds } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <div id="panel" style="height:120px;overflow:hidden">
+          <input id="pass" type="password" autocomplete="current-password" />
+        </div>
+      </form>
+    </body></html>`);
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    const panel = document.querySelector("#panel") as HTMLElement;
+    stubRect(pass, { width: 200, height: 24, top: 20, left: 10, bottom: 44, right: 210 });
+    stubBounds(panel, { width: 240, height: 120, top: 0, left: 0, bottom: 120, right: 240 });
+    assert.equal(isElementVisiblyFillable(pass, { allowReadonly: true }), true);
+    assert.equal(shouldContinueMultiStepFillOnFocus(pass, { focusTrusted: true }), true);
+    fillLoginForm(document, { username: "", password: "visible-secret" }, { forceFill: pass });
+    assert.equal(pass.value, "visible-secret");
+  });
+
   it("visible password on step 2 remains a valid multi-step continue target", () => {
     const { document } = installDom(`<!DOCTYPE html><html><body>
       <h1>Sign in</h1>

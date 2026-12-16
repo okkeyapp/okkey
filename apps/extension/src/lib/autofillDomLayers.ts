@@ -74,6 +74,14 @@ function styleFullyClipsPaint(style: CSSStyleDeclaration): boolean {
 }
 
 /**
+ * Minimum visible overlap (CSS px) after ancestor clipping to count as fillable.
+ * Slivers of 1–3px (collapsed steps / honeypots such as `height:1px;overflow:hidden`)
+ * are not usable inputs; real fields are typically ≥16–24px tall. Exclusive bound:
+ * an overlap of exactly 4px still passes.
+ */
+export const MIN_VISIBLE_CLIP_OVERLAP_PX = 4;
+
+/**
  * True when an ancestor clips this element's border box to a near-zero visible area
  * (height:0 / width:0 / tiny overflow:hidden|clip containers, clip-path, legacy clip).
  * Matches identifier-first and honeypot patterns where getClientRects() stays non-zero.
@@ -92,8 +100,11 @@ export function isClippedByAncestor(
     }
     if (ancestorOverflowClips(style)) {
       const pr = parent.getBoundingClientRect();
-      // Zero / near-zero clipper: children have no visible painted area.
-      if (pr.width < 1 || pr.height < 1) {
+      // Sub-threshold clipper: children have no usable painted area.
+      if (
+        pr.width < MIN_VISIBLE_CLIP_OVERLAP_PX ||
+        pr.height < MIN_VISIBLE_CLIP_OVERLAP_PX
+      ) {
         return true;
       }
       // Fully outside the clipping box.
@@ -105,10 +116,13 @@ export function isClippedByAncestor(
       ) {
         return true;
       }
-      // Intersection collapses to less than 1×1 CSS pixel.
+      // Intersection thinner than the minimum usable fill target on either axis.
       const overlapW = Math.min(rect.right, pr.right) - Math.max(rect.left, pr.left);
       const overlapH = Math.min(rect.bottom, pr.bottom) - Math.max(rect.top, pr.top);
-      if (overlapW < 1 || overlapH < 1) {
+      if (
+        overlapW < MIN_VISIBLE_CLIP_OVERLAP_PX ||
+        overlapH < MIN_VISIBLE_CLIP_OVERLAP_PX
+      ) {
         return true;
       }
     }
