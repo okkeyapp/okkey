@@ -8,7 +8,8 @@
     "test": "playwright test",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",
-    "install:browsers": "playwright install chromium --with-deps"
+    "install:browsers": "playwright install chromium --with-deps",
+    "screenshots:readme": "playwright test -c screenshots/playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

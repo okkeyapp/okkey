@@ -109,6 +109,7 @@
     "test:e2e": "yarn build:email && node --experimental-strip-types --test services/api/test/*.e2e.test.ts",
     "test:browser": "yarn --cwd e2e test",
     "test:browser:install": "yarn --cwd e2e install:browsers",
+    "screenshots:readme": "yarn --cwd e2e screenshots:readme",
     "verify:crypto:bootstrap": "node scripts/verify-crypto-bootstrap.mjs",
     "verify:crypto:repro": "node scripts/verify-crypto-reproducibility.mjs",
     "build:crypto:provenance": "node scripts/generate-crypto-provenance.mjs",
