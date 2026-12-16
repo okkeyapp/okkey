@@ -7,8 +7,16 @@ import type { ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
 import type { EmailTemplateService } from "../email/service.ts";
 import type { HttpApp } from "../http.ts";
-import { workspacePlanFeatureWriteDecision } from "../plan-entitlements.ts";
+import {
+  workspaceHasPlanFeature,
+  workspacePlanFeatureWriteDecision,
+} from "../plan-entitlements.ts";
 import { markCallerSessionRecoveryProved } from "./recovery-session.ts";
+import {
+  beginExternalSignIn,
+  type BeginExternalSignInInput,
+  type ExternalSignInAuthService,
+} from "./external-signin.ts";
 import {
   createPluginOutboundMailApi,
   type PluginOutboundMailApi,
@@ -50,6 +58,11 @@ export type BuildEnterprisePluginContextInput = {
     req: IncomingMessage,
   ) => Promise<{ accessToken: string; userId: string } | null>;
   onSessionRecoveryProved?: (method: string) => void;
+  /**
+   * Auth service for {@link ApiEnterprisePluginContext.beginExternalSignIn}.
+   * Omit in tests that do not exercise external first-factor.
+   */
+  authService?: ExternalSignInAuthService | null;
 };
 
 /**
@@ -113,6 +126,7 @@ export function buildEnterprisePluginContext(
     sessionService,
     resolveSessionAllowUnboundDevice,
     onSessionRecoveryProved,
+    authService,
   } = input;
 
   const capsuleCrypto = createCapsuleCrypto(config.sessionSecret);
@@ -144,6 +158,10 @@ export function buildEnterprisePluginContext(
     services,
     assertEnterpriseModuleWrite: (workspace, feature: PlanFeature) =>
       workspacePlanFeatureWriteDecision(config, workspace, feature),
+    hasPlanFeature: (workspace, feature: PlanFeature) =>
+      workspaceHasPlanFeature(config, workspace, feature),
+    beginExternalSignIn: (input: BeginExternalSignInInput) =>
+      beginExternalSignIn(authService, input),
     setEnterpriseLicenseVerified: (verified) => {
       config.enterpriseLicenseVerified = verified;
       pluginConfig.enterpriseLicenseVerified = verified;

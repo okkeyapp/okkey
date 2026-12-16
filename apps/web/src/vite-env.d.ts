@@ -50,6 +50,12 @@ declare module "@okkey-enterprise/monitoring" {
   export default passwordMonitoringModule;
 }
 
+declare module "@okkey-enterprise/external-signin" {
+  import type { ExternalSignInModule } from "./auth-features/registry";
+  const externalSignInModule: ExternalSignInModule;
+  export default externalSignInModule;
+}
+
 declare module "@okkey-enterprise/recovery-crypto";
 declare module "@okkey-enterprise/recovery-crypto-wasm";
 
