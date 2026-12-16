@@ -1,4 +1,5 @@
 import { parseCsv } from "../utils/csv.js";
+import { escapeCsvCell, unescapeCsvFormula } from "../utils/csv-export.js";
 import {
   createEmptyOkkeyBundle,
   normalizeFolderPath,
@@ -43,7 +44,7 @@ export class OkkeyCsvImporter implements Importer {
     const folderPaths = new Set<string>();
 
     for (const row of rows as Record<string, string>[]) {
-      const entry = rowToExportItem(row);
+      const entry = rowToExportItem(unescapeOkkeyCsvRow(row));
       if (!entry) {
         continue;
       }
@@ -165,7 +166,7 @@ function parseBool(value: string | undefined): boolean {
 }
 
 export function serializeOkkeyCsv(bundle: OkkeyExportBundleV1): string {
-  const lines = [CSV_HEADERS.join(",")];
+  const lines = [CSV_HEADERS.map((header) => escapeCsvCell(header)).join(",")];
   for (const entry of bundle.items) {
     const tags = (entry.item.tags ?? []).join("|");
     const cells = [
@@ -182,14 +183,16 @@ export function serializeOkkeyCsv(bundle: OkkeyExportBundleV1): string {
       JSON.stringify(entry.item),
       entry.favicon ? JSON.stringify(entry.favicon) : "",
     ];
-    lines.push(cells.map(escapeCsvCell).join(","));
+    lines.push(cells.map((cell) => escapeCsvCell(cell)).join(","));
   }
   return `${lines.join("\n")}\n`;
 }
 
-function escapeCsvCell(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+/** Strip export-time formula neutralization from every Okkey CSV cell. */
+function unescapeOkkeyCsvRow(row: Record<string, string>): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(row)) {
+    next[key] = unescapeCsvFormula(value ?? "");
   }
-  return value;
+  return next;
 }
