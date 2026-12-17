@@ -11,24 +11,24 @@ Run Okkey Core on your own machine with Docker Compose - **no monorepo clone or 
 Install the pinned release. Put `OKKEY_REF` and `OKKEY_IMAGE_TAG` on the right of `|`. Cosign signature verification stays on (the installer default).
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.4/deploy/docker/install.sh \
-  | OKKEY_REF=v1.0.0-beta.4 OKKEY_IMAGE_TAG=1.0.0-beta.4 bash
+curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.5/deploy/docker/install.sh \
+  | OKKEY_REF=v1.0.0-beta.5 OKKEY_IMAGE_TAG=1.0.0-beta.5 bash
 ```
 
-`:1.0.0-beta.4` is published when git tag `v1.0.0-beta.4` lands. Pushes to `release/1.0.0-beta.4` publish `:1.0.0-beta.4-candidate` and `:1.0.0-beta.4-<sha>` and do not move that pin or `:latest`. `OKKEY_CHANNEL=prod` stays gated until the SemVer exists in GHCR (or `OKKEY_PROD_CHANNEL_FORCE=1`).
+`:1.0.0-beta.5` is published when git tag `v1.0.0-beta.5` lands. Pushes to `release/1.0.0-beta.5` publish `:1.0.0-beta.5-candidate` and `:1.0.0-beta.5-<sha>` and do not move that pin or `:latest`. `OKKEY_CHANNEL=prod` stays gated until the SemVer exists in GHCR (or `OKKEY_PROD_CHANNEL_FORCE=1`).
 
 Note: `OKKEY_REF=…` / `OKKEY_IMAGE_TAG=…` / `OKKEY_CHANNEL=…` must be on the **right** of `|` so the installer process sees them - `VAR=x curl | bash` does **not** pass `VAR` into `bash`.
 
-`.env.example` pins `OKKEY_IMAGE_TAG=1.0.0-beta.4` for prod (never `:latest`). Core GHCR packages (`ghcr.io/okkeyapp/{api,web,worker}`) are **public** for anonymous pull.
+`.env.example` pins `OKKEY_IMAGE_TAG=1.0.0-beta.5` for prod (never `:latest`). Core GHCR packages (`ghcr.io/okkeyapp/{api,web,worker}`) are **public** for anonymous pull.
 
 Optional env:
 
 | Variable | Purpose |
 |----------|---------|
-| `OKKEY_REF` | Git branch, tag, or SHA for raw `deploy/docker/*` downloads. On tag v1.0.0-beta.4 the installer defaults `OKKEY_REF` to `v1.0.0-beta.4`. Independent of the container image tag. |
+| `OKKEY_REF` | Git branch, tag, or SHA for raw `deploy/docker/*` downloads. On tag v1.0.0-beta.5 the installer defaults `OKKEY_REF` to `v1.0.0-beta.5`. Independent of the container image tag. |
 | `OKKEY_IMAGE_TAG` | On **fresh** installs, overrides the `.env.example` default written into `.env` |
 | `OKKEY_CHANNEL=prod` | Refused until SemVer exists in GHCR; with `OKKEY_PROD_CHANNEL_FORCE=1`, pins `OKKEY_PROD_IMAGE_TAG` |
-| `OKKEY_PROD_IMAGE_TAG` | Prod SemVer pin name (default `1.0.0-beta.4`; never `latest`) - published with git tag `v1.0.0-beta.4` |
+| `OKKEY_PROD_IMAGE_TAG` | Prod SemVer pin name (default `1.0.0-beta.5`; never `latest`) - published with git tag `v1.0.0-beta.5` |
 | `OKKEY_RAW_BASE` / `OKKEY_REPO_RAW_BASE` | Raw GitHub repo root (default `https://raw.githubusercontent.com/okkeyapp/okkey`) |
 | `OKKEY_INSTALL_DIR` | Install directory (default `~/okkey`). Compose project name = directory basename (containers/volumes are namespaced per install dir). |
 | `OKKEY_SKIP_PULL=1` | Skip `docker compose pull` (local/preloaded images) |
@@ -49,7 +49,7 @@ cd ~/okkey && docker compose -p okkey -f docker-compose.prod.yml --env-file .env
   docker compose -p okkey -f docker-compose.prod.yml --env-file .env up -d
 
 # Or via installer:
-OKKEY_RESET_VOLUMES=1 OKKEY_REF=v1.0.0-beta.4 \
+OKKEY_RESET_VOLUMES=1 OKKEY_REF=v1.0.0-beta.5 \
   bash deploy/docker/install.sh
 ```
 
@@ -96,10 +96,10 @@ Compose reads `DEPLOY_ENV`, `CRYPTO_ALLOWED_PROFILE_VERSIONS`, and `CRYPTO_ROLLO
 
 ### Workaround (existing install showing "This encryption profile is not allowed in the current environment.")
 
-1. Refresh compose from tag v1.0.0-beta.4 (older files can hardcode `DEPLOY_ENV: prod`):
+1. Refresh compose from tag v1.0.0-beta.5 (older files can hardcode `DEPLOY_ENV: prod`):
 
 ```bash
-REF=v1.0.0-beta.4
+REF=v1.0.0-beta.5
 curl -fsSL -o ~/okkey/docker-compose.prod.yml \
   "https://raw.githubusercontent.com/okkeyapp/okkey/${REF}/deploy/docker/docker-compose.prod.yml"
 ```
@@ -140,20 +140,20 @@ Retention (scheduled GC; release SemVer tags and floating `:dev` are never delet
 
 Ephemeral `pr-*` versions are deleted only by CI (`GITHUB_TOKEN` + `packages:write`), not by hand. Prod never uses floating `:latest`.
 
-Install pin: `OKKEY_REF=v1.0.0-beta.4` and `OKKEY_IMAGE_TAG=1.0.0-beta.4` (never `:latest`).
+Install pin: `OKKEY_REF=v1.0.0-beta.5` and `OKKEY_IMAGE_TAG=1.0.0-beta.5` (never `:latest`).
 
 Multi-arch (`linux/amd64` + `linux/arm64`), OCI labels, SBOM, and build provenance are enabled in CI. Cosign **keyless GitHub OIDC** signing runs on every non-PR publish (no key-based override).
 
 ## Manual install
 
 ```bash
-REF=v1.0.0-beta.4
+REF=v1.0.0-beta.5
 mkdir -p ~/okkey && cd ~/okkey
 curl -fsSL -O "https://raw.githubusercontent.com/okkeyapp/okkey/${REF}/deploy/docker/docker-compose.prod.yml"
 curl -fsSL -O "https://raw.githubusercontent.com/okkeyapp/okkey/${REF}/deploy/docker/.env.example"
 cp .env.example .env
 # edit secrets and PUBLIC_APP_URL / OKKEY_API_PUBLIC_URL
-# pin: OKKEY_IMAGE_TAG=1.0.0-beta.4 — never :latest
+# pin: OKKEY_IMAGE_TAG=1.0.0-beta.5 - never :latest
 docker compose -f docker-compose.prod.yml --env-file .env up -d
 ```
 
