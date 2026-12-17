@@ -8,12 +8,12 @@ for the matching `CHANGELOG.md` section.
 
 ```bash
 node scripts/generate-release-notes.mjs \
-  --from v1.0.0-beta.3 \
+  --from v1.0.0-beta.4 \
   --to HEAD \
-  --version 1.0.0-beta.4
+  --version 1.0.0-beta.5
 ```
 
-This writes `docs/releases/v1.0.0-beta.4.md` marked **draft, needs human review**.
+This writes `docs/releases/v1.0.0-beta.5.md` marked **draft, needs human review**.
 The generator collects PR numbers from `(#N)` in commit subjects, groups them by
 touched paths and Conventional Commit type, and fills Install / Upgrade /
 Extension / Full Changelog from the template. It does **not** overwrite an
@@ -24,7 +24,7 @@ existing draft unless you pass `--force`. It does not tag, call `gh`, or publish
 After the draft is approved:
 
 ```bash
-node scripts/generate-release-notes.mjs --version 1.0.0-beta.4 --changelog
+node scripts/generate-release-notes.mjs --version 1.0.0-beta.5 --changelog
 ```
 
 That inserts Highlights through Under the hood into `CHANGELOG.md` (no

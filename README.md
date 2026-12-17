@@ -10,7 +10,7 @@ The web app is available in English, Russian, German, French, Spanish, Brazilian
 
 ## Status
 
-[v1.0.0-beta.4](CHANGELOG.md#v1.0.0-beta.4) is the current public beta. It is not production-ready. An independent security audit has not been done. The browser extension is available in the [Chrome Web Store](https://chromewebstore.google.com/detail/okkey/nfpenbabhggobikelncliiidopdfomnj). Published container images are the web app, the API, and the worker.
+[v1.0.0-beta.5](CHANGELOG.md#v1.0.0-beta.5) is the current public beta. It is not production-ready. An independent security audit has not been done. This beta improves browser extension autofill on multi-step login flows (#539) and adds the plugin audit event contract (#514). The browser extension is available in the [Chrome Web Store](https://chromewebstore.google.com/detail/okkey/nfpenbabhggobikelncliiidopdfomnj). Published container images are the web app, the API, and the worker.
 
 ## Vault key (since 1.0.0-beta.3)
 
@@ -20,14 +20,14 @@ The account vault key is the XOR of three 32-byte shares: a server share stored 
 
 You need Docker Engine 28.0 or newer, the Docker Compose plugin, and [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) on your `PATH`. Full steps are in [docs/install.md](docs/install.md).
 
-On tag v1.0.0-beta.4 the installer defaults `OKKEY_REF` to `v1.0.0-beta.4`. The command below pins the script, the files it downloads, and the container tag. Put the variables on the right side of `|`.
+On tag v1.0.0-beta.5 the installer defaults `OKKEY_REF` to `v1.0.0-beta.5`. The command below pins the script, the files it downloads, and the container tag. Put the variables on the right side of `|`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.4/deploy/docker/install.sh \
-  | OKKEY_REF=v1.0.0-beta.4 OKKEY_IMAGE_TAG=1.0.0-beta.4 bash
+curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.5/deploy/docker/install.sh \
+  | OKKEY_REF=v1.0.0-beta.5 OKKEY_IMAGE_TAG=1.0.0-beta.5 bash
 ```
 
-The installer asks for an email address and saves it as `OKKEY_SALES_EMAIL`. On a machine with no terminal, set that variable on the right side of `|` as well. The container tag `1.0.0-beta.4` is published when the git tag `v1.0.0-beta.4` is created.
+The installer asks for an email address and saves it as `OKKEY_SALES_EMAIL`. On a machine with no terminal, set that variable on the right side of `|` as well. The container tag `1.0.0-beta.5` is published when the git tag `v1.0.0-beta.5` is created.
 
 When the installer finishes, open the printed web URL. The default is <http://localhost:8080>.
 
