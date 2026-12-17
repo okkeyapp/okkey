@@ -36,6 +36,7 @@ import {
   wireExtensionVaultLifecycle,
 } from "../lib/extensionVaultLifecycle";
 import { handleHttpAuthRuntimeMessage, wireHttpBasicAuth } from "../lib/httpAuthBrowser";
+import { wireManagedPolicySync } from "../lib/managedPolicy";
 import { EXTENSION_DATA_WIPED_MSG } from "../lib/storage";
 import { createCoreClient } from "../lib/api";
 import {
@@ -162,6 +163,8 @@ export default defineBackground(() => {
   wirePendingSaveTabCleanup();
   wirePendingFillTabCleanup();
   wireExtensionVaultLifecycle();
+  // Seed shared managed-policy snapshot early (force-install race) and keep it fresh.
+  wireManagedPolicySync();
 
   void browser.alarms.create(DEVICE_TRUST_ALARM, { periodInMinutes: DEVICE_TRUST_PERIOD_MINUTES });
   browser.alarms.onAlarm.addListener((alarm) => {
