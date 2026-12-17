@@ -25,6 +25,10 @@ function installDom(html: string): {
   window: Window & typeof globalThis;
   stubRect: (el: Element, rect: RectStub | null) => void;
   stubBounds: (el: Element, rect: RectStub) => void;
+  stubPaintClip: (
+    el: Element,
+    paint: { clipPath?: string; clip?: string; position?: string },
+  ) => void;
 } {
   const dom = new JSDOM(html, { pretendToBeVisual: true });
   const { window } = dom;
@@ -56,11 +60,60 @@ function installDom(html: string): {
     });
   };
 
+  const paintOverrides = new WeakMap<
+    Element,
+    { clipPath?: string; clip?: string; position?: string }
+  >();
+  const realGetComputedStyle = window.getComputedStyle.bind(window);
+  window.getComputedStyle = ((elt: Element, pseudoElt?: string | null) => {
+    const style = realGetComputedStyle(elt, pseudoElt ?? undefined);
+    const override = paintOverrides.get(elt);
+    if (!override) {
+      return style;
+    }
+    return new Proxy(style, {
+      get(target, prop, receiver) {
+        if (prop === "clipPath" && override.clipPath != null) {
+          return override.clipPath;
+        }
+        if (prop === "clip" && override.clip != null) {
+          return override.clip;
+        }
+        if (prop === "position" && override.position != null) {
+          return override.position;
+        }
+        if (prop === "getPropertyValue") {
+          return (name: string) => {
+            if (name === "clip-path" && override.clipPath != null) {
+              return override.clipPath;
+            }
+            return target.getPropertyValue(name);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }) as typeof window.getComputedStyle;
+
+  const stubPaintClip = (
+    el: Element,
+    paint: { clipPath?: string; clip?: string; position?: string },
+  ): void => {
+    paintOverrides.set(el, paint);
+  };
+
   for (const el of Array.from(window.document.querySelectorAll("input"))) {
     stubRect(el, { width: 100, height: 20, top: 10, left: 10, bottom: 30, right: 110 });
   }
 
-  return { document: window.document, window: window as unknown as Window & typeof globalThis, stubRect, stubBounds };
+  return {
+    document: window.document,
+    window: window as unknown as Window & typeof globalThis,
+    stubRect,
+    stubBounds,
+    stubPaintClip,
+  };
 }
 
 function visibleLoginHtml(trapAttrs = ""): string {
@@ -307,6 +360,161 @@ describe("multi-step fill target visibility", () => {
     assert.equal(shouldContinueMultiStepFillOnFocus(pass, { focusTrusted: true }), true);
     fillLoginForm(document, { username: "", password: "visible-secret" }, { forceFill: pass });
     assert.equal(pass.value, "visible-secret");
+  });
+
+  for (const stripPx of [1, 2, 3] as const) {
+    it(`clip-path:inset height ${stripPx}px strip is not visibly fillable`, () => {
+      const parentH = 24;
+      const insetBottom = parentH - stripPx;
+      const { document, stubRect, stubBounds, stubPaintClip } = installDom(`<!DOCTYPE html><html><body>
+        <form>
+          <div id="clip">
+            <input id="trap" type="password" autocomplete="current-password" />
+          </div>
+          <input id="pass" type="password" autocomplete="current-password" />
+        </form>
+      </body></html>`);
+      const trap = document.querySelector("#trap") as HTMLInputElement;
+      const clip = document.querySelector("#clip") as HTMLElement;
+      const pass = document.querySelector("#pass") as HTMLInputElement;
+      stubRect(trap, { width: 260, height: parentH, top: 0, left: 0, bottom: parentH, right: 260 });
+      stubBounds(clip, { width: 260, height: parentH, top: 0, left: 0, bottom: parentH, right: 260 });
+      stubPaintClip(clip, {
+        clipPath: `inset(0px 0px ${insetBottom}px 0px)`,
+      });
+      assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+      assert.equal(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true }), false);
+      assert.equal(shouldContinueMultiStepFillOnFocus(pass, { focusTrusted: true }), true);
+      fillLoginForm(document, { username: "alice", password: "secret" }, { forceFill: trap });
+      assert.equal(trap.value, "");
+    });
+
+    it(`clip-path:inset width ${stripPx}px strip is not visibly fillable`, () => {
+      const parentW = 160;
+      const insetRight = parentW - stripPx;
+      const { document, stubRect, stubBounds, stubPaintClip } = installDom(`<!DOCTYPE html><html><body>
+        <form>
+          <div id="clip">
+            <input id="trap" type="password" autocomplete="current-password" />
+          </div>
+        </form>
+      </body></html>`);
+      const trap = document.querySelector("#trap") as HTMLInputElement;
+      const clip = document.querySelector("#clip") as HTMLElement;
+      stubRect(trap, { width: parentW, height: 24, top: 0, left: 0, bottom: 24, right: parentW });
+      stubBounds(clip, { width: parentW, height: 24, top: 0, left: 0, bottom: 24, right: parentW });
+      stubPaintClip(clip, {
+        clipPath: `inset(0px ${insetRight}px 0px 0px)`,
+      });
+      assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+    });
+
+    it(`clip:rect height ${stripPx}px strip is not visibly fillable`, () => {
+      const { document, stubRect, stubBounds, stubPaintClip } = installDom(`<!DOCTYPE html><html><body>
+        <form>
+          <div id="clip">
+            <input id="trap" type="password" autocomplete="current-password" />
+          </div>
+        </form>
+      </body></html>`);
+      const trap = document.querySelector("#trap") as HTMLInputElement;
+      const clip = document.querySelector("#clip") as HTMLElement;
+      stubRect(trap, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+      stubBounds(clip, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+      stubPaintClip(clip, {
+        position: "absolute",
+        clip: `rect(0px, 260px, ${stripPx}px, 0px)`,
+      });
+      assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+      assert.equal(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true }), false);
+    });
+
+    it(`clip:rect width ${stripPx}px strip is not visibly fillable`, () => {
+      const { document, stubRect, stubBounds, stubPaintClip } = installDom(`<!DOCTYPE html><html><body>
+        <form>
+          <div id="clip">
+            <input id="trap" type="password" autocomplete="current-password" />
+          </div>
+        </form>
+      </body></html>`);
+      const trap = document.querySelector("#trap") as HTMLInputElement;
+      const clip = document.querySelector("#clip") as HTMLElement;
+      stubRect(trap, { width: 160, height: 24, top: 0, left: 0, bottom: 24, right: 160 });
+      stubBounds(clip, { width: 160, height: 24, top: 0, left: 0, bottom: 24, right: 160 });
+      stubPaintClip(clip, {
+        position: "absolute",
+        clip: `rect(0px, ${stripPx}px, 24px, 0px)`,
+      });
+      assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+    });
+  }
+
+  it("clip-path:inset 3.5px strip is not visibly fillable", () => {
+    const { document, stubRect, stubBounds, stubPaintClip } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <div id="clip"><input id="trap" type="password" autocomplete="current-password" /></div>
+      </form>
+    </body></html>`);
+    const trap = document.querySelector("#trap") as HTMLInputElement;
+    const clip = document.querySelector("#clip") as HTMLElement;
+    stubRect(trap, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+    stubBounds(clip, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+    stubPaintClip(clip, { clipPath: "inset(0px 0px 20.5px 0px)" });
+    assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+  });
+
+  it("clip-path:inset exactly 4px strip remains fillable", () => {
+    const { document, stubRect, stubBounds, stubPaintClip } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <div id="clip"><input id="pass" type="password" autocomplete="current-password" /></div>
+      </form>
+    </body></html>`);
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    const clip = document.querySelector("#clip") as HTMLElement;
+    stubRect(pass, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+    stubBounds(clip, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+    stubPaintClip(clip, { clipPath: "inset(0px 0px 20px 0px)" });
+    assert.equal(isElementVisiblyFillable(pass, { allowReadonly: true }), true);
+    fillLoginForm(document, { username: "", password: "four-px" }, { forceFill: pass });
+    assert.equal(pass.value, "four-px");
+  });
+
+  it("clip:rect exactly 4px strip remains fillable", () => {
+    const { document, stubRect, stubBounds, stubPaintClip } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <div id="clip"><input id="pass" type="password" autocomplete="current-password" /></div>
+      </form>
+    </body></html>`);
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    const clip = document.querySelector("#clip") as HTMLElement;
+    stubRect(pass, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+    stubBounds(clip, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+    stubPaintClip(clip, {
+      position: "absolute",
+      clip: "rect(0px, 260px, 4px, 0px)",
+    });
+    assert.equal(isElementVisiblyFillable(pass, { allowReadonly: true }), true);
+  });
+
+  it("nested clip-path:inset ancestor clips password to a sliver", () => {
+    const { document, stubRect, stubBounds, stubPaintClip } = installDom(`<!DOCTYPE html><html><body>
+      <form>
+        <div id="outer">
+          <div id="inner">
+            <input id="trap" type="password" autocomplete="current-password" />
+          </div>
+        </div>
+        <input id="pass" type="password" autocomplete="current-password" />
+      </form>
+    </body></html>`);
+    const trap = document.querySelector("#trap") as HTMLInputElement;
+    const outer = document.querySelector("#outer") as HTMLElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    stubRect(trap, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+    stubBounds(outer, { width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 });
+    stubPaintClip(outer, { clipPath: "inset(0px 0px 23px 0px)" });
+    assert.equal(isElementVisiblyFillable(trap, { allowReadonly: true }), false);
+    assert.equal(shouldContinueMultiStepFillOnFocus(pass, { focusTrusted: true }), true);
   });
 
   it("visible password on step 2 remains a valid multi-step continue target", () => {
