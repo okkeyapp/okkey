@@ -244,6 +244,11 @@ describe("import format options", () => {
     expect(option?.name).toBe("Yandex Browser (zip)");
     expect(option?.requiresExportPassword).not.toBe(true);
   });
+
+  it("uses English labels for ZIP formats that include attachments", () => {
+    expect(getImportFormatOption("okkeyzip")?.name).toBe("Okkey ZIP (with files)");
+    expect(getImportFormatOption("bitwardenzip")?.name).toBe("Bitwarden ZIP (with files)");
+  });
 });
 
 describe("bitwarden password-protected detection", () => {

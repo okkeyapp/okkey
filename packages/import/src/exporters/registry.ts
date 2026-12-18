@@ -47,7 +47,7 @@ const exportFormatOptions: ExportFormatOption[] = [
   },
   {
     id: "okkeyzip",
-    name: "Okkey ZIP (с файлами)",
+    name: "Okkey ZIP (with files)",
     featured: true,
     fileExtension: "zip",
     mimeType: "application/zip",
@@ -97,7 +97,7 @@ const exportFormatOptions: ExportFormatOption[] = [
   },
   {
     id: "bitwardenzip",
-    name: "Bitwarden ZIP (с файлами)",
+    name: "Bitwarden ZIP (with files)",
     featured: true,
     fileExtension: "zip",
     mimeType: "application/zip",
