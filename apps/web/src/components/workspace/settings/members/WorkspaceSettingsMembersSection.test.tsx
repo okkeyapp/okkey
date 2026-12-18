@@ -4,6 +4,12 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { publicDocsUrl } from "../../../../docs/publicDocsUrl";
+import {
+  resetBackendEnterpriseModulesActiveForTests,
+  setBackendDeploymentMode,
+  setBackendEnterpriseLicenseLapsed,
+  setBackendEnterpriseModulesActive,
+} from "../../../../workspace/planEntitlements";
 import WorkspaceSettingsMembersSection from "./WorkspaceSettingsMembersSection";
 
 const coreMock = vi.hoisted(() => ({
@@ -125,6 +131,7 @@ describe("WorkspaceSettingsMembersSection", () => {
     coreMock.revokeWorkspaceInvitation.mockReset();
     coreMock.deleteWorkspaceMember.mockReset();
     reauthMock.requestZoneUnlock.mockClear();
+    resetBackendEnterpriseModulesActiveForTests();
   });
 
   it("renders header while loading", () => {
@@ -310,6 +317,40 @@ describe("WorkspaceSettingsMembersSection", () => {
       expect(screen.getByTestId("members-section")).toHaveTextContent("read-only");
     });
     expect(screen.getByText("Примечание")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /owner@example.com/i })).toBeInTheDocument();
+  });
+
+  it("shows the growth lapsed note and read-only invites after a license soft-lock", async () => {
+    vi.stubEnv("VITE_DEPLOYMENT_MODE", "self_hosted");
+    vi.stubEnv("VITE_ENTERPRISE_MODULES_ACTIVE", "true");
+    setBackendDeploymentMode("self_hosted");
+    setBackendEnterpriseModulesActive(true);
+    setBackendEnterpriseLicenseLapsed(true);
+
+    coreMock.listWorkspaceMembers.mockResolvedValue({
+      members: [ownerMember],
+      actorPermissions: { members: { get: 2, post: 1, put: 1, delete: 1 } },
+    });
+
+    render(
+      <MemoryRouter>
+        <WorkspaceSettingsMembersSection
+          workspaceId="w1"
+          workspace={{
+            ...freeWorkspace,
+            planTier: "ENTERPRISE",
+          }}
+          t={t}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("members-section")).toHaveTextContent("read-only");
+    });
+    const notes = screen.getAllByTestId("lapsed-license-note");
+    expect(notes.length).toBeGreaterThanOrEqual(1);
+    expect(notes[0]).toHaveAttribute("data-variant", "growth");
     expect(screen.getByRole("button", { name: /owner@example.com/i })).toBeInTheDocument();
   });
 });

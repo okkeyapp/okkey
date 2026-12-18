@@ -80,6 +80,68 @@ test("hybrid signature v2 verifies only when both halves are intact", () => {
   }), false);
 });
 
+test("default ML-DSA-65 signing is hedged: same message yields different signatures that both verify", async () => {
+  const { mldsa65_sign, mldsa65_verify } = await import("@okkey/crypto-wasm");
+  const mldsa = mldsaPair();
+  const message = new TextEncoder().encode("okkey-mldsa65-hedged-wasm");
+
+  let differed = false;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const a = mldsa65_sign(mldsa.seed, message);
+    const b = mldsa65_sign(mldsa.seed, message);
+    assert.equal(a.length, MLDSA65_SIGNATURE_LEN);
+    assert.equal(b.length, MLDSA65_SIGNATURE_LEN);
+    assert.equal(mldsa65_verify(mldsa.publicKey, message, a), true);
+    assert.equal(mldsa65_verify(mldsa.publicKey, message, b), true);
+    if (!Buffer.from(a).equals(Buffer.from(b))) {
+      differed = true;
+      break;
+    }
+  }
+  assert.equal(differed, true, "expected hedged ML-DSA-65 signatures to differ");
+});
+
+test("hybrid signature v2 ML-DSA half is hedged while Ed25519 half stays deterministic", () => {
+  const ed = ed25519Pair();
+  const mldsa = mldsaPair();
+  const pq = new Uint8Array(1184).fill(9);
+  const payload = { vaultId: "v1", eventType: "ITEM_UPDATE", encryptedBlob: { payload: "hedged" } };
+  const input = {
+    keyId: "user-1",
+    context: "sync.append",
+    payload,
+    signerPrivateKey: ed.secret,
+    signerMlDsaSeed: mldsa.seed,
+    signerPqPublicKey: pq,
+    signerMlDsaPublicKey: mldsa.publicKey,
+    createdAt: "2026-12-18T00:00:00.000Z",
+  };
+
+  let differed = false;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const first = buildHybridSignatureEnvelopeV2(input);
+    const second = buildHybridSignatureEnvelopeV2(input);
+    assert.equal(first.signature, second.signature);
+    assert.equal(verifyHybridSignatureEnvelopeV2({
+      envelope: first,
+      payload,
+      signerPublicKey: ed.publicKey,
+      signerMlDsaPublicKey: mldsa.publicKey,
+    }), true);
+    assert.equal(verifyHybridSignatureEnvelopeV2({
+      envelope: second,
+      payload,
+      signerPublicKey: ed.publicKey,
+      signerMlDsaPublicKey: mldsa.publicKey,
+    }), true);
+    if (first.mldsa_signature !== second.mldsa_signature) {
+      differed = true;
+      break;
+    }
+  }
+  assert.equal(differed, true, "expected hedged ML-DSA halves in hybrid v2 envelopes to differ");
+});
+
 test("hybrid signature v1 remains verifiable and is smaller than v2", () => {
   const ed = ed25519Pair();
   const mldsa = mldsaPair();
