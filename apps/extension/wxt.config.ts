@@ -39,8 +39,8 @@ function syncCryptoWasmPublicAsset(): void {
     fs.copyFileSync(cryptoWasmSrc, cryptoWasmPublic);
     return;
   }
-  // A previous `yarn build:wasm` may already have copied the module into public/.
-  // Store zips still require that file; fail only when neither copy exists.
+  // `yarn build:wasm` copies the module into public/. Reuse that copy when dist/
+  // is missing so packaging still works after a prior WASM build.
   if (fs.existsSync(cryptoWasmPublic)) {
     return;
   }

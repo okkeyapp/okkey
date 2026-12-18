@@ -12,14 +12,16 @@ on:
 
 permissions:
   contents: read
-  attestations: write
-  id-token: write
 
 jobs:
   supply-chain:
     name: supply-chain
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
     env:
       RUST_TOOLCHAIN: 1.86.0
       WASM_PACK_VERSION: 0.13.1
@@ -27,7 +29,7 @@ jobs:
       PROVENANCE_OUT_DIR: .artifacts/crypto-provenance
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Run installer signature checks
         run: |
@@ -37,7 +39,7 @@ jobs:
           bash deploy/docker/install-cosign-verify.test.sh
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
           cache: yarn
@@ -46,7 +48,7 @@ jobs:
         run: node scripts/ensure-crypto-wasm-dist.mjs
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
@@ -70,7 +72,7 @@ jobs:
         run: yarn verify:crypto:provenance
 
       - name: Upload crypto provenance artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: crypto-provenance
           path: ${{ env.PROVENANCE_OUT_DIR }}
@@ -78,6 +80,6 @@ jobs:
 
       - name: Attest crypto provenance artifact (optional)
         if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false) && vars.ENABLE_GITHUB_ATTESTATION == 'true'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@db473fddc028af60658334401dc6fa3ffd8669fd # v2.3.0
         with:
           subject-path: ${{ env.PROVENANCE_OUT_DIR }}/provenance.json
