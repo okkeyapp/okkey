@@ -11,6 +11,8 @@ function fakeKey(fill: number) {
   return {
     ed25519Seed: new Uint8Array(32).fill(fill),
     ed25519PublicKey: new Uint8Array(32).fill(fill + 1),
+    x25519Secret: new Uint8Array(32).fill(fill + 4),
+    x25519PublicKey: new Uint8Array(32).fill(fill + 5),
     mlkemDecapsulationKey: new Uint8Array(64).fill(fill + 2),
     mlkemEncapsulationKey: new Uint8Array(64).fill(fill + 3),
   };

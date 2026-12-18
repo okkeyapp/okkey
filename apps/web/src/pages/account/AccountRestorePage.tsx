@@ -258,6 +258,7 @@ export default function AccountRestorePage() {
             stored,
             recipientEd25519Seed: keys?.ed25519Seed,
             recipientMlkemDecapsulationKey: keys?.mlkemDecapsulationKey,
+            recipientX25519Secret: keys?.x25519Secret,
           });
         } catch {
           // Corrupt or foreign local share: fall through to mint + claim.
@@ -278,6 +279,7 @@ export default function AccountRestorePage() {
           await persistSplitKeyShareWrapKey(userId, sealed.shareWrap);
         } finally {
           wipeBytes(sealed.shareWrap.ed25519Seed);
+          wipeBytes(sealed.shareWrap.x25519Secret);
           wipeBytes(sealed.shareWrap.mlkemDecapsulationKey);
         }
         storedShareB64 = bytesToBase64(sealed.wrapped);

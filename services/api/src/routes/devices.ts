@@ -276,6 +276,7 @@ function toWireDevice(item: DeviceListItem) {
       : {}),
     share_wrap_ed25519_public_key: item.shareWrapEd25519PublicKey,
     share_wrap_pq_public_key: item.shareWrapPqPublicKey,
+    share_wrap_x25519_public_key: item.shareWrapX25519PublicKey,
   };
 }
 

@@ -19,11 +19,14 @@ export async function replacementDeviceShareForApproval(input: {
   localShareB64: string;
   pending: Pick<
     DeviceListItemDto,
-    "share_wrap_ed25519_public_key" | "share_wrap_pq_public_key"
+    | "share_wrap_ed25519_public_key"
+    | "share_wrap_pq_public_key"
+    | "share_wrap_x25519_public_key"
   >;
 }): Promise<string> {
   const pendingEd = input.pending.share_wrap_ed25519_public_key?.trim() ?? "";
   const pendingPq = input.pending.share_wrap_pq_public_key?.trim() ?? "";
+  const pendingX = input.pending.share_wrap_x25519_public_key?.trim() ?? "";
   if (!pendingEd || !pendingPq) {
     throw new Error("pending device has no share wrap keys");
   }
@@ -39,12 +42,16 @@ export async function replacementDeviceShareForApproval(input: {
     stored,
     recipientEd25519Seed: keys?.ed25519Seed,
     recipientMlkemDecapsulationKey: keys?.mlkemDecapsulationKey,
+    recipientX25519Secret: keys?.x25519Secret,
   });
   try {
     const wrapped = await wrapSplitKeyShareB({
       share: raw,
       recipientEd25519PublicKey: base64ToBytes(pendingEd),
       recipientMlkemEncapsulationKey: base64ToBytes(pendingPq),
+      ...(pendingX
+        ? { recipientX25519PublicKey: base64ToBytes(pendingX) }
+        : {}),
     });
     return bytesToBase64(wrapped);
   } finally {

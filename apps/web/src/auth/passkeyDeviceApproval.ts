@@ -162,6 +162,7 @@ async function openLocalRawShareB(
     stored: deviceShare,
     recipientEd25519Seed: keys?.ed25519Seed,
     recipientMlkemDecapsulationKey: keys?.mlkemDecapsulationKey,
+    recipientX25519Secret: keys?.x25519Secret,
   });
 }
 
@@ -169,9 +170,11 @@ async function wrapRawShareForPending(input: {
   rawShare: Uint8Array;
   ed25519PublicKeyB64: string | null | undefined;
   pqPublicKeyB64: string | null | undefined;
+  x25519PublicKeyB64?: string | null | undefined;
 }): Promise<Uint8Array | null> {
   const ed = input.ed25519PublicKeyB64?.trim() ?? "";
   const pq = input.pqPublicKeyB64?.trim() ?? "";
+  const x25519 = input.x25519PublicKeyB64?.trim() ?? "";
   if (!ed || !pq) {
     return null;
   }
@@ -182,6 +185,7 @@ async function wrapRawShareForPending(input: {
     share: input.rawShare,
     recipientEd25519PublicKey: base64ToBytes(ed),
     recipientMlkemEncapsulationKey: base64ToBytes(pq),
+    ...(x25519 ? { recipientX25519PublicKey: base64ToBytes(x25519) } : {}),
   });
 }
 
@@ -250,6 +254,7 @@ async function finishPasskeyApproval(input: {
     }>;
     share_wrap_ed25519_public_key: string | null;
     share_wrap_pq_public_key: string | null;
+    share_wrap_x25519_public_key?: string | null;
   };
   verify: (body: {
     challengeId: string;
@@ -314,6 +319,7 @@ async function finishPasskeyApproval(input: {
             stored: forPending,
             recipientEd25519Seed: keys.ed25519Seed,
             recipientMlkemDecapsulationKey: keys.mlkemDecapsulationKey,
+            recipientX25519Secret: keys.x25519Secret,
           });
           if (opened.length !== 32) {
             return { ok: false, code: "failed" };
@@ -321,6 +327,7 @@ async function finishPasskeyApproval(input: {
         } finally {
           wipeBytes(keys.ed25519Seed);
           wipeBytes(keys.mlkemDecapsulationKey);
+          wipeBytes(keys.x25519Secret);
         }
       } catch {
         return { ok: false, code: "failed" };
@@ -332,6 +339,7 @@ async function finishPasskeyApproval(input: {
         rawShare,
         ed25519PublicKeyB64: input.options.share_wrap_ed25519_public_key,
         pqPublicKeyB64: input.options.share_wrap_pq_public_key,
+        x25519PublicKeyB64: input.options.share_wrap_x25519_public_key,
       });
     }
     if (!forPending) {
@@ -452,11 +460,13 @@ export async function deviceShareB64ForPasskeyApproval(input: {
   rawShare: Uint8Array;
   shareWrapEd25519PublicKeyB64: string;
   shareWrapPqPublicKeyB64: string;
+  shareWrapX25519PublicKeyB64?: string | null;
 }): Promise<string> {
   const wrapped = await wrapRawShareForPending({
     rawShare: input.rawShare,
     ed25519PublicKeyB64: input.shareWrapEd25519PublicKeyB64,
     pqPublicKeyB64: input.shareWrapPqPublicKeyB64,
+    x25519PublicKeyB64: input.shareWrapX25519PublicKeyB64,
   });
   if (!wrapped) {
     throw new Error("pending device wrap keys are required");

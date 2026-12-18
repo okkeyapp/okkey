@@ -124,6 +124,7 @@ export async function sealLocalShareForPendingDevice(input: {
     stored,
     recipientEd25519Seed: keys?.ed25519Seed,
     recipientMlkemDecapsulationKey: keys?.mlkemDecapsulationKey,
+    recipientX25519Secret: keys?.x25519Secret,
   });
   try {
     const envelope = await sealDeviceShareForOneTimeKey({
