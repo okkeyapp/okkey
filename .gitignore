@@ -296,3 +296,8 @@ docs/architecture/*.jpg
 
 # i18n MT bootstrap cache
 packages/i18n/.translate-cache.json
+.artifacts/
+
+# Local release preparation reports
+release-prep-*.md
+release-prep-*.json
