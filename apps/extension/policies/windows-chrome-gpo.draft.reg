@@ -1,0 +1,20 @@
+Windows Registry Editor Version 5.00
+
+; DRAFT — Chrome / Chromium enterprise policy via registry (ADMX equivalent).
+; Outside the Chrome Web Store, force-install on Windows requires a domain-joined
+; machine or Chrome Enterprise Core. Replace REPLACE_WITH_EXTENSION_ID and URLs.
+; Manual validation on a real Windows host was not run for this template.
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist]
+"1"="REPLACE_WITH_EXTENSION_ID;https://extensions.example.com/update.xml"
+
+; ExtensionSettings as a JSON string (Chrome policy). Prefer ADMX "Extension settings"
+; when available; this registry form is a draft illustration only.
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome]
+"ExtensionSettings"="{\"REPLACE_WITH_EXTENSION_ID\":{\"installation_mode\":\"force_installed\",\"update_url\":\"https://extensions.example.com/update.xml\"}}"
+
+; Managed storage for the extension (3rdparty). Keys must match managed_schema.json:
+; ServerUrl (string), DenyExternalServerUrls (boolean).
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\REPLACE_WITH_EXTENSION_ID\policy]
+"ServerUrl"="https://vault.example.com"
+"DenyExternalServerUrls"=dword:00000001

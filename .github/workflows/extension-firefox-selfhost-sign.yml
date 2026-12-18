@@ -1,0 +1,221 @@
+# Build the self-hosted Firefox extension variant and sign it as an AMO
+# *unlisted* add-on (customer receives the already-signed XPI).
+#
+# Triggers: workflow_dispatch and tag push only — never pull_request.
+# Secrets (required): AMO_JWT_ISSUER, AMO_JWT_SECRET
+# Missing secrets fail the job with a clear error (no silent skip).
+name: Extension Firefox self-host sign
+
+on:
+  workflow_dispatch:
+    inputs:
+      isolated_server_url:
+        description: Okkey server origin baked into isolated CSP (https://vault.example.com)
+        required: true
+        type: string
+      firefox_update_url:
+        description: Absolute HTTPS URL of updates.json (gecko.update_url)
+        required: true
+        type: string
+      xpi_public_url:
+        description: Absolute HTTPS URL where the signed XPI will be hosted (updates.json update_link)
+        required: true
+        type: string
+      firefox_addon_id:
+        description: Self-host Firefox add-on id
+        required: false
+        default: extension-selfhost@okkey.io
+        type: string
+  push:
+    tags:
+      - "extension-selfhost-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-firefox-selfhost-sign-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WASM_PACK_VERSION: "0.13.1"
+  DEFAULT_FIREFOX_ADDON_ID: extension-selfhost@okkey.io
+
+jobs:
+  sign-unlisted:
+    name: sign-firefox-selfhost-unlisted
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Require AMO JWT secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          if [[ -z "${AMO_JWT_ISSUER//[[:space:]]/}" ]]; then
+            echo "::error::Secret AMO_JWT_ISSUER is not set. Refusing to skip signing — configure the AMO JWT issuer secret."
+            missing=1
+          fi
+          if [[ -z "${AMO_JWT_SECRET//[[:space:]]/}" ]]; then
+            echo "::error::Secret AMO_JWT_SECRET is not set. Refusing to skip signing — configure the AMO JWT secret."
+            missing=1
+          fi
+          if [[ "${missing}" -ne 0 ]]; then
+            exit 1
+          fi
+
+      - name: Resolve build inputs
+        id: inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            SERVER_URL="${{ github.event.inputs.isolated_server_url }}"
+            UPDATE_URL="${{ github.event.inputs.firefox_update_url }}"
+            XPI_URL="${{ github.event.inputs.xpi_public_url }}"
+            ADDON_ID="${{ github.event.inputs.firefox_addon_id }}"
+            ADDON_ID="${ADDON_ID:-$DEFAULT_FIREFOX_ADDON_ID}"
+          else
+            # Tag: extension-selfhost-v1.2.3.4 → version 1.2.3.4
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#extension-selfhost-v}"
+            if [[ -z "${VERSION}" || "${VERSION}" == "${TAG}" ]]; then
+              echo "::error::Tag must look like extension-selfhost-v<manifestVersion>, got ${TAG}"
+              exit 1
+            fi
+            SERVER_URL="${{ vars.OKKEY_EXTENSION_ISOLATED_SERVER_URL }}"
+            UPDATE_URL="${{ vars.OKKEY_EXTENSION_FIREFOX_UPDATE_URL }}"
+            ADDON_ID_VAR="${{ vars.OKKEY_EXTENSION_FIREFOX_SELFHOST_ID }}"
+            if [[ -z "${SERVER_URL}" || -z "${UPDATE_URL}" ]]; then
+              echo "::error::Tag builds require repository variables OKKEY_EXTENSION_ISOLATED_SERVER_URL and OKKEY_EXTENSION_FIREFOX_UPDATE_URL."
+              exit 1
+            fi
+            XPI_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/okkey-extension-selfhost-${VERSION}.xpi"
+            ADDON_ID="${ADDON_ID_VAR:-$DEFAULT_FIREFOX_ADDON_ID}"
+            echo "tag_version=${VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -z "${SERVER_URL}" || -z "${UPDATE_URL}" || -z "${XPI_URL}" ]]; then
+            echo "::error::isolated_server_url, firefox_update_url, and xpi_public_url are required."
+            exit 1
+          fi
+          echo "isolated_server_url=${SERVER_URL}" >> "$GITHUB_OUTPUT"
+          echo "firefox_update_url=${UPDATE_URL}" >> "$GITHUB_OUTPUT"
+          echo "xpi_public_url=${XPI_URL}" >> "$GITHUB_OUTPUT"
+          echo "firefox_addon_id=${ADDON_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "25"
+          cache: yarn
+
+      - name: Setup Rust (wasm32)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: bash scripts/ci/install-wasm-pack.sh
+
+      - name: Bootstrap crypto-wasm path for Yarn
+        run: node scripts/ensure-crypto-wasm-dist.mjs
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build crypto WASM
+        run: yarn build:wasm
+
+      - name: Build Firefox self-host extension
+        env:
+          NODE_ENV: production
+          OKKEY_EXTENSION_ISOLATED: "1"
+          OKKEY_EXTENSION_FIREFOX_SELFHOST: "1"
+          OKKEY_EXTENSION_ISOLATED_SERVER_URL: ${{ steps.inputs.outputs.isolated_server_url }}
+          OKKEY_EXTENSION_FIREFOX_UPDATE_URL: ${{ steps.inputs.outputs.firefox_update_url }}
+          OKKEY_EXTENSION_FIREFOX_SELFHOST_ID: ${{ steps.inputs.outputs.firefox_addon_id }}
+        run: yarn --cwd apps/extension build:firefox:selfhost
+
+      - name: Sign unlisted XPI with web-ext
+        id: sign
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="apps/extension/output/firefox-mv3"
+          ART="${RUNNER_TEMP}/web-ext-artifacts"
+          mkdir -p "${ART}"
+          npx --yes web-ext@8 sign \
+            --channel=unlisted \
+            --source-dir="${SRC}" \
+            --artifacts-dir="${ART}" \
+            --api-key="${WEB_EXT_API_KEY}" \
+            --api-secret="${WEB_EXT_API_SECRET}"
+          mapfile -t XPIS < <(find "${ART}" -type f -name '*.xpi' | sort)
+          if [[ "${#XPIS[@]}" -lt 1 ]]; then
+            echo "::error::web-ext sign did not produce an .xpi in ${ART}"
+            ls -la "${ART}" || true
+            exit 1
+          fi
+          XPI="${XPIS[-1]}"
+          echo "xpi_path=${XPI}" >> "$GITHUB_OUTPUT"
+          echo "Signed XPI: ${XPI}"
+
+      - name: Generate updates.json and verify against signed XPI
+        id: updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          XPI="${{ steps.sign.outputs.xpi_path }}"
+          OUT_DIR="${RUNNER_TEMP}/okkey-firefox-selfhost"
+          mkdir -p "${OUT_DIR}"
+          MANIFEST_JSON="$(unzip -p "${XPI}" manifest.json)"
+          VERSION="$(node -e 'const m=JSON.parse(process.argv[1]); if(!m.version) process.exit(2); process.stdout.write(String(m.version))' "${MANIFEST_JSON}")"
+          ADDON_ID="${{ steps.inputs.outputs.firefox_addon_id }}"
+          XPI_URL="${{ steps.inputs.outputs.xpi_public_url }}"
+          DEST_XPI="${OUT_DIR}/okkey-extension-selfhost-${VERSION}.xpi"
+          cp "${XPI}" "${DEST_XPI}"
+          node apps/extension/scripts/generate-firefox-updates-json.mjs \
+            --id "${ADDON_ID}" \
+            --version "${VERSION}" \
+            --xpi-url "${XPI_URL}" \
+            --xpi "${DEST_XPI}" \
+            --out "${OUT_DIR}/updates.json"
+          node apps/extension/scripts/verify-firefox-updates-json.mjs \
+            --updates "${OUT_DIR}/updates.json" \
+            --xpi "${DEST_XPI}" \
+            --id "${ADDON_ID}" \
+            --xpi-url "${XPI_URL}"
+          echo "out_dir=${OUT_DIR}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "xpi_name=okkey-extension-selfhost-${VERSION}.xpi" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: okkey-firefox-selfhost-${{ steps.updates.outputs.version }}
+          path: |
+            ${{ steps.updates.outputs.out_dir }}/okkey-extension-selfhost-*.xpi
+            ${{ steps.updates.outputs.out_dir }}/updates.json
+          if-no-files-found: error
+
+      - name: Attach artifacts to GitHub Release (tag only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ steps.updates.outputs.out_dir }}/${{ steps.updates.outputs.xpi_name }}
+            ${{ steps.updates.outputs.out_dir }}/updates.json
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

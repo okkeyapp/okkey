@@ -1,0 +1,18 @@
+{
+  "policies": {
+    "ExtensionSettings": {
+      "extension-selfhost@okkey.io": {
+        "installation_mode": "force_installed",
+        "install_url": "https://extensions.example.com/okkey.xpi"
+      }
+    },
+    "3rdparty": {
+      "Extensions": {
+        "extension-selfhost@okkey.io": {
+          "ServerUrl": "https://vault.example.com",
+          "DenyExternalServerUrls": true
+        }
+      }
+    }
+  }
+}
