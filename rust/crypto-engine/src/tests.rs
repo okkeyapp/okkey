@@ -75,6 +75,60 @@ fn mldsa65_sign_verify_and_lengths() {
 }
 
 #[test]
+fn mldsa65_hedged_signatures_differ_and_both_verify() {
+  let (seed, pk) = sign::mldsa65_generate_keypair().expect("mldsa keygen");
+  let message = b"okkey-mldsa65-hedged";
+  let mut distinct = false;
+  for _ in 0..8 {
+    let a = sign::mldsa65_sign(&seed, message).expect("hedged sign a");
+    let b = sign::mldsa65_sign(&seed, message).expect("hedged sign b");
+    assert_eq!(a.len(), sign::MLDSA65_SIGNATURE_LEN);
+    assert_eq!(b.len(), sign::MLDSA65_SIGNATURE_LEN);
+    assert!(sign::mldsa65_verify(&pk, message, &a).expect("verify a"));
+    assert!(sign::mldsa65_verify(&pk, message, &b).expect("verify b"));
+    if a != b {
+      distinct = true;
+      break;
+    }
+  }
+  assert!(
+    distinct,
+    "expected hedged ML-DSA-65 signatures of the same message to differ"
+  );
+}
+
+#[test]
+fn mldsa65_deterministic_sign_is_reproducible_and_verifies() {
+  let (seed, pk) = sign::mldsa65_generate_keypair().expect("mldsa keygen");
+  let message = b"okkey-mldsa65-deterministic";
+  let first = sign::mldsa65_sign_deterministic(&seed, message).expect("det sign 1");
+  let second = sign::mldsa65_sign_deterministic(&seed, message).expect("det sign 2");
+  assert_eq!(first, second);
+  assert_eq!(first.len(), sign::MLDSA65_SIGNATURE_LEN);
+  assert!(sign::mldsa65_verify(&pk, message, &first).expect("det verify"));
+
+  let with_ctx = sign::mldsa65_sign_deterministic_with_context(&seed, message, b"acvp")
+    .expect("det sign ctx");
+  assert_ne!(first, with_ctx);
+  // Context is part of the signed preimage; empty-context verify must reject it.
+  assert!(!sign::mldsa65_verify(&pk, message, &with_ctx).expect("ctx mismatch"));
+}
+
+#[test]
+fn mldsa65_previous_deterministic_signatures_still_verify() {
+  // Fixed seed reproduces the prior default (deterministic Signer) output.
+  let seed = [0x42u8; sign::MLDSA65_SEED_LEN];
+  let pk = sign::mldsa65_public_key(&seed).expect("pk");
+  let message = b"okkey-mldsa65-compat";
+  let legacy = sign::mldsa65_sign_deterministic(&seed, message).expect("legacy det");
+  assert!(sign::mldsa65_verify(&pk, message, &legacy).expect("legacy verify"));
+
+  let hedged = sign::mldsa65_sign(&seed, message).expect("hedged");
+  assert!(sign::mldsa65_verify(&pk, message, &hedged).expect("hedged verify"));
+  assert_eq!(legacy.len(), hedged.len());
+}
+
+#[test]
 fn hybrid_signature_v2_requires_both_halves() {
   let (ed_sk, ed_pk) = sign::generate_keypair();
   let (mldsa_seed, mldsa_pk) = sign::mldsa65_generate_keypair().expect("mldsa keygen");
