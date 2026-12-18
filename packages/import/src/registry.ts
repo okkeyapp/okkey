@@ -81,7 +81,7 @@ export const importFormatOptions: ImportFormatOption[] = [
   { id: "okkeycsv", name: "Okkey (csv)", featured: true, acceptedFileTypes: ["csv"], supportsTextPaste: true, supportsFolders: true },
   {
     id: "okkeyzip",
-    name: "Okkey ZIP (с файлами)",
+    name: "Okkey ZIP (with files)",
     featured: true,
     acceptedFileTypes: ["zip"],
     supportsTextPaste: false,
@@ -100,7 +100,7 @@ export const importFormatOptions: ImportFormatOption[] = [
   { id: "bitwardencsv", name: "Bitwarden (csv)", featured: true, acceptedFileTypes: ["csv"], supportsTextPaste: true, supportsFolders: true },
   {
     id: "bitwardenzip",
-    name: "Bitwarden ZIP (с файлами)",
+    name: "Bitwarden ZIP (with files)",
     featured: true,
     acceptedFileTypes: ["zip"],
     supportsTextPaste: false,
