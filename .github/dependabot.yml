@@ -5,6 +5,101 @@ updates:
     schedule:
       interval: weekly
 
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /apps/desktop
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /apps/extension
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /apps/mobile
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/api
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/auth
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/crypto
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/email-templates
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/i18n
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/id
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/import
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/sync
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/types
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/ui
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/vault
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/vault-ui
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: cargo
+    directory: /rust/crypto-engine
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: cargo
+    directory: /apps/desktop/src-tauri
+    schedule:
+      interval: weekly
+
   - package-ecosystem: docker
     directory: /services/api
     schedule:

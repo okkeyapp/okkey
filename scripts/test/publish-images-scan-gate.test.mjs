@@ -142,6 +142,14 @@ test("PR image scan builds local amd64 tars and reuses the shared Trivy action",
   assert.match(prWorkflow, /push:\s*false/);
   assert.match(prWorkflow, /type=docker,dest=\/tmp\/okkey-\$\{\{ matrix\.image \}\}\.tar/);
   assert.doesNotMatch(prWorkflow, /docker\/login-action/);
+  // Top-level stays read-only; actions:write is job-scoped for buildx cache.
+  {
+    const topPerms = prWorkflow.match(/^permissions:\n((?:  .*\n)*)/m);
+    assert.ok(topPerms, "expected top-level permissions block");
+    assert.match(topPerms[1], /contents:\s*read/);
+    assert.match(topPerms[1], /pull-requests:\s*read/);
+    assert.doesNotMatch(topPerms[1], /actions:\s*write/);
+  }
   assert.match(
     prWorkflow,
     /permissions:\s*\n\s*contents: read\s*\n\s*actions: write/,
