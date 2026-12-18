@@ -38,11 +38,18 @@ export type SplitKeyShareBWrapPublicKeys = {
   mlkemEncapsulationKey: Uint8Array;
 };
 
+/** Hybrid envelope KDF ids: 1 = legacy SHA-256, 2 = SHA3-256 transcript. */
 function hybridEnvelopeHeaderOk(envelope: Uint8Array): boolean {
   if (envelope.length < HYBRID_ENVELOPE_MIN_LEN || envelope.length > HYBRID_ENVELOPE_MAX_LEN) {
     return false;
   }
-  return envelope[0] === 1 && envelope[1] === 1 && envelope[2] === 1 && envelope[3] === 0;
+  const kdfId = envelope[1];
+  return (
+    envelope[0] === 1 &&
+    (kdfId === 1 || kdfId === 2) &&
+    envelope[2] === 1 &&
+    envelope[3] === 0
+  );
 }
 
 function magicOk(bytes: Uint8Array): boolean {

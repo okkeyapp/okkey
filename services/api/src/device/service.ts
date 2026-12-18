@@ -1069,12 +1069,14 @@ export class DeviceService {
   }
 
   private assertShareDeliveryEnvelope(envelope: Uint8Array): void {
-    // hybrid_envelope_v1 fixed header (1148) plus the AEAD tag (16).
+    // hybrid envelope fixed header (1148) plus the AEAD tag (16).
+    // KDF id 1 = legacy SHA-256; KDF id 2 = SHA3-256 transcript.
     const minimum = 1148 + 16;
+    const kdfId = envelope[1];
     if (
       envelope.length < minimum ||
       envelope[0] !== 1 ||
-      envelope[1] !== 1 ||
+      (kdfId !== 1 && kdfId !== 2) ||
       envelope[2] !== 1
     ) {
       throw new DeviceServiceError(

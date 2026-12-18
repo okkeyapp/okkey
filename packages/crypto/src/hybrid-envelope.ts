@@ -20,13 +20,23 @@ export type HybridEnvelopeView = {
 
 export type HybridEnvelopeConfig = {
   version: number;
+  /** Current encryption KDF id (v2). */
   kdfId: number;
+  /** Legacy KDF id still accepted on decrypt/decode (v1). */
+  legacyKdfId: number;
   aeadId: number;
   eccPublicKeyLen: number;
   pqCiphertextLen: number;
   nonceLen: number;
   fixedHeaderLen: number;
 };
+
+export function isSupportedHybridKdfId(
+  kdfId: number,
+  cfg: Pick<HybridEnvelopeConfig, "kdfId" | "legacyKdfId">,
+): boolean {
+  return kdfId === cfg.kdfId || kdfId === cfg.legacyKdfId;
+}
 
 function fail(code: CryptoSdkErrorCode, message: string): never {
   throw new CryptoSdkError(code, message);
@@ -50,7 +60,7 @@ export function decodeHybridEnvelopeV1(
   if (header.version !== cfg.version) {
     fail("MALFORMED_ENVELOPE", "unsupported hybrid envelope version");
   }
-  if (header.kdfId !== cfg.kdfId) {
+  if (!isSupportedHybridKdfId(header.kdfId, cfg)) {
     fail("MALFORMED_ENVELOPE", "unsupported hybrid kdf id");
   }
   if (header.aeadId !== cfg.aeadId) {

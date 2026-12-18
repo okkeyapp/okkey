@@ -252,7 +252,18 @@ pub fn hybrid_envelope_version() -> u8 {
 
 #[wasm_bindgen]
 pub fn hybrid_envelope_kdf_id() -> u8 {
+  // Encryption always emits the current KDF id (v2). Decryption still accepts v1.
+  hybrid::HYBRID_KDF_SHA3_256_TRANSCRIPT
+}
+
+#[wasm_bindgen]
+pub fn hybrid_envelope_legacy_kdf_id() -> u8 {
   hybrid::HYBRID_KDF_SHA256
+}
+
+#[wasm_bindgen]
+pub fn hybrid_envelope_kdf_id_supported(kdf_id: u8) -> bool {
+  hybrid::is_supported_kdf_id(kdf_id)
 }
 
 #[wasm_bindgen]
@@ -284,6 +295,24 @@ pub fn encrypt_hybrid(
   plaintext: &[u8],
 ) -> Result<Vec<u8>, JsValue> {
   hybrid::encrypt_hybrid(
+    sender_private_key,
+    recipient_public_key,
+    recipient_pq_public_key,
+    aad,
+    plaintext,
+  ).map_err(|e| JsValue::from_str(&e))
+}
+
+/// Emit a hybrid envelope with legacy KDF id = 1 (compatibility / migration tests).
+#[wasm_bindgen]
+pub fn encrypt_hybrid_v1_kdf(
+  sender_private_key: &[u8],
+  recipient_public_key: &[u8],
+  recipient_pq_public_key: &[u8],
+  aad: &[u8],
+  plaintext: &[u8],
+) -> Result<Vec<u8>, JsValue> {
+  hybrid::encrypt_hybrid_v1_kdf(
     sender_private_key,
     recipient_public_key,
     recipient_pq_public_key,
