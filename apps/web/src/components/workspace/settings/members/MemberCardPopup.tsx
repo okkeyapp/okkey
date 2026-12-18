@@ -33,6 +33,7 @@ import ExitNewItemFormConfirmPopup from "@/components/items/ExitNewItemFormConfi
 import { readVaultBundle } from "@/auth/localVaultBundle";
 import { base64ToBytes } from "@/auth/base64";
 import { useSectionReauth } from "@/auth/SectionReauthContext";
+import { recipientX25519WrapFields } from "@/crypto/recipientX25519Wrap";
 import { runSaveWithToast } from "@/lib/saveWithToast";
 import { settingsPath } from "@/routes/paths";
 import {
@@ -355,6 +356,7 @@ export default function MemberCardPopup({
       senderPrivateKey: identity.ed25519SecretKey,
       recipientPublicKey: base64ToBytes(target.publicKey),
       recipientPqPublicKey: base64ToBytes(target.publicPqKey),
+      ...recipientX25519WrapFields(target, base64ToBytes),
     });
   }
 
@@ -430,6 +432,7 @@ export default function MemberCardPopup({
                 encryptedVaultKey: currentWrapped.encryptedVaultKey,
                 recipientPrivateKey: identity.ed25519SecretKey,
                 recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+                recipientX25519PrivateKey: identity.x25519SecretKey,
               });
               const encryptedVaultKey = await wrapForUser(currentKey, member);
               changes.push({
@@ -467,6 +470,7 @@ export default function MemberCardPopup({
                   senderPrivateKey: identity.ed25519SecretKey,
                   recipientPublicKey: base64ToBytes(row.publicKey),
                   recipientPqPublicKey: base64ToBytes(row.publicPqKey),
+                  ...recipientX25519WrapFields(row, base64ToBytes),
                 });
                 rotatedVaultKeys.push({ userId: row.userId, encryptedVaultKey: wrapped });
               }

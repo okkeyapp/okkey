@@ -3,7 +3,10 @@ import {
   VaultUnlockBootstrapError,
   VaultUnlockBootstrapService,
 } from "../account/vault-unlock-bootstrap.ts";
-import { requestSupportsMlDsaIdentity } from "../crypto/client-upgrade.ts";
+import {
+  requestSupportsMlDsaIdentity,
+  requestSupportsX25519Identity,
+} from "../crypto/client-upgrade.ts";
 import { json, type RouteHandler } from "../http.ts";
 
 function errorPayload(code: string, message: string, requestId: string) {
@@ -28,6 +31,7 @@ export function createVaultUnlockBootstrapRoute(
         userId: session.userId,
         deviceId: session.deviceId,
         clientSupportsMlDsaIdentity: requestSupportsMlDsaIdentity(ctx.req),
+        clientSupportsX25519Identity: requestSupportsX25519Identity(ctx.req),
       });
       json(ctx.res, 200, body);
     } catch (error) {

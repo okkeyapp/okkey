@@ -43,6 +43,8 @@ const ED25519_PK_LEN = 32;
 const MLKEM768_EK_LEN = 1184;
 /** ML-DSA-65 verifying key (FIPS 204). */
 const MLDSA65_PK_LEN = 1952;
+/** Dedicated X25519 identity public key. */
+const X25519_PK_LEN = 32;
 /** Min `EncryptedBlob.payload` bytes: 24-byte nonce + AEAD ciphertext of v1 hybrid private bundle. */
 const MIN_ENCRYPTED_USER_IDENTITY_PAYLOAD_LEN = 2473;
 const SUPPORTED_KDF_PARAMS_VERSIONS = new Set([1, 2]);
@@ -70,6 +72,8 @@ export interface RegisterCompleteInput {
   userPublicKey: string;
   userPublicPqKey: string;
   userPublicMldsaKey: string;
+  /** Optional dedicated X25519 identity public key (base64). */
+  userPublicX25519Key?: string | null;
   encryptedPrivateKey: EncryptedBlob;
   serverKeyShare: Uint8Array;
   passwordKdfSalt: Uint8Array;
@@ -321,7 +325,9 @@ export class RegistrationService {
     const nowIso = this.now().toISOString();
 
     try {
-      const encryptedPrivateKey = this.validateEncryptedPrivateKey(input.encryptedPrivateKey);
+      const encryptedPrivateKey = this.validateEncryptedPrivateKey(input.encryptedPrivateKey, {
+        hasX25519Identity: Boolean(input.userPublicX25519Key?.trim()),
+      });
       const inviteTokenHash = authState.inviteTokenHash?.trim() || null;
       const selfHosted = effectiveDeploymentMode(this.config) === "self_hosted";
       const catalogHasUsers = await this.users.hasAnyUsers();
@@ -611,6 +617,16 @@ export class RegistrationService {
         "user_public_mldsa_key must decode to 1952 bytes (ML-DSA-65)",
       );
     }
+    if (input.userPublicX25519Key != null && input.userPublicX25519Key.trim()) {
+      const x25519Bytes = decodeBase64Key(input.userPublicX25519Key, "user_public_x25519_key");
+      if (x25519Bytes.length !== X25519_PK_LEN) {
+        throw new RegistrationError(
+          "CRYPTO_PAYLOAD_INVALID",
+          400,
+          "user_public_x25519_key must decode to 32 bytes (X25519)",
+        );
+      }
+    }
     const capabilityDecision = evaluateCapabilityDecision({
       mode: this.config.cryptoRolloutMode,
       operation: "registration.complete",
@@ -669,7 +685,10 @@ export class RegistrationService {
     }
   }
 
-  private validateEncryptedPrivateKey(value: EncryptedBlob): EncryptedBlob {
+  private validateEncryptedPrivateKey(
+    value: EncryptedBlob,
+    options?: { hasX25519Identity?: boolean },
+  ): EncryptedBlob {
     let parsed: ReturnType<typeof parseEncryptedBlobInput>;
     try {
       parsed = parseEncryptedBlobInput(value, {
@@ -700,10 +719,13 @@ export class RegistrationService {
         blobPolicyViolation.details,
       );
     }
+    const hasX25519 = options?.hasX25519Identity === true;
     return mergeEncryptedBlobMeta(parsed.blob, {
       entity: "user_private_key_bundle",
-      bundle_version: 3,
-      identity: "ed25519_mlkem768_mldsa65_v2",
+      bundle_version: hasX25519 ? 4 : 3,
+      identity: hasX25519
+        ? "ed25519_mlkem768_mldsa65_x25519_v3"
+        : "ed25519_mlkem768_mldsa65_v2",
       key_scope: "account",
     });
   }

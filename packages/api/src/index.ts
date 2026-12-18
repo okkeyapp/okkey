@@ -62,6 +62,8 @@ import type {
   LoginVerifierStatusDto,
   MldsaIdentityKeyUploadRequestDto,
   MldsaIdentityKeyUploadResponseDto,
+  X25519IdentityKeyUploadRequestDto,
+  X25519IdentityKeyUploadResponseDto,
   VaultUnlockAttestationDto,
   VaultUnlockAttemptStatusDto,
   VaultUnlockRecordResponseDto,
@@ -156,7 +158,10 @@ export class ApiRequestError extends Error {
 export const CLIENT_UPGRADE_REQUIRED = "CLIENT_UPGRADE_REQUIRED";
 /** Advertised by current clients that understand an ML-DSA-65 identity bundle. */
 export const MLDSA_IDENTITY_CAPABILITY = "mldsa-identity-v2";
+/** Advertised by current clients that understand a dedicated-X25519 identity bundle. */
+export const X25519_IDENTITY_CAPABILITY = "x25519-identity-v3";
 export const CLIENT_CAPABILITY_HEADER = "X-Okkey-Client-Capabilities";
+export const CURRENT_CLIENT_CAPABILITIES = `${MLDSA_IDENTITY_CAPABILITY},${X25519_IDENTITY_CAPABILITY}`;
 
 export function isClientUpgradeRequiredError(error: unknown): boolean {
   if (!error || typeof error !== "object") {
@@ -181,7 +186,7 @@ export class ApiClient {
     // Native `fetch` must be bound; storing it unbound causes "Illegal invocation" when called.
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.defaultHeaders = {
-      [CLIENT_CAPABILITY_HEADER]: MLDSA_IDENTITY_CAPABILITY,
+      [CLIENT_CAPABILITY_HEADER]: CURRENT_CLIENT_CAPABILITIES,
       ...(options.defaultHeaders ?? {}),
     };
   }
@@ -507,6 +512,13 @@ export class CoreApiClient {
     body: MldsaIdentityKeyUploadRequestDto,
   ): Promise<MldsaIdentityKeyUploadResponseDto> {
     return this.api.post<MldsaIdentityKeyUploadResponseDto>("/account/identity/mldsa-key", body);
+  }
+
+  /** Publish the dedicated X25519 identity key, authenticated by the Ed25519 identity key. */
+  uploadX25519IdentityKey(
+    body: X25519IdentityKeyUploadRequestDto,
+  ): Promise<X25519IdentityKeyUploadResponseDto> {
+    return this.api.post<X25519IdentityKeyUploadResponseDto>("/account/identity/x25519-key", body);
   }
 
   /** Reports a successful vault unlock with a signed attestation (no secrets). */

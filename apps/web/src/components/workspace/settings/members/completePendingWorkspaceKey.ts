@@ -18,11 +18,13 @@ export type PendingWorkspaceKeyRuntime = {
   ) => Promise<{
     ed25519SecretKey: Uint8Array;
     mlkem768DecapsulationKey: Uint8Array;
+    x25519SecretKey?: Uint8Array | null;
   }>;
   unwrapWorkspaceKeyForSelf: (input: {
     encryptedWorkspaceKey: unknown;
     recipientPrivateKey: Uint8Array;
     recipientPqPrivateKey: Uint8Array;
+    recipientX25519PrivateKey?: Uint8Array | null;
   }) => Promise<Uint8Array>;
   wrapWorkspaceKeyForMember: (input: {
     workspaceKey: Uint8Array;
@@ -30,10 +32,36 @@ export type PendingWorkspaceKeyRuntime = {
     recipientUserId: string;
     recipientPublicKey: Uint8Array;
     recipientPqPublicKey: Uint8Array;
+    recipientX25519PublicKey?: Uint8Array | null;
+    recipientX25519PublicKeySignature?: Uint8Array | null;
   }) => Promise<EncryptedBlobDto>;
   generateWorkspaceKey: () => Promise<Uint8Array>;
   base64ToBytes: (value: string) => Uint8Array;
 };
+
+function memberX25519WrapFields(
+  member: WorkspaceMemberDto,
+  base64ToBytes: (value: string) => Uint8Array,
+): {
+  recipientX25519PublicKey?: Uint8Array;
+  recipientX25519PublicKeySignature?: Uint8Array;
+} {
+  const key =
+    typeof member.publicX25519Key === "string" && member.publicX25519Key.trim()
+      ? member.publicX25519Key.trim()
+      : null;
+  const sig =
+    typeof member.publicX25519KeySignature === "string" && member.publicX25519KeySignature.trim()
+      ? member.publicX25519KeySignature.trim()
+      : null;
+  if (!key && !sig) {
+    return {};
+  }
+  return {
+    recipientX25519PublicKey: key ? base64ToBytes(key) : undefined,
+    recipientX25519PublicKeySignature: sig ? base64ToBytes(sig) : undefined,
+  };
+}
 
 export type CompletePendingWorkspaceKeyResult = {
   granted: number;
@@ -112,6 +140,7 @@ export async function tryCompletePendingWorkspaceKey(
     encryptedWorkspaceKey: currentWrap.encrypted_workspace_key,
     recipientPrivateKey: identity.ed25519SecretKey,
     recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+    recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
   });
   let keyVersion = state.current_version;
 
@@ -139,6 +168,7 @@ export async function tryCompletePendingWorkspaceKey(
           recipientUserId: member.userId,
           recipientPublicKey: deps.base64ToBytes(member.publicKey),
           recipientPqPublicKey: deps.base64ToBytes(member.publicPqKey!),
+          ...memberX25519WrapFields(member, deps.base64ToBytes),
         }),
       });
     }
@@ -268,6 +298,7 @@ export async function grantWorkspaceKeyToMember(
     encryptedWorkspaceKey: currentWrap.encrypted_workspace_key,
     recipientPrivateKey: identity.ed25519SecretKey,
     recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+    recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
   });
   await grantCurrentWrap({
     workspaceId: input.workspaceId,
@@ -309,6 +340,7 @@ async function grantCurrentWrap(input: {
       recipientUserId: input.member.userId,
       recipientPublicKey: input.deps.base64ToBytes(input.member.publicKey),
       recipientPqPublicKey: input.deps.base64ToBytes(input.member.publicPqKey!),
+      ...memberX25519WrapFields(input.member, input.deps.base64ToBytes),
     });
     await input.grantWorkspaceKeyWrap(input.workspaceId, {
       user_id: input.member.userId,

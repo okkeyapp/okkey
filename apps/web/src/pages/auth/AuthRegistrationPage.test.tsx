@@ -65,6 +65,7 @@ vi.mock("@okkey/crypto", () => ({
     user_public_key: "pk",
     user_public_pq_key: "pq",
     user_public_mldsa_key: "mldsa",
+    user_public_x25519_key: "x25519",
     encrypted_private_key: {
       crypto_version: 2,
       algorithm: "opaque",

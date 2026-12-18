@@ -669,6 +669,7 @@ export default function SetupWizardPage() {
         user_public_key: wire.user_public_key,
         user_public_pq_key: wire.user_public_pq_key,
         user_public_mldsa_key: wire.user_public_mldsa_key,
+        user_public_x25519_key: wire.user_public_x25519_key,
         encrypted_private_key: wire.encrypted_private_key,
         server_key_share: wire.server_key_share,
         password_kdf_salt: wire.password_kdf_salt,

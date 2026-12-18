@@ -4,9 +4,11 @@ import { readFile } from "node:fs/promises";
 
 import {
   b64Encode,
+  buildX25519IdentityAttestationMessage,
   decryptVaultItemPayload,
   ed25519Keypair,
   ed25519PublicToX25519,
+  ed25519Sign,
   encryptHybrid,
   encryptVaultItemPayload,
   generatePQKeys,
@@ -14,8 +16,10 @@ import {
   initCrypto,
   INTERIM_STATIC_ECC_MODE,
   PER_USER_ECC_MODE,
+  PER_USER_X25519_ECC_MODE,
   unwrapVaultKeyForSelf,
   VAULT_KEY_WRAP_AAD,
+  x25519Keypair,
   wrapVaultKeyForRecipient,
 } from "../dist/index.js";
 
@@ -128,6 +132,86 @@ test("legacy interim_static_v1 wrap still unwraps with Alice ECC", async () => {
 
 test("ed25519PublicToX25519 rejects wrong length", () => {
   assert.throws(() => ed25519PublicToX25519(new Uint8Array(31)), /32 bytes|ed25519/i);
+});
+
+test("vault key wrap/unwrap with dedicated per_user_x25519_v1", async () => {
+  const vaultKey = await generateSharedVaultKey();
+  const recipientEd = ed25519Keypair();
+  const recipientEdSk = recipientEd.slice(0, 32);
+  const recipientEdPk = recipientEd.slice(32, 64);
+  const xBoth = x25519Keypair();
+  const xSk = xBoth.slice(0, 32);
+  const xPk = xBoth.slice(32, 64);
+  const userId = "1234567890123456789";
+  const attestation = ed25519Sign(
+    recipientEdSk,
+    buildX25519IdentityAttestationMessage({ userId, x25519PublicKey: xPk }),
+  );
+  const pq = generatePQKeys();
+  const wrapped = await wrapVaultKeyForRecipient({
+    vaultKey,
+    recipientUserId: userId,
+    senderPrivateKey: recipientEdSk,
+    recipientPublicKey: recipientEdPk,
+    recipientPqPublicKey: pq.slice(2400),
+    recipientX25519PublicKey: xPk,
+    recipientX25519PublicKeySignature: attestation,
+  });
+  assert.equal(wrapped.meta.ecc_mode, PER_USER_X25519_ECC_MODE);
+  const unwrapped = await unwrapVaultKeyForSelf({
+    encryptedVaultKey: wrapped,
+    recipientPrivateKey: recipientEdSk,
+    recipientPqPrivateKey: pq.slice(0, 2400),
+    recipientX25519PrivateKey: xSk,
+  });
+  assert.deepEqual(unwrapped, vaultKey);
+});
+
+test("dedicated X25519 wrap rejects invalid attestation and does not fall back", async () => {
+  const vaultKey = await generateSharedVaultKey();
+  const recipientEd = ed25519Keypair();
+  const otherEd = ed25519Keypair();
+  const xBoth = x25519Keypair();
+  const xPk = xBoth.slice(32, 64);
+  const userId = "1000000000000000001";
+  const badSig = ed25519Sign(
+    otherEd.slice(0, 32),
+    buildX25519IdentityAttestationMessage({ userId, x25519PublicKey: xPk }),
+  );
+  const pq = generatePQKeys();
+  await assert.rejects(
+    () =>
+      wrapVaultKeyForRecipient({
+        vaultKey,
+        recipientUserId: userId,
+        senderPrivateKey: recipientEd.slice(0, 32),
+        recipientPublicKey: recipientEd.slice(32, 64),
+        recipientPqPublicKey: pq.slice(2400),
+        recipientX25519PublicKey: xPk,
+        recipientX25519PublicKeySignature: badSig,
+      }),
+    /attestation verification failed/i,
+  );
+});
+
+test("legacy per_user_ed25519_x25519_v1 still unwraps after dedicated mode exists", async () => {
+  const vaultKey = await generateSharedVaultKey();
+  const recipientEd = ed25519Keypair();
+  const pq = generatePQKeys();
+  const wrapped = await wrapVaultKeyForRecipient({
+    vaultKey,
+    recipientUserId: "1",
+    senderPrivateKey: recipientEd.slice(0, 32),
+    recipientPublicKey: recipientEd.slice(32, 64),
+    recipientPqPublicKey: pq.slice(2400),
+  });
+  assert.equal(wrapped.meta.ecc_mode, PER_USER_ECC_MODE);
+  const unwrapped = await unwrapVaultKeyForSelf({
+    encryptedVaultKey: wrapped,
+    recipientPrivateKey: recipientEd.slice(0, 32),
+    recipientPqPrivateKey: pq.slice(0, 2400),
+  });
+  assert.deepEqual(unwrapped, vaultKey);
 });
 
 test("shared vault key unwrap then item payload decrypt round-trips", async () => {

@@ -9,6 +9,8 @@ import type { EncryptedBlobDto, Vault } from "@okkey/types";
 export type VaultIdentityKeys = {
   ed25519SecretKey: Uint8Array;
   mlkem768DecapsulationKey: Uint8Array;
+  /** Dedicated X25519 secret for `per_user_x25519_v1` wraps. */
+  x25519SecretKey?: Uint8Array | null;
 };
 
 /**
@@ -54,5 +56,6 @@ export async function resolveVaultItemEncryptionKey(input: {
     encryptedVaultKey,
     recipientPrivateKey: identity.ed25519SecretKey,
     recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+    recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
   });
 }

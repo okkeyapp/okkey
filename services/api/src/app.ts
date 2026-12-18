@@ -222,6 +222,8 @@ import {
 import { createAccountMasterPasswordChangeRoute } from "./routes/account-master-password-change.ts";
 import { MldsaIdentityKeyService } from "./account/mldsa-identity-key.ts";
 import { createAccountMlDsaIdentityKeyRoute } from "./routes/account-mldsa-identity-key.ts";
+import { X25519IdentityKeyService } from "./account/x25519-identity-key.ts";
+import { createAccountX25519IdentityKeyRoute } from "./routes/account-x25519-identity-key.ts";
 import { createAccountProfileRoute } from "./routes/account-profile.ts";
 import {
   createAccountEmailChangeConfirmRoute,
@@ -911,6 +913,14 @@ export function createApiApp(
       "/account/identity/mldsa-key",
       createAccountMlDsaIdentityKeyRoute(
         new MldsaIdentityKeyService(deps.usersRepository),
+        resolveUserId,
+      ),
+    );
+    app.route(
+      "POST",
+      "/account/identity/x25519-key",
+      createAccountX25519IdentityKeyRoute(
+        new X25519IdentityKeyService(deps.usersRepository),
         resolveUserId,
       ),
     );

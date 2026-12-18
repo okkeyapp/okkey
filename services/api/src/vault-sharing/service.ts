@@ -73,6 +73,8 @@ export interface VaultShareListEntry {
   email: string;
   publicKey: string;
   publicPqKey: string | null;
+  publicX25519Key?: string | null;
+  publicX25519KeySignature?: string | null;
   role: string | null;
   encryptedVaultKey: EncryptedBlob | null;
 }
@@ -216,6 +218,8 @@ export class VaultSharingService {
       email: string;
       public_key: string;
       public_pq_key: string | null;
+      public_x25519_key: string | null;
+      public_x25519_key_sig: string | null;
       role: string | null;
       encrypted_vault_key: Buffer | null;
     }>(
@@ -225,6 +229,8 @@ export class VaultSharingService {
           u.email,
           u.public_key,
           u.public_pq_key,
+          u.public_x25519_key,
+          u.public_x25519_key_sig,
           vm.role,
           vk.encrypted_vault_key
         FROM vault_members vm
@@ -243,6 +249,10 @@ export class VaultSharingService {
       email: row.email,
       publicKey: row.public_key,
       publicPqKey: row.public_pq_key,
+      publicX25519Key:
+        row.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key : null,
+      publicX25519KeySignature:
+        row.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key_sig : null,
       role: row.role,
       encryptedVaultKey: row.encrypted_vault_key
         ? decodeEncryptedBlobFromStorage(Uint8Array.from(row.encrypted_vault_key))

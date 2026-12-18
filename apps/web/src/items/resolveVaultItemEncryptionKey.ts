@@ -20,6 +20,7 @@ export async function resolveVaultItemEncryptionKey(input: {
   identity?: {
     ed25519SecretKey: Uint8Array;
     mlkem768DecapsulationKey: Uint8Array;
+    x25519SecretKey?: Uint8Array | null;
   };
   userId?: string | null;
 }): Promise<Uint8Array> {
@@ -54,5 +55,6 @@ export async function resolveVaultItemEncryptionKey(input: {
     encryptedVaultKey,
     recipientPrivateKey: identity.ed25519SecretKey,
     recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+    recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
   });
 }

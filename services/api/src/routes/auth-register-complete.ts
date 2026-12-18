@@ -18,6 +18,8 @@ interface RegisterCompleteBody {
   user_public_key?: string;
   user_public_pq_key?: string;
   user_public_mldsa_key?: string;
+  /** Optional dedicated X25519 identity public key. */
+  user_public_x25519_key?: string;
   encrypted_private_key?: unknown;
   server_key_share?: string;
   password_kdf_salt?: string;
@@ -370,6 +372,10 @@ export function createRegisterCompleteRoute(
         userPublicKey: body.user_public_key!.trim(),
         userPublicPqKey: body.user_public_pq_key!.trim(),
         userPublicMldsaKey: body.user_public_mldsa_key!.trim(),
+        userPublicX25519Key:
+          typeof body.user_public_x25519_key === "string" && body.user_public_x25519_key.trim()
+            ? body.user_public_x25519_key.trim()
+            : null,
         encryptedPrivateKey: body.encrypted_private_key as EncryptedBlob,
         serverKeyShare: srvShare,
         passwordKdfSalt: kdfSalt,

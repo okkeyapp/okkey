@@ -15,6 +15,7 @@ import { readVaultBundle } from "../auth/localVaultBundle";
 type IdentityKeys = {
   ed25519SecretKey: Uint8Array;
   mlkem768DecapsulationKey: Uint8Array;
+  x25519SecretKey?: Uint8Array | null;
 };
 
 export type WorkspaceKeyMaterial = {
@@ -47,6 +48,7 @@ async function unwrapHeldKeys(
       encryptedWorkspaceKey: wrap.encrypted_workspace_key,
       recipientPrivateKey: identity.ed25519SecretKey,
       recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+      recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
     });
     keysByVersion.set(wrap.key_version, key);
   }
@@ -100,6 +102,14 @@ export async function ensureWorkspaceKey(input: {
     if (!member.userId || !member.publicKey || !member.publicPqKey) {
       throw new Error("WORKSPACE_KEY_RECIPIENT_MISSING_PQ");
     }
+    const x25519Key =
+      typeof member.publicX25519Key === "string" && member.publicX25519Key.trim()
+        ? base64ToBytes(member.publicX25519Key.trim())
+        : undefined;
+    const x25519Sig =
+      typeof member.publicX25519KeySignature === "string" && member.publicX25519KeySignature.trim()
+        ? base64ToBytes(member.publicX25519KeySignature.trim())
+        : undefined;
     wraps.push({
       user_id: member.userId,
       encrypted_workspace_key: await wrapWorkspaceKeyForMember({
@@ -108,6 +118,8 @@ export async function ensureWorkspaceKey(input: {
         recipientUserId: member.userId,
         recipientPublicKey: base64ToBytes(member.publicKey),
         recipientPqPublicKey: base64ToBytes(member.publicPqKey),
+        recipientX25519PublicKey: x25519Key,
+        recipientX25519PublicKeySignature: x25519Sig,
       }),
     });
   }
@@ -245,6 +257,7 @@ export async function buildWorkspaceKeyRotation(input: {
     encryptedWorkspaceKey: currentWrap.encrypted_workspace_key,
     recipientPrivateKey: identity.ed25519SecretKey,
     recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+    recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
   });
   if (currentKey.length !== 32) {
     throw new Error("invalid workspace key");
@@ -260,6 +273,14 @@ export async function buildWorkspaceKeyRotation(input: {
     if (!member.publicKey || !member.publicPqKey) {
       throw new Error("WORKSPACE_KEY_RECIPIENT_MISSING_PQ");
     }
+    const x25519Key =
+      typeof member.publicX25519Key === "string" && member.publicX25519Key.trim()
+        ? base64ToBytes(member.publicX25519Key.trim())
+        : undefined;
+    const x25519Sig =
+      typeof member.publicX25519KeySignature === "string" && member.publicX25519KeySignature.trim()
+        ? base64ToBytes(member.publicX25519KeySignature.trim())
+        : undefined;
     wraps.push({
       user_id: member.userId,
       encrypted_workspace_key: await wrapWorkspaceKeyForMember({
@@ -268,6 +289,8 @@ export async function buildWorkspaceKeyRotation(input: {
         recipientUserId: member.userId,
         recipientPublicKey: base64ToBytes(member.publicKey),
         recipientPqPublicKey: base64ToBytes(member.publicPqKey),
+        recipientX25519PublicKey: x25519Key,
+        recipientX25519PublicKeySignature: x25519Sig,
       }),
     });
   }

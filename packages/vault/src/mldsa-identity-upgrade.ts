@@ -21,11 +21,15 @@ function wipeIdentity(identity: {
   ed25519SecretKey: Uint8Array;
   mlkem768DecapsulationKey: Uint8Array;
   mldsa65Seed: Uint8Array | null;
+  x25519SecretKey?: Uint8Array | null;
 }): void {
   wipeBytes(identity.ed25519SecretKey);
   wipeBytes(identity.mlkem768DecapsulationKey);
   if (identity.mldsa65Seed) {
     wipeBytes(identity.mldsa65Seed);
+  }
+  if (identity.x25519SecretKey) {
+    wipeBytes(identity.x25519SecretKey);
   }
 }
 

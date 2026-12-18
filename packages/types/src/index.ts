@@ -292,6 +292,10 @@ export interface WorkspaceMemberDto {
   /** Empty string for pending invitations. */
   publicKey: string;
   publicPqKey: string | null;
+  /** Dedicated X25519 identity public key (base64); null until published. */
+  publicX25519Key?: string | null;
+  /** Ed25519 attestation over userId + publicX25519Key (base64); null until published. */
+  publicX25519KeySignature?: string | null;
   roleId: EntityId | null;
   /** Built-in role key when system role (`owner` | `admin` | `user`), else null. */
   roleBuiltinKey: string | null;
@@ -503,6 +507,10 @@ export interface PendingVaultWrapDto {
   profileId: EntityId;
   publicKey: string;
   publicPqKey: string | null;
+  /** Dedicated X25519 identity public key (base64); null until published. */
+  publicX25519Key?: string | null;
+  /** Ed25519 attestation over userId + publicX25519Key (base64); null until published. */
+  publicX25519KeySignature?: string | null;
 }
 
 /**
@@ -642,6 +650,10 @@ export interface VaultAccessMemberDto {
   profileId: EntityId | null;
   publicKey: string;
   publicPqKey: string | null;
+  /** Dedicated X25519 identity public key (base64); null until published. */
+  publicX25519Key?: string | null;
+  /** Ed25519 attestation over userId + publicX25519Key (base64); null until published. */
+  publicX25519KeySignature?: string | null;
 }
 
 /** Staged access for a pending workspace invitation on a vault. */
@@ -1692,6 +1704,10 @@ export interface VaultShareMemberDto {
   publicKey: string;
   /** ML-KEM-768 encapsulation key (base64); null for legacy users. */
   publicPqKey: string | null;
+  /** Dedicated X25519 identity public key (base64); null until published. */
+  publicX25519Key?: string | null;
+  /** Ed25519 attestation over userId + publicX25519Key (base64); null until published. */
+  publicX25519KeySignature?: string | null;
   role: string | null;
   encryptedVaultKey: EncryptedBlobDto | null;
 }
@@ -2059,6 +2075,11 @@ export interface RegisterCompleteRequestDto {
   user_public_pq_key: string;
   /** ML-DSA-65 verifying key (1952 raw bytes), standard base64. */
   user_public_mldsa_key: string;
+  /**
+   * Dedicated X25519 identity public key (32 raw bytes), standard base64.
+   * Optional for older clients; current clients always send it.
+   */
+  user_public_x25519_key?: string;
   encrypted_private_key: EncryptedBlobDto;
   server_key_share: string;
   password_kdf_salt: string;
@@ -2213,6 +2234,24 @@ export interface MldsaIdentityKeyUploadRequestDto {
 /** `POST /account/identity/mldsa-key` success body. */
 export interface MldsaIdentityKeyUploadResponseDto {
   public_mldsa_key: string;
+  status: "stored";
+}
+
+/** `POST /account/identity/x25519-key` — bind a dedicated X25519 identity key to the account. */
+export interface X25519IdentityKeyUploadRequestDto {
+  /** X25519 public key (32 raw bytes), standard base64. */
+  public_key: string;
+  /** Ed25519 attestation over userId + public_key (64 raw bytes), standard base64. */
+  public_key_signature: string;
+  /** Re-encrypted identity bundle that includes the X25519 secret. */
+  encrypted_private_key: EncryptedBlobDto;
+  /** Ed25519 signature by the account identity key over the upload statement. */
+  signature: string;
+}
+
+/** `POST /account/identity/x25519-key` success body. */
+export interface X25519IdentityKeyUploadResponseDto {
+  public_x25519_key: string;
   status: "stored";
 }
 

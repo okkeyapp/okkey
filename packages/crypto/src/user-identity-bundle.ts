@@ -27,6 +27,7 @@ export const MLKEM768_DECAPSULATION_KEY_LEN = 2400;
 
 const BUNDLE_VERSION_V1 = 1;
 const BUNDLE_VERSION_V2 = 2;
+const BUNDLE_VERSION_V3 = 3;
 
 /** AEAD opened, but the plaintext is not a bundle version this client can read. */
 export class UnsupportedIdentityBundleError extends Error {
@@ -45,8 +46,13 @@ export const MLDSA65_PUBLIC_KEY_LEN = 1952;
 /** ML-DSA-65 signature length. */
 export const MLDSA65_SIGNATURE_LEN = 3309;
 
+/** Dedicated X25519 identity scalar / public key length. */
+export const X25519_SECRET_KEY_LEN = 32;
+export const X25519_PUBLIC_KEY_LEN = 32;
+
 export const USER_IDENTITY_BUNDLE_IDENTITY_V1 = "ed25519_mlkem768_v1" as const;
 export const USER_IDENTITY_BUNDLE_IDENTITY_V2 = "ed25519_mlkem768_mldsa65_v2" as const;
+export const USER_IDENTITY_BUNDLE_IDENTITY_V3 = "ed25519_mlkem768_mldsa65_x25519_v3" as const;
 
 /** Plaintext v1: version || ed25519_sk (32) || mlkem768_dk */
 export const USER_IDENTITY_PRIVATE_BUNDLE_V1_LEN =
@@ -55,6 +61,10 @@ export const USER_IDENTITY_PRIVATE_BUNDLE_V1_LEN =
 /** Plaintext v2: v1 layout || mldsa65 seed (32). */
 export const USER_IDENTITY_PRIVATE_BUNDLE_V2_LEN =
   USER_IDENTITY_PRIVATE_BUNDLE_V1_LEN + MLDSA65_SEED_LEN;
+
+/** Plaintext v3: v2 layout || dedicated X25519 secret (32). */
+export const USER_IDENTITY_PRIVATE_BUNDLE_V3_LEN =
+  USER_IDENTITY_PRIVATE_BUNDLE_V2_LEN + X25519_SECRET_KEY_LEN;
 
 /** Minimum `EncryptedBlob.payload` (base64-decoded) size: nonce + AEAD( bundle ). */
 export const USER_IDENTITY_ENCRYPTED_PRIVATE_MIN_PAYLOAD_BYTES =
@@ -129,28 +139,59 @@ export function encodeUserIdentityPrivateBundleV2(
   return out;
 }
 
+export function encodeUserIdentityPrivateBundleV3(
+  ed25519SecretKey32: Uint8Array,
+  mlkem768DecapsulationKey: Uint8Array,
+  mldsa65Seed: Uint8Array,
+  x25519SecretKey: Uint8Array,
+): Uint8Array {
+  if (x25519SecretKey.length !== X25519_SECRET_KEY_LEN) {
+    throw new Error(`x25519 secret key must be ${X25519_SECRET_KEY_LEN} bytes`);
+  }
+  const out = new Uint8Array(USER_IDENTITY_PRIVATE_BUNDLE_V3_LEN);
+  out.set(
+    encodeUserIdentityPrivateBundleV2(ed25519SecretKey32, mlkem768DecapsulationKey, mldsa65Seed),
+    0,
+  );
+  out[0] = BUNDLE_VERSION_V3;
+  out.set(x25519SecretKey, USER_IDENTITY_PRIVATE_BUNDLE_V2_LEN);
+  return out;
+}
+
 export interface DecodedUserIdentityPrivateBundle {
   ed25519SecretKey: Uint8Array;
   mlkem768DecapsulationKey: Uint8Array;
-  /** Present for bundle version 2. Null for version 1 bundles. */
+  /** Present for bundle version 2+. Null for version 1 bundles. */
   mldsa65Seed: Uint8Array | null;
+  /** Present for bundle version 3. Null for version 1/2 bundles. */
+  x25519SecretKey: Uint8Array | null;
 }
 
-/** Accepts plaintext bundle version 1 and version 2. */
+/** Accepts plaintext bundle versions 1, 2, and 3. */
 export function decodeUserIdentityPrivateBundle(plaintext: Uint8Array): DecodedUserIdentityPrivateBundle {
   if (plaintext.length === USER_IDENTITY_PRIVATE_BUNDLE_V1_LEN && plaintext[0] === BUNDLE_VERSION_V1) {
     const decoded = decodeUserIdentityPrivateBundleV1(plaintext);
-    return { ...decoded, mldsa65Seed: null };
+    return { ...decoded, mldsa65Seed: null, x25519SecretKey: null };
   }
-  if (plaintext.length !== USER_IDENTITY_PRIVATE_BUNDLE_V2_LEN || plaintext[0] !== BUNDLE_VERSION_V2) {
+  if (plaintext.length === USER_IDENTITY_PRIVATE_BUNDLE_V2_LEN && plaintext[0] === BUNDLE_VERSION_V2) {
+    const v1Prefix = plaintext.slice(0, USER_IDENTITY_PRIVATE_BUNDLE_V1_LEN);
+    v1Prefix[0] = BUNDLE_VERSION_V1;
+    const decoded = decodeUserIdentityPrivateBundleV1(v1Prefix);
+    return {
+      ...decoded,
+      mldsa65Seed: plaintext.slice(USER_IDENTITY_PRIVATE_BUNDLE_V1_LEN),
+      x25519SecretKey: null,
+    };
+  }
+  if (plaintext.length !== USER_IDENTITY_PRIVATE_BUNDLE_V3_LEN || plaintext[0] !== BUNDLE_VERSION_V3) {
     throw new UnsupportedIdentityBundleError();
   }
-  const v1Prefix = plaintext.slice(0, USER_IDENTITY_PRIVATE_BUNDLE_V1_LEN);
-  v1Prefix[0] = BUNDLE_VERSION_V1;
-  const decoded = decodeUserIdentityPrivateBundleV1(v1Prefix);
+  const v2Prefix = plaintext.slice(0, USER_IDENTITY_PRIVATE_BUNDLE_V2_LEN);
+  v2Prefix[0] = BUNDLE_VERSION_V2;
+  const decodedV2 = decodeUserIdentityPrivateBundle(v2Prefix);
   return {
-    ...decoded,
-    mldsa65Seed: plaintext.slice(USER_IDENTITY_PRIVATE_BUNDLE_V1_LEN),
+    ...decodedV2,
+    x25519SecretKey: plaintext.slice(USER_IDENTITY_PRIVATE_BUNDLE_V2_LEN),
   };
 }
 
@@ -221,18 +262,34 @@ export async function decryptUserIdentityPrivateBundle(
   }
 }
 
+export type UserIdentityBundleIdentity =
+  | typeof USER_IDENTITY_BUNDLE_IDENTITY_V1
+  | typeof USER_IDENTITY_BUNDLE_IDENTITY_V2
+  | typeof USER_IDENTITY_BUNDLE_IDENTITY_V3;
+
+/** EncryptedBlob meta.bundle_version for each identity string. */
+export function userIdentityBundleMetaVersion(identity: UserIdentityBundleIdentity): number {
+  if (identity === USER_IDENTITY_BUNDLE_IDENTITY_V1) {
+    return 2;
+  }
+  if (identity === USER_IDENTITY_BUNDLE_IDENTITY_V2) {
+    return 3;
+  }
+  return 4;
+}
+
 export function userIdentityEncryptedBlobDtoFromPayload(
   payloadBytes: Uint8Array,
-  options?: { identity?: typeof USER_IDENTITY_BUNDLE_IDENTITY_V1 | typeof USER_IDENTITY_BUNDLE_IDENTITY_V2 },
+  options?: { identity?: UserIdentityBundleIdentity },
 ): EncryptedBlobDto {
-  const identity = options?.identity ?? USER_IDENTITY_BUNDLE_IDENTITY_V2;
+  const identity = options?.identity ?? USER_IDENTITY_BUNDLE_IDENTITY_V3;
   return {
     crypto_version: OKKEY_CRYPTO_PROFILE_V2,
     algorithm: USER_IDENTITY_WRITE_CONFIG.encryptedBlobAlgorithm,
     payload: uint8ToStandardBase64(payloadBytes),
     meta: {
       entity: "user_private_key_bundle",
-      bundle_version: identity === USER_IDENTITY_BUNDLE_IDENTITY_V1 ? 2 : 3,
+      bundle_version: userIdentityBundleMetaVersion(identity),
       identity,
       key_scope: "account",
     },

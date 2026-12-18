@@ -80,6 +80,8 @@ export type WorkspaceMemberRecord = {
   lastName: string | null;
   publicKey: string;
   publicPqKey: string | null;
+  publicX25519Key?: string | null;
+  publicX25519KeySignature?: string | null;
   roleId: string | null;
   roleBuiltinKey: string | null;
 };
@@ -93,6 +95,8 @@ export type VaultAccessMemberRecord = {
   profileId: string | null;
   publicKey: string;
   publicPqKey: string | null;
+  publicX25519Key?: string | null;
+  publicX25519KeySignature?: string | null;
 };
 
 export type VaultAccessInvitationRecord = {
@@ -474,6 +478,8 @@ export class WorkspaceSharedVaultsService {
       last_name: string | null;
       public_key: string;
       public_pq_key: string | null;
+      public_x25519_key: string | null;
+      public_x25519_key_sig: string | null;
       role_id: string | null;
       role_builtin_key: string | null;
     }>(
@@ -485,6 +491,8 @@ export class WorkspaceSharedVaultsService {
           u.last_name,
           u.public_key,
           u.public_pq_key,
+          u.public_x25519_key,
+          u.public_x25519_key_sig,
           wm.role_id,
           r.builtin_key AS role_builtin_key
         FROM (
@@ -520,6 +528,10 @@ export class WorkspaceSharedVaultsService {
         lastName: row.last_name,
         publicKey: row.public_key,
         publicPqKey: row.public_pq_key,
+        publicX25519Key:
+          row.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key : null,
+        publicX25519KeySignature:
+          row.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key_sig : null,
         roleId: row.role_id,
         roleBuiltinKey: row.role_builtin_key,
       });
@@ -562,6 +574,8 @@ export class WorkspaceSharedVaultsService {
       profile_id: string | null;
       public_key: string;
       public_pq_key: string | null;
+      public_x25519_key: string | null;
+      public_x25519_key_sig: string | null;
     }>(
       `
         SELECT
@@ -572,7 +586,9 @@ export class WorkspaceSharedVaultsService {
           vm.role,
           vp.profile_id,
           u.public_key,
-          u.public_pq_key
+          u.public_pq_key,
+          u.public_x25519_key,
+          u.public_x25519_key_sig
         FROM vault_members vm
         INNER JOIN users u ON u.id = vm.user_id
         LEFT JOIN vault_profiles vp
@@ -627,6 +643,10 @@ export class WorkspaceSharedVaultsService {
         profileId: row.profile_id,
         publicKey: row.public_key,
         publicPqKey: row.public_pq_key,
+        publicX25519Key:
+          row.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key : null,
+        publicX25519KeySignature:
+          row.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key_sig : null,
       })),
       invitations: invitationRows.map((row) => ({
         invitationId: row.invitation_id,
