@@ -7,14 +7,18 @@ import { listImportFormatOptions } from "@okkey/import";
 import { gotoItemsUnlocked, gotoUnlocked } from "../helpers/auth";
 import { resetE2eCatalog } from "../helpers/db";
 import { E2E_MASTER_PASSWORD } from "../helpers/env";
-import { applyTheme, dismissToasts, prepareCleanScreenshot } from "./helpers/cleanUi";
+import {
+  applyTheme,
+  assertThemeSurfaces,
+  dismissToasts,
+  prepareCleanScreenshot,
+  setThemePreference,
+} from "./helpers/cleanUi";
 import { ensureReadmeAssetsDir, readmePngPath } from "./helpers/paths";
 import { registerReadmeBootstrapAndUnlock } from "./helpers/register";
 import {
-  createCapsuleWithViews,
-  enableCapsuleForceMaxViews,
-  saveCapsuleAndReadPublicUrl,
   SEED,
+  enableCapsuleForceMaxViews,
   seedFolders,
   seedLoginItems,
   seedPendingInvites,
@@ -24,6 +28,9 @@ import {
 /**
  * Captures README PNGs into docs/assets/readme/.
  * Run via `yarn screenshots:readme` (not part of yarn test:browser).
+ *
+ * Each light/dark frame sets theme preference, then performs a full navigation so
+ * `applyStoredTheme()` runs on load — class-only toggles leave a mixed shell.
  */
 test.describe.configure({ mode: "serial" });
 
@@ -33,6 +40,7 @@ let page: Page;
 let publicCapsuleUrl = "";
 
 const IMPORT_FORMAT_COUNT = listImportFormatOptions().length;
+const THEMES = ["light", "dark"] as const;
 
 test.beforeAll(async ({ browser }) => {
   ensureReadmeAssetsDir();
@@ -52,10 +60,28 @@ test.afterAll(async () => {
   await resetE2eCatalog();
 });
 
-async function shot(nn: string, scene: string, theme: "light" | "dark"): Promise<void> {
+async function navigateWithTheme(path: string, theme: "light" | "dark"): Promise<void> {
+  await setThemePreference(page, theme);
+  await gotoUnlocked(page, path, E2E_MASTER_PASSWORD);
   await applyTheme(page, theme);
-  await dismissToasts(page);
   await prepareCleanScreenshot(page);
+}
+
+async function navigateItemsWithTheme(theme: "light" | "dark"): Promise<void> {
+  await setThemePreference(page, theme);
+  await gotoItemsUnlocked(page, E2E_MASTER_PASSWORD);
+  await applyTheme(page, theme);
+  await prepareCleanScreenshot(page);
+}
+
+async function savePng(
+  nn: string,
+  scene: string,
+  theme: "light" | "dark",
+  options?: { expectDialog?: boolean },
+): Promise<void> {
+  await assertThemeSurfaces(page, theme, options);
+  await dismissToasts(page);
   const out = readmePngPath(nn, scene, theme);
   await page.screenshot({ path: out, type: "png", animations: "disabled" });
   const size = fs.statSync(out).size;
@@ -69,6 +95,10 @@ test("bootstrap + seed fictional data", async () => {
     description: `Import format count from packages/import registry: ${IMPORT_FORMAT_COUNT}`,
   });
   expect(IMPORT_FORMAT_COUNT).toBe(22);
+  expect(listImportFormatOptions().find((o) => o.id === "okkeyzip")?.name).toBe("Okkey ZIP (with files)");
+  expect(listImportFormatOptions().find((o) => o.id === "bitwardenzip")?.name).toBe(
+    "Bitwarden ZIP (with files)",
+  );
 
   await registerReadmeBootstrapAndUnlock(page);
   await prepareCleanScreenshot(page);
@@ -81,16 +111,8 @@ test("bootstrap + seed fictional data", async () => {
 });
 
 test("0) hero — /items with folders, personal + shared vault", async () => {
-  for (const theme of ["light", "dark"] as const) {
-    // Full navigation re-runs applyStoredTheme() from main.tsx (class toggle alone can
-    // race the items shell paint on the first unlocked frame).
-    await page.emulateMedia({ colorScheme: theme });
-    await page.evaluate((next) => {
-      window.localStorage.setItem("okkey.theme", next);
-    }, theme);
-    await gotoItemsUnlocked(page, E2E_MASTER_PASSWORD);
-    await applyTheme(page, theme);
-    await prepareCleanScreenshot(page);
+  for (const theme of THEMES) {
+    await navigateItemsWithTheme(theme);
 
     await expect(page.getByText(SEED.sharedVaultName, { exact: false }).first()).toBeVisible({
       timeout: 30_000,
@@ -98,37 +120,55 @@ test("0) hero — /items with folders, personal + shared vault", async () => {
     await expect(page.getByText(SEED.folders[0]!, { exact: false }).first()).toBeVisible();
     await expect(page.getByText(SEED.items[0]!.title, { exact: false }).first()).toBeVisible();
 
-    const sidebarBg = await page.locator("aside, [data-sidebar], nav").first().evaluate((el) => {
-      return window.getComputedStyle(el).backgroundColor;
-    });
-    if (theme === "dark") {
-      // rgb channels should be low in dark theme (not near-white).
-      const nums = sidebarBg.match(/\d+/g)?.map(Number) ?? [];
-      expect(nums[0] ?? 255, `hero dark sidebar bg should be dark, got ${sidebarBg}`).toBeLessThan(80);
-    }
-
-    const out = readmePngPath("00", "hero", theme);
-    await dismissToasts(page);
-    await page.screenshot({ path: out, type: "png", animations: "disabled" });
-    const size = fs.statSync(out).size;
-    expect(size).toBeLessThan(1_000_000);
-    expect(size).toBeGreaterThan(5_000);
+    await savePng("00", "hero", theme);
   }
 });
 
 test("1) capsules — Views settings + public page", async () => {
-  await createCapsuleWithViews(page);
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(/^views$/i).first()).toBeVisible();
+  for (const theme of THEMES) {
+    await navigateWithTheme("/capsules?popup=newCapsule", theme);
 
-  for (const theme of ["light", "dark"] as const) {
-    await shot("01", "capsules-views", theme);
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading", { name: /new capsule/i })).toBeVisible({
+      timeout: 30_000,
+    });
+    await dialog.getByLabel(/^name$/i).fill(SEED.capsuleName);
+    await dialog.getByPlaceholder(/enter the text you want to share/i).fill(SEED.capsuleText);
+
+    const advanced = dialog.getByRole("button", { name: /advanced settings/i });
+    await expect(advanced).toBeVisible({ timeout: 15_000 });
+    await advanced.click();
+    await expect(dialog.getByText(/^views$/i).first()).toBeVisible({ timeout: 10_000 });
+
+    await savePng("01", "capsules-views", theme, { expectDialog: true });
+
+    // Keep the dialog closed before the next theme navigation.
+    await dialog.getByRole("button", { name: /^cancel$/i }).click();
+    const leave = page.getByRole("heading", { name: /leave without saving/i });
+    if (await leave.isVisible().catch(() => false)) {
+      await page.getByRole("button", { name: /^continue$/i }).click();
+    }
   }
 
-  publicCapsuleUrl = await saveCapsuleAndReadPublicUrl(page);
+  // Create once (any theme) to obtain the public link for the guest frames.
+  await navigateWithTheme("/capsules?popup=newCapsule", "light");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: /new capsule/i })).toBeVisible({
+    timeout: 30_000,
+  });
+  await dialog.getByLabel(/^name$/i).fill(SEED.capsuleName);
+  await dialog.getByPlaceholder(/enter the text you want to share/i).fill(SEED.capsuleText);
+  const advanced = dialog.getByRole("button", { name: /advanced settings/i });
+  await expect(advanced).toBeVisible({ timeout: 15_000 });
+  await advanced.click();
+  await dialog.getByRole("button", { name: /^save$/i }).click();
+  await expect(dialog).toBeHidden({ timeout: 60_000 });
+  await dismissToasts(page);
+  publicCapsuleUrl = (await page.evaluate(async () => navigator.clipboard.readText())).trim();
+  expect(publicCapsuleUrl).toMatch(/\/capsule\//);
+  expect(publicCapsuleUrl).toMatch(/#key=/);
 
-  // Public page is anonymous — open in a clean context so chrome stays guest-only.
-  for (const theme of ["light", "dark"] as const) {
+  for (const theme of THEMES) {
     const guest = await browserRef.newContext({
       locale: "en-US",
       viewport: { width: 1440, height: 900 },
@@ -148,6 +188,7 @@ test("1) capsules — Views settings + public page", async () => {
         timeout: 60_000,
       });
       await applyTheme(guestPage, theme);
+      await assertThemeSurfaces(guestPage, theme);
       await dismissToasts(guestPage);
       const out = readmePngPath("01", "capsules-public", theme);
       await guestPage.screenshot({ path: out, type: "png", animations: "disabled" });
@@ -161,67 +202,53 @@ test("1) capsules — Views settings + public page", async () => {
 });
 
 test("2) import — format list open", async () => {
-  await gotoUnlocked(page, "/tools/import", E2E_MASTER_PASSWORD);
-  await prepareCleanScreenshot(page);
+  for (const theme of THEMES) {
+    await navigateWithTheme("/tools/import", theme);
 
-  await expect(page.getByText(/^format$/i).first()).toBeVisible({ timeout: 30_000 });
-  // Vault location also uses a combobox — target the format trigger by its selected label.
-  const formatTrigger = page.getByRole("combobox").filter({ hasText: /Okkey \(json\)/i });
-  await expect(formatTrigger).toBeVisible({ timeout: 15_000 });
-  await formatTrigger.click();
-  await expect(page.getByRole("option", { name: /Bitwarden \(json\)/i })).toBeVisible({
-    timeout: 15_000,
-  });
-  await expect(page.getByRole("option", { name: /1Password/i }).first()).toBeVisible();
+    await expect(page.getByText(/^format$/i).first()).toBeVisible({ timeout: 30_000 });
+    const formatTrigger = page.getByRole("combobox").filter({ hasText: /Okkey \(json\)/i });
+    await expect(formatTrigger).toBeVisible({ timeout: 15_000 });
+    await formatTrigger.click();
+    await expect(page.getByRole("option", { name: /Bitwarden \(json\)/i })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByRole("option", { name: /Okkey ZIP \(with files\)/i })).toBeVisible();
+    await expect(page.getByRole("option", { name: /Bitwarden ZIP \(with files\)/i })).toBeVisible();
+    await expect(page.getByRole("option", { name: /с файлами/i })).toHaveCount(0);
 
-  for (const theme of ["light", "dark"] as const) {
-    // Re-open after theme toggle in case the list closed.
-    if (!(await page.getByRole("option", { name: /Bitwarden \(json\)/i }).isVisible().catch(() => false))) {
-      await formatTrigger.click();
-      await expect(page.getByRole("option", { name: /Bitwarden \(json\)/i })).toBeVisible({
-        timeout: 15_000,
-      });
-    }
-    await shot("02", "import", theme);
+    await savePng("02", "import", theme);
   }
 });
 
 test("3) shared vault + members", async () => {
-  await gotoUnlocked(page, "/settings/vaults", E2E_MASTER_PASSWORD);
-  await prepareCleanScreenshot(page);
-  await expect(page.getByText(SEED.sharedVaultName, { exact: false }).first()).toBeVisible({
-    timeout: 30_000,
-  });
-  for (const theme of ["light", "dark"] as const) {
-    await shot("03", "vaults", theme);
+  for (const theme of THEMES) {
+    await navigateWithTheme("/settings/vaults", theme);
+    await expect(page.getByText(SEED.sharedVaultName, { exact: false }).first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await savePng("03", "vaults", theme);
   }
 
-  await gotoUnlocked(page, "/settings/members", E2E_MASTER_PASSWORD);
-  await prepareCleanScreenshot(page);
-  await expect(page.getByText(SEED.inviteEmails[0]!, { exact: false }).first()).toBeVisible({
-    timeout: 30_000,
-  });
-  for (const theme of ["light", "dark"] as const) {
-    await shot("03", "members", theme);
+  for (const theme of THEMES) {
+    await navigateWithTheme("/settings/members", theme);
+    await expect(page.getByText(SEED.inviteEmails[0]!, { exact: false }).first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await savePng("03", "members", theme);
   }
 });
 
 test("4) system update dialog", async () => {
-  await gotoItemsUnlocked(page, E2E_MASTER_PASSWORD);
-  await prepareCleanScreenshot(page);
+  for (const theme of THEMES) {
+    await navigateWithTheme("/items?popup=systemUpdate", theme);
 
-  const versionBtn = page.getByTestId("system-update-version");
-  await expect(versionBtn).toBeVisible({ timeout: 60_000 });
-  await versionBtn.click();
+    await expect(page.getByRole("heading", { name: /system update/i })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByText(/this instance is up to date|no feed is configured|offline package/i).first(),
+    ).toBeVisible({ timeout: 30_000 });
 
-  await expect(page.getByRole("heading", { name: /system update/i })).toBeVisible({
-    timeout: 30_000,
-  });
-  await expect(
-    page.getByText(/this instance is up to date|no feed is configured|offline package/i).first(),
-  ).toBeVisible({ timeout: 30_000 });
-
-  for (const theme of ["light", "dark"] as const) {
-    await shot("04", "system-update", theme);
+    await savePng("04", "system-update", theme, { expectDialog: true });
   }
 });
