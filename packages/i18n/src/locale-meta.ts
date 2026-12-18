@@ -50,7 +50,7 @@ export function dateFnsLocaleId(locale: string): string {
 }
 
 /**
- * Public docs path prefix (RU unprefixed `""`, EN `"/en"`).
+ * Public docs path prefix (RU unprefixed `""`, EN `"/en"`, DE/FR/NL localized).
  * Unknown locales fall back to English docs.
  */
 export function docsPathPrefix(locale: string): string {
