@@ -249,6 +249,7 @@ fn hybrid_encrypt_decrypt_roundtrip() {
     aad,
     plaintext,
   ).expect("encrypt_hybrid");
+  assert_eq!(envelope[1], hybrid::HYBRID_KDF_SHA3_256_TRANSCRIPT);
 
   let decrypted = hybrid::decrypt_hybrid(
     &recipient_sk,
@@ -258,6 +259,58 @@ fn hybrid_encrypt_decrypt_roundtrip() {
   ).expect("decrypt_hybrid");
 
   assert_eq!(decrypted, plaintext);
+}
+
+#[test]
+fn hybrid_decrypt_accepts_legacy_kdf_v1_envelopes() {
+  let (recipient_sk, recipient_pk) = x25519::generate_keypair();
+  let (recipient_pq_dk, recipient_pq_ek) = mlkem768::generate_keypair();
+  let aad = b"okkey-hybrid-aad-v1";
+  let plaintext = b"legacy hybrid message";
+
+  let envelope = hybrid::encrypt_hybrid_v1_kdf(
+    &[],
+    &recipient_pk,
+    &recipient_pq_ek,
+    aad,
+    plaintext,
+  )
+  .expect("encrypt_hybrid_v1_kdf");
+  assert_eq!(envelope[1], hybrid::HYBRID_KDF_SHA256);
+
+  let decrypted = hybrid::decrypt_hybrid(&recipient_sk, &recipient_pq_dk, aad, &envelope)
+    .expect("decrypt legacy v1");
+  assert_eq!(decrypted, plaintext);
+}
+
+#[test]
+fn hybrid_decrypt_rejects_transcript_tampering() {
+  let (recipient_sk, recipient_pk) = x25519::generate_keypair();
+  let (recipient_pq_dk, recipient_pq_ek) = mlkem768::generate_keypair();
+  let aad = b"okkey-hybrid-aad-bind";
+  let plaintext = b"bound hybrid message";
+
+  let envelope = hybrid::encrypt_hybrid(&[], &recipient_pk, &recipient_pq_ek, aad, plaintext)
+    .expect("encrypt");
+
+  // Tamper ephemeral X25519 public key.
+  let mut epk_tampered = envelope.clone();
+  epk_tampered[4] ^= 0x01;
+  assert!(hybrid::decrypt_hybrid(&recipient_sk, &recipient_pq_dk, aad, &epk_tampered).is_err());
+
+  // Tamper ML-KEM ciphertext.
+  let mut ct_tampered = envelope.clone();
+  ct_tampered[4 + x25519::PUBLIC_KEY_LEN] ^= 0x01;
+  assert!(hybrid::decrypt_hybrid(&recipient_sk, &recipient_pq_dk, aad, &ct_tampered).is_err());
+
+  // Tamper AAD.
+  assert!(hybrid::decrypt_hybrid(&recipient_sk, &recipient_pq_dk, b"wrong-aad", &envelope).is_err());
+
+  // Recipient public-key binding: encrypt to A, decrypt with B fails.
+  let (other_sk, _) = x25519::generate_keypair();
+  let (other_pq_dk, _) = mlkem768::generate_keypair();
+  assert!(hybrid::decrypt_hybrid(&other_sk, &recipient_pq_dk, aad, &envelope).is_err());
+  assert!(hybrid::decrypt_hybrid(&recipient_sk, &other_pq_dk, aad, &envelope).is_err());
 }
 
 #[test]
@@ -349,11 +402,10 @@ fn hybrid_encrypt_wipes_ephemeral_secrets() {
 #[test]
 fn hybrid_encrypt_wipes_secrets_on_error() {
   crate::secret::start_wipe_record();
+  // Invalid PQ key length is rejected before ephemeral material is allocated.
   let err = hybrid::encrypt_hybrid(&[], &[0u8; 32], &[0u8; 8], b"aad", b"share");
   assert!(err.is_err());
-  let wipes = crate::secret::take_wipe_record();
-  // Ephemeral private key and ECC shared secret exist before ML-KEM rejects the key.
-  assert!(count_len(&wipes, 32) >= 2);
+  assert!(crate::secret::take_wipe_record().is_empty());
 
   crate::secret::start_wipe_record();
   let err = hybrid::encrypt_hybrid(&[], &[], &[], b"aad", b"");

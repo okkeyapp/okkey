@@ -22,11 +22,14 @@ import {
   hybrid_envelope_fixed_header_len,
   hybrid_envelope_version,
   hybrid_envelope_kdf_id,
+  hybrid_envelope_legacy_kdf_id,
+  hybrid_envelope_kdf_id_supported,
   hybrid_envelope_aead_id,
   hybrid_envelope_ecc_public_key_len,
   hybrid_envelope_pq_ciphertext_len,
   hybrid_envelope_nonce_len,
   encrypt_hybrid,
+  encrypt_hybrid_v1_kdf,
   decrypt_hybrid,
 } from "@okkey/crypto-wasm";
 import { CryptoSdkError, mapWasmError } from "./errors.js";
@@ -35,9 +38,11 @@ export { registerWasmModulePath, ensureWasm } from "./wasm-init.js";
 import {
   decodeHybridEnvelopeV1,
   encodeHybridEnvelopeV1,
+  isSupportedHybridKdfId,
   type HybridEnvelopeConfig,
   type HybridEnvelopeView,
 } from "./hybrid-envelope.js";
+export { isSupportedHybridKdfId };
 
 export type AeadAlg = "aes-256-gcm" | "xchacha20-poly1305";
 
@@ -184,12 +189,17 @@ export function getHybridEnvelopeConfig(): HybridEnvelopeConfig {
   return withWasmError("getHybridEnvelopeConfig", () => ({
     version: hybrid_envelope_version(),
     kdfId: hybrid_envelope_kdf_id(),
+    legacyKdfId: hybrid_envelope_legacy_kdf_id(),
     aeadId: hybrid_envelope_aead_id(),
     eccPublicKeyLen: hybrid_envelope_ecc_public_key_len(),
     pqCiphertextLen: hybrid_envelope_pq_ciphertext_len(),
     nonceLen: hybrid_envelope_nonce_len(),
     fixedHeaderLen: hybrid_envelope_fixed_header_len(),
   }));
+}
+
+export function isHybridKdfIdSupported(kdfId: number): boolean {
+  return withWasmError("isHybridKdfIdSupported", () => hybrid_envelope_kdf_id_supported(kdfId));
 }
 
 export function decodeHybridEnvelope(
@@ -222,6 +232,24 @@ export function encryptHybrid(
 ): Uint8Array {
   return withWasmError("encryptHybrid", () =>
     encrypt_hybrid(senderPrivateKey, recipientPublicKey, recipientPqPublicKey, aad, plaintext));
+}
+
+/** Emit a hybrid envelope with legacy KDF id = 1 (compatibility / migration tests). */
+export function encryptHybridV1Kdf(
+  senderPrivateKey: Uint8Array,
+  recipientPublicKey: Uint8Array,
+  recipientPqPublicKey: Uint8Array,
+  aad: Uint8Array,
+  plaintext: Uint8Array,
+): Uint8Array {
+  return withWasmError("encryptHybridV1Kdf", () =>
+    encrypt_hybrid_v1_kdf(
+      senderPrivateKey,
+      recipientPublicKey,
+      recipientPqPublicKey,
+      aad,
+      plaintext,
+    ));
 }
 
 export function decryptHybrid(

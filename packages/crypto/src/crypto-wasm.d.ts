@@ -64,11 +64,20 @@ declare module "@okkey/crypto-wasm" {
   export function hybrid_envelope_fixed_header_len(): number;
   export function hybrid_envelope_version(): number;
   export function hybrid_envelope_kdf_id(): number;
+  export function hybrid_envelope_legacy_kdf_id(): number;
+  export function hybrid_envelope_kdf_id_supported(kdf_id: number): boolean;
   export function hybrid_envelope_aead_id(): number;
   export function hybrid_envelope_ecc_public_key_len(): number;
   export function hybrid_envelope_pq_ciphertext_len(): number;
   export function hybrid_envelope_nonce_len(): number;
   export function encrypt_hybrid(
+    senderPrivateKey: Uint8Array,
+    recipientPublicKey: Uint8Array,
+    recipientPqPublicKey: Uint8Array,
+    aad: Uint8Array,
+    plaintext: Uint8Array,
+  ): Uint8Array;
+  export function encrypt_hybrid_v1_kdf(
     senderPrivateKey: Uint8Array,
     recipientPublicKey: Uint8Array,
     recipientPqPublicKey: Uint8Array,
