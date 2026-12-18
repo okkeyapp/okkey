@@ -117,6 +117,8 @@ apps/extension/output/
 apps/extension/.wxt/
 apps/extension/*.pem
 apps/extension/*.crx
+# Built by yarn build:wasm / extension packaging — do not commit.
+apps/extension/public/okkey_crypto_engine_bg.wasm
 # Autofill form-recognition Playwright cache (third-party HTML — never commit)
 apps/extension/autofill-form-recognition/cache/**
 !apps/extension/autofill-form-recognition/cache/.gitignore
