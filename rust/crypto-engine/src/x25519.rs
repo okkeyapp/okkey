@@ -16,6 +16,16 @@ pub fn generate_keypair() -> (Vec<u8>, Vec<u8>) {
   (secret.to_bytes().to_vec(), public.as_bytes().to_vec())
 }
 
+pub fn public_key_from_private(private_key: &[u8]) -> Result<Vec<u8>, String> {
+  let mut sk: [u8; PRIVATE_KEY_LEN] = private_key
+    .try_into()
+    .map_err(|_| "invalid private key")?;
+  let secret = StaticSecret::from(sk);
+  sk.zeroize();
+  let public = PublicKey::from(&secret);
+  Ok(public.as_bytes().to_vec())
+}
+
 pub fn derive_shared_secret(private_key: &[u8], peer_public_key: &[u8]) -> Result<Vec<u8>, String> {
   let mut sk: [u8; PRIVATE_KEY_LEN] = private_key
     .try_into()
