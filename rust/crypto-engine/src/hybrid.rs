@@ -120,10 +120,9 @@ pub fn derive_hybrid_aead_key_v2(transcript: &HybridKdfV2Transcript<'_>) -> Resu
   let aad_len = (transcript.aad.len() as u32).to_be_bytes();
   hasher.update(aad_len);
   hasher.update(transcript.aad);
-  let digest = hasher.finalize();
-  let mut out = [0u8; 32];
-  out.copy_from_slice(&digest);
-  Ok(out)
+  // `finalize()` already yields 32 bytes; avoid a zero-filled staging buffer so
+  // static analysis does not treat the empty array as key material.
+  Ok(hasher.finalize().into())
 }
 
 fn derive_key_for_kdf(
