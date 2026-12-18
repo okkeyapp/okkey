@@ -23,19 +23,20 @@ const HYBRID_SIGNATURE_DOMAIN_TAG_V2: &[u8] = b"okkey-hybrid-signature-v2";
 pub fn generate_keypair() -> (Vec<u8>, Vec<u8>) {
   let mut sk_bytes = [0u8; 32];
   OsRng.fill_bytes(&mut sk_bytes);
-  let secret = SecretKey::from(sk_bytes);
-  let signing_key = SigningKey::from(&secret);
+  let signing_key = SigningKey::from_bytes(&sk_bytes);
   let verify_key = signing_key.verifying_key();
   (signing_key.to_bytes().to_vec(), verify_key.to_bytes().to_vec())
 }
 
 pub fn public_key(seed: &[u8]) -> Result<Vec<u8>, String> {
-  let signing_key = SigningKey::from_bytes(seed.try_into().map_err(|_| "invalid private key")?);
+  let seed: SecretKey = seed.try_into().map_err(|_| "invalid private key")?;
+  let signing_key = SigningKey::from_bytes(&seed);
   Ok(signing_key.verifying_key().to_bytes().to_vec())
 }
 
 pub fn sign(private_key: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
-  let signing_key = SigningKey::from_bytes(private_key.try_into().map_err(|_| "invalid private key")?);
+  let private_key: SecretKey = private_key.try_into().map_err(|_| "invalid private key")?;
+  let signing_key = SigningKey::from_bytes(&private_key);
   let signature: Signature = signing_key.sign(message);
   Ok(signature.to_bytes().to_vec())
 }
@@ -43,7 +44,9 @@ pub fn sign(private_key: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
 pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, String> {
   let verifying_key = VerifyingKey::from_bytes(public_key.try_into().map_err(|_| "invalid public key")?)
     .map_err(|e| e.to_string())?;
-  let signature = Signature::from_bytes(signature.try_into().map_err(|_| "invalid signature")?);
+  let signature_bytes: [u8; ED25519_SIGNATURE_LEN] =
+    signature.try_into().map_err(|_| "invalid signature")?;
+  let signature = Signature::from_bytes(&signature_bytes);
   Ok(verifying_key.verify(message, &signature).is_ok())
 }
 
