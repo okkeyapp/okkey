@@ -3,6 +3,7 @@ import { isClientUpgradeRequiredError, type CoreApiClient } from "@okkey/api";
 import {
   deviceShareRewriteB64,
   ensureMlDsaIdentityOnUnlock,
+  ensureX25519IdentityOnUnlock,
   loadSplitKeyShareWrapKey,
   mergeDeviceShareFromServer,
 } from "@okkey/vault";
@@ -26,6 +27,27 @@ import {
 export type { ExtensionMasterPasswordUnlockResult };
 export { clearExtensionServerKeyShareMemory, ensureExtensionVaultBundle } from "./extensionVaultBundle.ts";
 
+async function readLatestExtensionBundle(
+  core: CoreApiClient,
+  userId: string,
+  localShareB64: string,
+): Promise<StoredVaultBundle | null> {
+  const fingerprint = await readDeviceFingerprint();
+  if (!fingerprint) {
+    return null;
+  }
+  const dto = await core.getVaultUnlockBootstrap(fingerprint);
+  const mapped = mapVaultUnlockBootstrapToStored(dto);
+  const merged = mergeDeviceShareFromServer({
+    localShareB64,
+    serverShareB64: dto.device_share,
+  });
+  return {
+    ...mapped,
+    device_share_b64: merged?.deviceShareB64 || localShareB64,
+  };
+}
+
 export async function upgradeExtensionMlDsaIdentity(input: {
   core: CoreApiClient;
   userId: string;
@@ -39,22 +61,31 @@ export async function upgradeExtensionMlDsaIdentity(input: {
     upload: async (body) => {
       await input.core.uploadMlDsaIdentityKey(body);
     },
-    readLatestBundle: async () => {
-      const fingerprint = await readDeviceFingerprint();
-      if (!fingerprint) {
-        return null;
-      }
-      const dto = await input.core.getVaultUnlockBootstrap(fingerprint);
-      const mapped = mapVaultUnlockBootstrapToStored(dto);
-      const merged = mergeDeviceShareFromServer({
-        localShareB64: input.bundle.device_share_b64,
-        serverShareB64: dto.device_share,
-      });
-      return {
-        ...mapped,
-        device_share_b64: merged?.deviceShareB64 || input.bundle.device_share_b64,
-      };
+    readLatestBundle: () =>
+      readLatestExtensionBundle(input.core, input.userId, input.bundle.device_share_b64),
+  });
+  if (next.encrypted_private_key.payload !== input.bundle.encrypted_private_key.payload) {
+    await writeExtensionVaultBundle(input.userId, next);
+  }
+  return next;
+}
+
+/** Publish / attest the dedicated X25519 identity key (same path as web unlock). */
+export async function upgradeExtensionX25519Identity(input: {
+  core: CoreApiClient;
+  userId: string;
+  vaultKey: Uint8Array;
+  bundle: StoredVaultBundle;
+}): Promise<StoredVaultBundle> {
+  const next = await ensureX25519IdentityOnUnlock({
+    userId: input.userId,
+    vaultKey: input.vaultKey,
+    bundle: input.bundle,
+    upload: async (body) => {
+      await input.core.uploadX25519IdentityKey(body);
     },
+    readLatestBundle: () =>
+      readLatestExtensionBundle(input.core, input.userId, input.bundle.device_share_b64),
   });
   if (next.encrypted_private_key.payload !== input.bundle.encrypted_private_key.payload) {
     await writeExtensionVaultBundle(input.userId, next);

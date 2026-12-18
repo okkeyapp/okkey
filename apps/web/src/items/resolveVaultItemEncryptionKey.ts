@@ -5,12 +5,17 @@ import {
   decryptUserIdentityFromEncryptedBlob,
   unwrapVaultKeyForSelf,
 } from "@okkey/crypto";
+import {
+  publishedIdentityPubsFromVaultKeyResponse,
+  upgradeVaultKeyWrapToX25519IfNeeded,
+} from "@okkey/vault";
 
 import { readVaultBundle } from "../auth/localVaultBundle";
 
 /**
  * Resolves the 32-byte key used to encrypt vault item payloads.
  * Personal vaults use the account split-key material; shared vaults unwrap a hybrid-wrapped key.
+ * Legacy wraps are lazily re-issued under dedicated X25519 when the identity is published.
  */
 export async function resolveVaultItemEncryptionKey(input: {
   vault: Vault;
@@ -29,9 +34,10 @@ export async function resolveVaultItemEncryptionKey(input: {
   }
 
   let encryptedVaultKey: EncryptedBlobDto;
+  let keyResponse: Awaited<ReturnType<CoreClient["getVaultKey"]>>;
   try {
-    const response = await input.core.getVaultKey(input.vault.id);
-    encryptedVaultKey = response.encryptedVaultKey;
+    keyResponse = await input.core.getVaultKey(input.vault.id);
+    encryptedVaultKey = keyResponse.encryptedVaultKey;
   } catch (error) {
     if (error instanceof ApiRequestError && error.status === 404) {
       throw new Error("VAULT_KEY_NOT_FOUND");
@@ -51,10 +57,34 @@ export async function resolveVaultItemEncryptionKey(input: {
     );
   }
 
-  return unwrapVaultKeyForSelf({
+  const vaultKey = await unwrapVaultKeyForSelf({
     encryptedVaultKey,
     recipientPrivateKey: identity.ed25519SecretKey,
     recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
     recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
   });
+
+  const userId = input.userId?.trim() ?? "";
+  if (userId && typeof input.core.replaceOwnVaultKey === "function") {
+    const pubs = publishedIdentityPubsFromVaultKeyResponse({
+      userId,
+      publicKey: keyResponse.publicKey,
+      publicPqKey: keyResponse.publicPqKey,
+      publicX25519Key: keyResponse.publicX25519Key,
+      publicX25519KeySignature: keyResponse.publicX25519KeySignature,
+    });
+    void upgradeVaultKeyWrapToX25519IfNeeded({
+      encryptedVaultKey,
+      vaultKeyPlaintext: vaultKey,
+      identity,
+      pubs,
+      replace: async (upgraded) => {
+        await input.core.replaceOwnVaultKey(input.vault.id, { encryptedVaultKey: upgraded });
+      },
+    }).catch(() => {
+      /* Open path must not fail when lazy rewrap cannot run. */
+    });
+  }
+
+  return vaultKey;
 }

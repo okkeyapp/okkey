@@ -168,6 +168,39 @@ export function createWorkspaceKeyGrantRoute(
   };
 }
 
+/** `PUT /workspaces/:workspaceId/workspace-key/wraps/self` — replace caller's current wrap. */
+export function createWorkspaceKeyReplaceOwnWrapRoute(
+  service: WorkspaceKeyService,
+  resolveUserId: ResolveUserId,
+): RouteHandler {
+  return async (ctx) => {
+    const workspaceId = ctx.params.workspaceId;
+    if (!workspaceId) {
+      json(ctx.res, 400, errorPayload("BAD_REQUEST", "workspaceId is required", ctx.requestId));
+      return;
+    }
+    try {
+      const userId = await requireUser(ctx, resolveUserId);
+      if (!userId) {
+        return;
+      }
+      const body = await readJsonBody<unknown>(ctx.req);
+      const wrap = parseWorkspaceKeyWrap({
+        ...(body && typeof body === "object" ? body : {}),
+        user_id: userId,
+      });
+      const result = await service.replaceOwnCurrentWrap(
+        workspaceId,
+        userId,
+        wrap.encryptedWorkspaceKey,
+      );
+      json(ctx.res, 200, { key_version: result.keyVersion });
+    } catch (error) {
+      handleError(ctx.requestId, ctx.res, error);
+    }
+  };
+}
+
 export function createWorkspaceLogoPutRoute(
   service: WorkspaceKeyService,
   resolveUserId: ResolveUserId,

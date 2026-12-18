@@ -30,6 +30,12 @@ export {
 export { ensureMlDsaIdentityOnUnlock } from "./mldsa-identity-upgrade.js";
 export { ensureX25519IdentityOnUnlock } from "./x25519-identity-upgrade.js";
 export {
+  publishedIdentityPubsFromVaultKeyResponse,
+  upgradeVaultKeyWrapToX25519IfNeeded,
+  upgradeWorkspaceKeyWrapToX25519IfNeeded,
+  type PublishedIdentityPubs,
+} from "./x25519-wrap-upgrade.js";
+export {
   deviceShareB64ForRegister,
   deviceShareRewriteB64,
   envelopeB64ForPlaintextShare,

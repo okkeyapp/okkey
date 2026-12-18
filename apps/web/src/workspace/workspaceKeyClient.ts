@@ -8,7 +8,12 @@ import {
   wrapWorkspaceKeyForMember,
 } from "@okkey/crypto";
 import type { Workspace } from "@okkey/types";
-import { base64ToBytes, bytesToBase64 } from "@okkey/vault";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  upgradeWorkspaceKeyWrapToX25519IfNeeded,
+  type PublishedIdentityPubs,
+} from "@okkey/vault";
 
 import { readVaultBundle } from "../auth/localVaultBundle";
 
@@ -36,13 +41,49 @@ async function loadIdentity(vaultKey: Uint8Array, userId: string | null): Promis
   return decryptUserIdentityFromEncryptedBlob(vaultKey, bundle.encrypted_private_key.payload);
 }
 
+async function loadSelfPubs(
+  core: CoreApiClient,
+  workspaceId: string,
+  userId: string,
+): Promise<PublishedIdentityPubs | null> {
+  try {
+    const listed = await core.listWorkspaceMembers(workspaceId);
+    const self = listed.members.find(
+      (member) => member.status === "active" && member.userId === userId,
+    );
+    if (
+      !self?.publicKey ||
+      !self.publicPqKey ||
+      !self.publicX25519Key?.trim() ||
+      !self.publicX25519KeySignature?.trim()
+    ) {
+      return null;
+    }
+    return {
+      userId,
+      publicKey: self.publicKey,
+      publicPqKey: self.publicPqKey,
+      publicX25519Key: self.publicX25519Key.trim(),
+      publicX25519KeySignature: self.publicX25519KeySignature.trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function unwrapHeldKeys(
   core: CoreApiClient,
   workspaceId: string,
   identity: IdentityKeys,
+  userId: string | null,
 ): Promise<{ currentVersion: number | null; keysByVersion: Map<number, Uint8Array> }> {
   const state = await core.getWorkspaceKey(workspaceId);
   const keysByVersion = new Map<number, Uint8Array>();
+  const uid = userId?.trim() ?? "";
+  const pubs =
+    uid && typeof core.replaceOwnWorkspaceKeyWrap === "function"
+      ? await loadSelfPubs(core, workspaceId, uid)
+      : null;
   for (const wrap of state.wraps) {
     const key = await unwrapWorkspaceKeyForSelf({
       encryptedWorkspaceKey: wrap.encrypted_workspace_key,
@@ -51,6 +92,22 @@ async function unwrapHeldKeys(
       recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
     });
     keysByVersion.set(wrap.key_version, key);
+    if (pubs && wrap.key_version === state.current_version) {
+      void upgradeWorkspaceKeyWrapToX25519IfNeeded({
+        encryptedWorkspaceKey: wrap.encrypted_workspace_key,
+        workspaceKeyPlaintext: key,
+        keyVersion: wrap.key_version,
+        identity,
+        pubs,
+        replace: async (upgraded) => {
+          await core.replaceOwnWorkspaceKeyWrap(workspaceId, {
+            encrypted_workspace_key: upgraded,
+          });
+        },
+      }).catch(() => {
+        /* Open path must not fail when lazy rewrap cannot run. */
+      });
+    }
   }
   return { currentVersion: state.current_version, keysByVersion };
 }
@@ -62,7 +119,7 @@ export async function loadWorkspaceKey(input: {
   userId: string | null;
 }): Promise<WorkspaceKeyMaterial> {
   const identity = await loadIdentity(input.vaultKey, input.userId);
-  const held = await unwrapHeldKeys(input.core, input.workspaceId, identity);
+  const held = await unwrapHeldKeys(input.core, input.workspaceId, identity, input.userId);
   if (held.currentVersion == null) {
     throw new Error("WORKSPACE_KEY_MISSING");
   }

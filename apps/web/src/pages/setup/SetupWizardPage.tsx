@@ -55,6 +55,7 @@ import { clientAppVersion, parseClientBrowserEnvironment } from "../../auth/brow
 import { getOrCreateDeviceFingerprint } from "../../auth/deviceFingerprint";
 import { ensureDeviceSigningPublicKey } from "../../auth/deviceSigningKey";
 import { finalizePendingVaultBundle } from "../../auth/localVaultBundle";
+import { publishX25519IdentityAfterRegistration } from "../../auth/publishX25519AfterRegistration";
 import { writeLastLoginMethodHint } from "../../auth/loginMethodStorage";
 import { writeStoredCurrentWorkspaceId } from "../../auth/workspaceStorage";
 import { useLocale } from "../../locale/LocaleContext";
@@ -716,6 +717,16 @@ export default function SetupWizardPage() {
       wipeBytes(material.deviceShare);
       wipeBytes(material.shareWrap.ed25519Seed);
       wipeBytes(material.shareWrap.mlkemDecapsulationKey);
+
+      try {
+        await publishX25519IdentityAfterRegistration({
+          userId: reg.user_id,
+          vaultKey: material.vaultKey,
+          accessToken: reg.access_token,
+        });
+      } catch {
+        /* Unlock will retry via ensureX25519IdentityOnUnlock. */
+      }
 
       // Device/user registration succeeded; recovery enroll is required before finish.
       // On failure stay on a blocking step with Try again (do not skip enroll).

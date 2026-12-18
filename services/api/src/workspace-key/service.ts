@@ -122,6 +122,43 @@ export class WorkspaceKeyService {
   }
 
   /**
+   * Replace the caller's own wrap of the current workspace key version
+   * (lazy upgrade of ecc_mode). Other members' wraps are unchanged.
+   */
+  async replaceOwnCurrentWrap(
+    workspaceId: string,
+    actorId: string,
+    encryptedWorkspaceKey: WorkspaceKeyWrapInput["encryptedWorkspaceKey"],
+  ) {
+    await this.authorize.assertMember(workspaceId, actorId);
+    const current = await this.store.currentVersion(workspaceId);
+    if (current == null) {
+      throw new WorkspaceKeyServiceError("WORKSPACE_KEY_MISSING", 409, "workspace key does not exist");
+    }
+    const existing = await this.store.wrapsForUser(workspaceId, actorId);
+    if (!existing.some((row) => row.keyVersion === current)) {
+      throw new WorkspaceKeyServiceError(
+        "WORKSPACE_KEY_WRAP_MISSING",
+        404,
+        "caller has no wrap for the current workspace key",
+      );
+    }
+    const record = checkedWrap(
+      { userId: actorId, encryptedWorkspaceKey },
+      current,
+    );
+    const updated = await this.store.updateWrap(workspaceId, record);
+    if (!updated) {
+      throw new WorkspaceKeyServiceError(
+        "WORKSPACE_KEY_WRAP_MISSING",
+        404,
+        "caller has no wrap for the current workspace key",
+      );
+    }
+    return { keyVersion: current };
+  }
+
+  /**
    * Install version current+1 for the remaining members and drop every wrap of the removed member.
    * No-op when the workspace has no key. Throws when a key exists and rotation wraps are missing.
    */

@@ -1600,6 +1600,14 @@ export interface WorkspaceKeyGrantWrapRequestDto {
 }
 
 /**
+ * `PUT /workspaces/:workspaceId/workspace-key/wraps/self` — replace the caller's
+ * wrap of the current version (lazy X25519 upgrade). Same key_version.
+ */
+export interface WorkspaceKeyReplaceOwnWrapRequestDto {
+  encrypted_workspace_key: EncryptedBlobDto;
+}
+
+/**
  * Sent with member removal when a workspace key exists.
  * Wraps of version current+1 for every remaining member, and none for the removed member.
  */
@@ -1694,6 +1702,19 @@ export type WorkspaceRoleDto = WorkspaceBuiltInRoleDto;
 
 /** `GET /vaults/:vaultId/key` success body. */
 export interface VaultKeyGetResponseDto {
+  encryptedVaultKey: EncryptedBlobDto;
+  /** Caller's Ed25519 verifying key (base64); for lazy wrap upgrades. */
+  publicKey?: string;
+  /** Caller's ML-KEM-768 encapsulation key (base64). */
+  publicPqKey?: string | null;
+  /** Caller's dedicated X25519 identity public key (base64); null until published. */
+  publicX25519Key?: string | null;
+  /** Ed25519 attestation over userId + publicX25519Key (base64). */
+  publicX25519KeySignature?: string | null;
+}
+
+/** `PUT /vaults/:vaultId/key` — replace the caller's own vault key wrap (lazy upgrade). */
+export interface VaultKeyReplaceRequestDto {
   encryptedVaultKey: EncryptedBlobDto;
 }
 
@@ -2078,8 +2099,24 @@ export interface RegisterCompleteRequestDto {
   /**
    * Dedicated X25519 identity public key (32 raw bytes), standard base64.
    * Optional for older clients; current clients always send it.
+   * Stored at registration only when {@link user_public_x25519_key_signature} is
+   * also present and verifies for {@link user_id} (same attestation as
+   * `POST /account/identity/x25519-key`). Without a signature the key is not
+   * stored; clients publish via that endpoint right after registration.
    */
   user_public_x25519_key?: string;
+  /**
+   * Ed25519 attestation over {@link user_id} + {@link user_public_x25519_key}
+   * (64 raw bytes), standard base64. Required to persist the X25519 public key
+   * during registration; requires {@link user_id}.
+   */
+  user_public_x25519_key_signature?: string;
+  /**
+   * Client-chosen snowflake user id. Required when sending
+   * {@link user_public_x25519_key_signature} so the attestation can bind to it.
+   * Ignored when no X25519 signature is present (server allocates the id).
+   */
+  user_id?: string;
   encrypted_private_key: EncryptedBlobDto;
   server_key_share: string;
   password_kdf_salt: string;

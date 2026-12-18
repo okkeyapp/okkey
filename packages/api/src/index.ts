@@ -720,6 +720,16 @@ export class CoreApiClient {
     );
   }
 
+  replaceOwnWorkspaceKeyWrap(
+    workspaceId: string,
+    body: { encrypted_workspace_key: EncryptedBlobDto },
+  ): Promise<{ key_version: number }> {
+    return this.api.put<{ key_version: number }>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/workspace-key/wraps/self`,
+      body,
+    );
+  }
+
   getWorkspaceLogo(workspaceId: string): Promise<{ bytes: Uint8Array; keyVersion: number | null }> {
     return this.api.getBytes(`/workspaces/${encodeURIComponent(workspaceId)}/logo`).then((result) => ({
       bytes: result.bytes,
@@ -1008,6 +1018,16 @@ export class CoreApiClient {
 
   getVaultKey(vaultId: string): Promise<VaultKeyGetResponseDto> {
     return this.api.get<VaultKeyGetResponseDto>(`/vaults/${encodeURIComponent(vaultId)}/key`);
+  }
+
+  replaceOwnVaultKey(
+    vaultId: string,
+    body: { encryptedVaultKey: EncryptedBlobDto },
+  ): Promise<{ replaced: true }> {
+    return this.api.put<{ replaced: true }>(
+      `/vaults/${encodeURIComponent(vaultId)}/key`,
+      body,
+    );
   }
 
   listVaultShares(vaultId: string): Promise<VaultSharesListResponseDto> {

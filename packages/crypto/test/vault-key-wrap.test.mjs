@@ -19,6 +19,7 @@ import {
   PER_USER_X25519_ECC_MODE,
   unwrapVaultKeyForSelf,
   VAULT_KEY_WRAP_AAD,
+  vaultKeyWrapNeedsX25519Upgrade,
   x25519Keypair,
   wrapVaultKeyForRecipient,
 } from "../dist/index.js";
@@ -212,6 +213,34 @@ test("legacy per_user_ed25519_x25519_v1 still unwraps after dedicated mode exist
     recipientPqPrivateKey: pq.slice(0, 2400),
   });
   assert.deepEqual(unwrapped, vaultKey);
+  assert.equal(vaultKeyWrapNeedsX25519Upgrade(wrapped, true), true);
+  assert.equal(vaultKeyWrapNeedsX25519Upgrade(wrapped, false), false);
+});
+
+test("vaultKeyWrapNeedsX25519Upgrade is false for dedicated per_user_x25519_v1", async () => {
+  const vaultKey = await generateSharedVaultKey();
+  const recipientEd = ed25519Keypair();
+  const recipientEdSk = recipientEd.slice(0, 32);
+  const recipientEdPk = recipientEd.slice(32, 64);
+  const xBoth = x25519Keypair();
+  const xPk = xBoth.slice(32, 64);
+  const userId = "1234567890123456789";
+  const attestation = ed25519Sign(
+    recipientEdSk,
+    buildX25519IdentityAttestationMessage({ userId, x25519PublicKey: xPk }),
+  );
+  const pq = generatePQKeys();
+  const wrapped = await wrapVaultKeyForRecipient({
+    vaultKey,
+    recipientUserId: userId,
+    senderPrivateKey: recipientEdSk,
+    recipientPublicKey: recipientEdPk,
+    recipientPqPublicKey: pq.slice(2400),
+    recipientX25519PublicKey: xPk,
+    recipientX25519PublicKeySignature: attestation,
+  });
+  assert.equal(wrapped.meta.ecc_mode, PER_USER_X25519_ECC_MODE);
+  assert.equal(vaultKeyWrapNeedsX25519Upgrade(wrapped, true), false);
 });
 
 test("shared vault key unwrap then item payload decrypt round-trips", async () => {
