@@ -15,6 +15,8 @@ const {
   getMailSettings,
   listSmtpProviders,
   getInstance,
+  finish,
+  downloadRecoveryKeyPdf,
 } = vi.hoisted(() => ({
   navigate: vi.fn(),
   enrollAccountRecoveryKey: vi.fn(),
@@ -28,6 +30,8 @@ const {
   getMailSettings: vi.fn(),
   listSmtpProviders: vi.fn(),
   getInstance: vi.fn(),
+  finish: vi.fn(),
+  downloadRecoveryKeyPdf: vi.fn(),
 }));
 
 vi.mock("react-router-dom", async () => {
@@ -52,12 +56,17 @@ vi.mock("../../auth/AuthVaultContext", () => ({
       completeRegistration,
     },
     applyAccessTokenResponse: vi.fn(),
+    lockVault: vi.fn(),
     tryUnlockWithMasterPassword: vi.fn(async () => ({ ok: true })),
     updateLocalProfile: vi.fn(),
     setRegistrationAuthStateId: vi.fn(),
     clearEmailLoginFlow: vi.fn(),
     saveVaultBundle: vi.fn(),
   }),
+}));
+
+vi.mock("../../auth/workspaceStorage", () => ({
+  writeStoredCurrentWorkspaceId: vi.fn(),
 }));
 
 vi.mock("../../setup/setupApi", () => ({
@@ -72,8 +81,12 @@ vi.mock("../../setup/setupApi", () => ({
     beginRegistration,
     updateMailSettings: vi.fn(),
     sendTestEmail: vi.fn(),
-    finish: vi.fn(),
+    finish,
   }),
+}));
+
+vi.mock("../../components/settings/recoveryKeyPdf", () => ({
+  downloadRecoveryKeyPdf: (...args: unknown[]) => downloadRecoveryKeyPdf(...args),
 }));
 
 vi.mock("@okkey/crypto", () => ({
@@ -215,6 +228,15 @@ describe("SetupWizardPage device registration retry", () => {
     getMailSettings.mockReset();
     listSmtpProviders.mockReset();
     getInstance.mockReset();
+    finish.mockReset();
+    downloadRecoveryKeyPdf.mockReset();
+    ackAccountRecoveryKeyExport.mockResolvedValue({});
+    downloadRecoveryKeyPdf.mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn(async () => {}),
+      },
+    });
 
     getStatus.mockResolvedValue({ required: true, deployment_mode: "self_hosted" });
     verifyCode.mockResolvedValue({
@@ -351,5 +373,61 @@ describe("SetupWizardPage device registration retry", () => {
     expect(completeRegistration.mock.calls[1]?.[0]?.auth_state_id).toBe("auth-state-retry");
     expect(completeRegistration.mock.calls[1]?.[0]?.locale).toBe("en");
     expect(await screen.findByText("ABCD-EFGH-IJKM")).toBeTruthy();
+  });
+
+  it("keeps Finish setup disabled until recovery export, then navigates to the lock screen", async () => {
+    enrollAccountRecoveryKey.mockResolvedValue({});
+    finish.mockResolvedValue({
+      workspace_id: "ws-owner",
+      user_id: "u1",
+      access_token: "session-token",
+      expires_at: "2099-01-01T00:00:00.000Z",
+      token_type: "Bearer",
+    });
+    render(
+      <MemoryRouter>
+        <SetupWizardPage />
+      </MemoryRouter>,
+    );
+    await advanceToPasswordStep();
+    await submitMasterPassword();
+
+    const finishButton = await screen.findByRole("button", { name: "web.setupWizard.finish" });
+    expect(finishButton).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "auth.registration.recovery.copy" }));
+    await waitFor(() => {
+      expect(ackAccountRecoveryKeyExport).toHaveBeenCalledTimes(1);
+      expect(finishButton).toBeEnabled();
+    });
+
+    fireEvent.click(finishButton);
+    await waitFor(() => {
+      expect(finish).toHaveBeenCalledTimes(1);
+      expect(navigate).toHaveBeenCalled();
+    });
+    const path = String(navigate.mock.calls.at(-1)?.[0] ?? "");
+    expect(path).toContain("/account/lock");
+    expect(path).toContain("ws-owner");
+  });
+
+  it("enables Finish setup after downloading the recovery PDF", async () => {
+    enrollAccountRecoveryKey.mockResolvedValue({});
+    render(
+      <MemoryRouter>
+        <SetupWizardPage />
+      </MemoryRouter>,
+    );
+    await advanceToPasswordStep();
+    await submitMasterPassword();
+
+    const finishButton = await screen.findByRole("button", { name: "web.setupWizard.finish" });
+    expect(finishButton).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "auth.registration.recovery.downloadPdf" }));
+    await waitFor(() => {
+      expect(downloadRecoveryKeyPdf).toHaveBeenCalledTimes(1);
+      expect(ackAccountRecoveryKeyExport).toHaveBeenCalledTimes(1);
+      expect(finishButton).toBeEnabled();
+    });
   });
 });

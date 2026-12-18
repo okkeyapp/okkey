@@ -76,3 +76,34 @@ test("vault item writes require the qday profile", async () => {
     },
   );
 });
+
+test("specialty category plaintext JSON round-trips under VaultKey", async () => {
+  const key = vaultKey();
+  const payloads = [
+    {
+      schemaVersion: 2,
+      categoryId: "loyalty_card",
+      title: "Aeroflot Bonus",
+      fields: [{ id: "loyalty-card-number", value: { kind: "text", text: "1234567890" } }],
+    },
+    {
+      schemaVersion: 2,
+      categoryId: "vehicle",
+      title: "Family car",
+      fields: [{ id: "vehicle-plate", value: { kind: "text", text: "A123BC77" } }],
+    },
+    {
+      schemaVersion: 2,
+      categoryId: "travel_booking",
+      title: "NYC trip",
+      fields: [{ id: "travel-booking-reference", value: { kind: "text", text: "PNR123" } }],
+    },
+  ];
+
+  for (const item of payloads) {
+    const plaintext = new TextEncoder().encode(JSON.stringify(item));
+    const ciphertext = await encryptVaultItemPayload(key, plaintext);
+    const opened = await decryptVaultItemPayload(key, ciphertext);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(opened)), item);
+  }
+});
