@@ -23,9 +23,9 @@ on:
       - "release/**"
   merge_group:
 
+# actions:write stays on build-and-scan only (Token-Permissions).
 permissions:
   contents: read
-  actions: write # GHA cache for buildx (no registry login or push)
   pull-requests: read # dorny/paths-filter lists PR files via the API
 
 concurrency:
@@ -83,6 +83,9 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write # GHA cache for buildx (no registry login or push)
     strategy:
       fail-fast: false
       matrix:
