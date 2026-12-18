@@ -159,16 +159,16 @@ export type ApiEnterprisePluginContext = {
    */
   setEnterpriseLicenseVerified(verified: boolean): void;
   /**
-   * Record a license lapse (soft-lock). Independent of verification:
-   * enterprise requested + plugin loaded + `lapsed: true` → enterprise-module
-   * reads stay allowed and writes return 402 `PLAN_LICENSE_LAPSED`, even when
-   * `setEnterpriseLicenseVerified(false)` was also called for an expired license.
+   * Record a license / SaaS subscription lapse (soft-lock). Independent of verification:
+   * `lapsed: true` → paid-feature and growth reads stay allowed and create/update
+   * return 402 `PLAN_LICENSE_LAPSED`, even when `setEnterpriseLicenseVerified(false)`
+   * was also called for an expired license. Shared-vault item delete stays allowed.
    * Default `false` (fail-closed when an older plugin never calls this).
    * A later accepted check clears it via `lapsed: false` (or via verify `true`).
    * For never-verified / invalid licenses without a lapse report, leave this
    * false so modules stay fully off (403), not soft-locked.
-   * Applies on self-host (including unconfirmed hosted env); ignored for
-   * entitlement soft-lock when hosted mode is confirmed.
+   * Applies on self-host and on confirmed hosted (SaaS) mode — billing should
+   * call this when a subscription is not renewed instead of relying on Free quotas.
    */
   setEnterpriseLicenseLapsed(lapsed: boolean): void;
   /**

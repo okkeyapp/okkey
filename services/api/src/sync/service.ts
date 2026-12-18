@@ -31,12 +31,7 @@ import type {
 import type { VaultItemSoftDeletesRepository } from "../storage/vault-item-soft-deletes.ts";
 import type { UsersRepository } from "../storage/repositories.ts";
 import type { ApiConfig } from "../config.ts";
-import {
-  PLAN_LICENSE_LAPSED,
-  PLAN_LICENSE_LAPSED_MESSAGE,
-  PLAN_LICENSE_LAPSED_STATUS,
-  SYNC_EVENTS_BATCH_MAX,
-} from "@okkey/types";
+import { SYNC_EVENTS_BATCH_MAX } from "@okkey/types";
 import {
   decodeEncryptedBlobFromStorage,
   mergeEncryptedBlobMeta,
@@ -614,9 +609,13 @@ export class SyncService {
     if (
       input.eventType === "ITEM_CREATE" ||
       input.eventType === "ITEM_UPDATE" ||
-      input.eventType === "ITEM_DELETE"
+      input.eventType === "ITEM_DELETE" ||
+      input.eventType === "ITEM_PURGE"
     ) {
-      await this.assertSharedVaultItemMutationAllowed(vault, input.eventType);
+      await this.assertSharedVaultItemMutationAllowed(vault, input.eventType, {
+        itemSoftDeleted: input.itemSoftDeleted,
+        referencedItemId: input.referencedItemId,
+      });
     }
     if (!Number.isInteger(input.baseVersion) || input.baseVersion < 0) {
       throw new SyncServiceError(
@@ -949,14 +948,19 @@ export class SyncService {
   }
 
   /**
-   * Shared-vault item CREATE / UPDATE / DELETE:
-   * - self-hosted license lapse → 402 (read-only shared vaults; personal unaffected)
-   * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE stay allowed
-   * Unit fixtures without a workspaces repo keep UPDATE/DELETE ungated (pre-TSK-275).
+   * Shared-vault item CREATE / UPDATE / DELETE / PURGE:
+   * - license / SaaS subscription lapse → CREATE and any UPDATE 402;
+   *   ITEM_DELETE (Recently deleted) and PURGE stay allowed
+   * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE/PURGE stay allowed
+   * Unit fixtures without a workspaces repo keep UPDATE/DELETE ungated when not lapsed.
    */
   private async assertSharedVaultItemMutationAllowed(
     vault: VaultRecord,
     eventType: SharedVaultItemMutation,
+    options?: {
+      itemSoftDeleted?: boolean | null;
+      referencedItemId?: string | null;
+    },
   ): Promise<void> {
     if (vault.isPersonal) {
       return;
@@ -972,16 +976,20 @@ export class SyncService {
         : {}),
     };
 
-    // Lapse soft-lock does not need a workspace row — config flag is enough.
-    if (
-      planConfig.deploymentMode === "self_hosted" &&
-      planConfig.enterpriseLicenseLapsed === true
-    ) {
-      throw new SyncServiceError(
-        PLAN_LICENSE_LAPSED,
-        PLAN_LICENSE_LAPSED_STATUS,
-        PLAN_LICENSE_LAPSED_MESSAGE,
-      );
+    // Lapse soft-lock (create/update) does not need a workspace row — config flag is enough.
+    // ITEM_DELETE / PURGE stay allowed after lapse; CREATE still needs the feature gate when not lapsed.
+    if (planConfig.enterpriseLicenseLapsed === true) {
+      const decision = evaluateSharedVaultItemWriteGate({
+        vault,
+        workspace: null,
+        config: planConfig,
+        eventType,
+        itemSoftDeleted: options?.itemSoftDeleted,
+      });
+      if (!decision.ok) {
+        throw new SyncServiceError(decision.code, decision.statusCode, decision.message);
+      }
+      return;
     }
 
     if (eventType !== "ITEM_CREATE") {
@@ -1001,6 +1009,7 @@ export class SyncService {
       workspace,
       config: planConfig,
       eventType,
+      itemSoftDeleted: options?.itemSoftDeleted,
     });
     if (!decision.ok) {
       throw new SyncServiceError(decision.code, decision.statusCode, decision.message);

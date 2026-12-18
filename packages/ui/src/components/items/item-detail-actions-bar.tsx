@@ -314,12 +314,13 @@ export function ItemDetailActionsBar({
   const editLabel = t("web.items.menu.edit");
   const showOpenWebsite = Boolean(openWebsiteLabel && onOpenWebsite);
 
-  const showMenuEdit = canEdit;
+  const showMenuEdit = canEdit && !archived && !deleted;
   const showMenuCreateCapsule = !archived && !deleted && canCreateCapsule;
   const showMenuFavorite = !archived && !deleted && canFavorite;
   const showMenuCopy = !archived && !deleted && Boolean(onCopy);
   const showMenuArchive = !deleted && canArchive;
-  const showMenuDelete = canDelete;
+  // Restore is an edit; soft-delete keeps using canDelete.
+  const showMenuDelete = deleted ? canEdit : canDelete;
   const showMenuOpenInWeb = Boolean(openInWebLabel && onOpenInWeb);
   const menuSection1 = showMenuEdit || showMenuCreateCapsule;
   const menuSection2 = showMenuFavorite || showMenuCopy || showMenuArchive || showMenuDelete;

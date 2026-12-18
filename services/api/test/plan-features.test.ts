@@ -595,7 +595,7 @@ test("saas entitlements still use plan_tier", () => {
       enterpriseModulesActive: true,
       enterpriseLicenseLapsed: true,
     }),
-    "unavailable",
+    "lapsed",
   );
   assert.equal(
     hasPlanFeature("ENTERPRISE", "customWorkspaceRoles", {

@@ -31,9 +31,9 @@ export type PlanEntitlementRuntimeConfig = Pick<
    */
   enterpriseLicenseVerified?: boolean;
   /**
-   * Self-hosted license lapse reported by the plugin (soft-lock).
+   * License / SaaS subscription lapse reported by the plugin (soft-lock).
    * Independent of {@link enterpriseLicenseVerified}: expired licenses may clear
-   * verification while keeping this set so enterprise-module writes return 402.
+   * verification while keeping this set so paid-feature writes return 402.
    * Default unset/false → not lapsed. `plan_tier` is not a lapse.
    */
   enterpriseLicenseLapsed?: boolean;

@@ -1,11 +1,13 @@
 /**
- * TSK-275 (continues TSK-245): soft-lock decisions when an enterprise license lapses.
+ * Soft-lock decisions when a self-hosted license or SaaS subscription lapses.
  *
  * The plugin sets `enterpriseLicenseLapsed` via `setEnterpriseLicenseLapsed`.
  * On self-hosted, `plan_tier` decides nothing — only the license state does.
+ * On SaaS, catalog `plan_tier` stays for quotas; paid features and growth soft-lock.
  *
- * Soft-lock covers enterprise modules AND growth features (shared vaults / seats).
- * Shared-vault ITEM_CREATE/UPDATE/DELETE return PLAN_LICENSE_LAPSED when lapsed.
+ * Soft-lock covers paid features AND growth features (shared vaults / seats).
+ * Shared-vault ITEM_CREATE/any UPDATE return PLAN_LICENSE_LAPSED when lapsed;
+ * ITEM_DELETE (Recently deleted) and PURGE stay allowed.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,8 +16,10 @@ import {
   ENTERPRISE_MODULE_FEATURES,
   LICENSE_GROWTH_FEATURES,
   PLAN_LICENSE_LAPSED,
+  SAAS_PAID_FEATURES,
   getPlanQuotaLimits,
   hasPlanFeature,
+  isPlanLicenseLapsed,
   isSelfHostedEnterpriseLicenseLapsed,
   planFeatureAccess,
   planFeatureReadable,
@@ -108,7 +112,7 @@ test("lapsed self-host growth writes return 402 even under FREE quotas", () => {
   }
 });
 
-test("shared-vault ITEM mutations return PLAN_LICENSE_LAPSED when license lapsed", () => {
+test("shared-vault ITEM create/update return PLAN_LICENSE_LAPSED when license lapsed; ITEM_DELETE stays allowed", () => {
   const workspace = {
     id: "w1",
     name: "Workspace",
@@ -139,7 +143,7 @@ test("shared-vault ITEM mutations return PLAN_LICENSE_LAPSED when license lapsed
     enterpriseLicenseLapsed: true,
   };
 
-  for (const eventType of ["ITEM_CREATE", "ITEM_UPDATE", "ITEM_DELETE"] as const) {
+  for (const eventType of ["ITEM_CREATE", "ITEM_UPDATE"] as const) {
     const denied = evaluateSharedVaultItemWriteGate({
       vault: sharedVault,
       workspace,
@@ -152,6 +156,26 @@ test("shared-vault ITEM mutations return PLAN_LICENSE_LAPSED when license lapsed
       assert.equal(denied.statusCode, 402, eventType);
     }
   }
+  assert.equal(
+    evaluateSharedVaultItemWriteGate({
+      vault: sharedVault,
+      workspace,
+      config: lapsedRuntime,
+      eventType: "ITEM_UPDATE",
+      itemSoftDeleted: true,
+      alreadySoftDeleted: false,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    evaluateSharedVaultItemWriteGate({
+      vault: sharedVault,
+      workspace,
+      config: lapsedRuntime,
+      eventType: "ITEM_DELETE",
+    }).ok,
+    true,
+  );
 
   const featureOff = evaluateSharedVaultItemWriteGate({
     vault: sharedVault,
@@ -174,36 +198,55 @@ test("shared-vault ITEM mutations return PLAN_LICENSE_LAPSED when license lapsed
   }
 });
 
-test("SaaS ignores enterpriseLicenseLapsed and keeps using plan_tier", () => {
+test("SaaS subscription lapse soft-locks paid features and growth; keeps plan_tier quotas", () => {
   const flagged = {
     deploymentMode: "saas" as const,
     enterpriseModulesActive: true,
     enterpriseLicenseLapsed: true,
   };
   assert.equal(isSelfHostedEnterpriseLicenseLapsed(flagged), false);
+  assert.equal(isPlanLicenseLapsed(flagged), true);
   assert.equal(resolveEntitlementPlanTier("ENTERPRISE", flagged), "ENTERPRISE");
   assert.equal(resolveEntitlementPlanTier("TEAM", flagged), "TEAM");
   assert.equal(resolveEntitlementPlanTier("PREMIUM", flagged), "PREMIUM");
   assert.equal(resolveEntitlementPlanTier("FREE", flagged), "FREE");
 
-  const enterpriseRoles = planFeatureWriteDecision("ENTERPRISE", "customWorkspaceRoles", flagged);
-  assert.equal(enterpriseRoles.allowed, true);
-  assert.equal(planFeatureWriteDecision("TEAM", "capsuleAccessSettings", flagged).allowed, true);
-  assert.equal(hasPlanFeature("PREMIUM", "filesInItems", flagged), true);
-  assert.equal(hasPlanFeature("PREMIUM", "capsuleAccessSettings", flagged), false);
+  for (const feature of SAAS_PAID_FEATURES) {
+    assert.equal(planFeatureAccess("ENTERPRISE", feature, flagged), "lapsed", feature);
+    assert.equal(planFeatureReadable("ENTERPRISE", feature, flagged), true, feature);
+    const write = planFeatureWriteDecision("ENTERPRISE", feature, flagged);
+    assert.equal(write.allowed, false, feature);
+    if (!write.allowed) {
+      assert.equal(write.code, PLAN_LICENSE_LAPSED, feature);
+      assert.equal(write.status, 402, feature);
+    }
+  }
+
+  for (const feature of LICENSE_GROWTH_FEATURES) {
+    assert.equal(planFeatureAccess("ENTERPRISE", feature, flagged), "lapsed", feature);
+    const write = planFeatureWriteDecision("ENTERPRISE", feature, flagged);
+    assert.equal(write.allowed, false, feature);
+    if (!write.allowed) {
+      assert.equal(write.code, PLAN_LICENSE_LAPSED, feature);
+    }
+  }
+
+  assert.equal(planFeatureWriteDecision("ENTERPRISE", "capsules", flagged).allowed, true);
+  assert.equal(hasPlanFeature("PREMIUM", "filesInItems", flagged), false);
   assert.equal(getPlanQuotaLimits("ENTERPRISE", flagged).maxAdditionalMembers, null);
   assert.equal(getPlanQuotaLimits("ENTERPRISE", flagged).maxSharedVaults, null);
 
+  // Soft-lock still applies when billing left plan_tier at FREE after non-renewal.
+  assert.equal(planFeatureAccess("FREE", "monitoring", flagged), "lapsed");
+  assert.equal(planFeatureAccess("FREE", "sharedVaults", flagged), "lapsed");
+  assert.equal(planFeatureAccess("FREE", "additionalWorkspaceMembers", flagged), "lapsed");
   const freeRoles = planFeatureWriteDecision("FREE", "customWorkspaceRoles", flagged);
   assert.equal(freeRoles.allowed, false);
   if (!freeRoles.allowed) {
-    assert.equal(freeRoles.code, "PLAN_FEATURE_REQUIRED");
-    assert.equal(freeRoles.status, 403);
-    assert.notEqual(freeRoles.code, PLAN_LICENSE_LAPSED);
+    assert.equal(freeRoles.code, PLAN_LICENSE_LAPSED);
+    assert.equal(freeRoles.status, 402);
   }
-  assert.equal(planFeatureAccess("FREE", "monitoring", flagged), "unavailable");
-  assert.equal(planFeatureWriteDecision("FREE", "sharedVaults", flagged).allowed, true);
-  assert.equal(planFeatureWriteDecision("FREE", "additionalWorkspaceMembers", flagged).allowed, true);
+  assert.equal(planFeatureWriteDecision("FREE", "capsules", flagged).allowed, true);
   assert.equal(hasPlanFeature("FREE", "filesInItems", flagged), false);
   assert.equal(getPlanQuotaLimits("FREE", flagged).maxAdditionalMembers, 3);
   assert.equal(getPlanQuotaLimits("FREE", flagged).maxSharedVaults, 1);

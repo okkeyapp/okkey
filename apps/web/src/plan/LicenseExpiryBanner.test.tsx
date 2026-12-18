@@ -68,4 +68,12 @@ describe("LicenseExpiryBanner thresholds", () => {
     render(<LicenseExpiryBanner t={t} locale="en" isAdmin nowMs={NOW_MS} />);
     expect(screen.queryByTestId("license-expiry-banner")).not.toBeInTheDocument();
   });
+
+  it("shows on SaaS when an end date is published", () => {
+    setBackendDeploymentMode("saas");
+    setBackendEnterpriseLicenseExpiresAt(expiresInDays(7));
+    setBackendEnterpriseLicenseLapsed(false);
+    render(<LicenseExpiryBanner t={t} locale="en" isAdmin nowMs={NOW_MS} />);
+    expect(screen.getByTestId("license-expiry-banner")).toHaveAttribute("data-threshold", "7");
+  });
 });
