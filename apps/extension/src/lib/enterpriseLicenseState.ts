@@ -19,9 +19,9 @@ export function resetExtensionEnterpriseLicenseStateForTests(): void {
   deploymentMode = null;
 }
 
-/** True when self-hosted soft-lock applies (shared vaults read-only). */
+/** True when license / SaaS subscription soft-lock applies (shared vault create/update). */
 export function extensionSharedVaultItemsReadOnly(): boolean {
-  return deploymentMode !== "saas" && licenseLapsed === true;
+  return licenseLapsed === true;
 }
 
 export async function syncExtensionEnterpriseLicenseState(apiBaseUrl: string): Promise<void> {

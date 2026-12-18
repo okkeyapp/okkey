@@ -11,7 +11,7 @@ type LapsedLicenseNoteProps = {
 };
 
 /**
- * Explanatory note when a self-hosted enterprise license has lapsed.
+ * Explanatory note when a paid plan has lapsed (self-hosted license or SaaS subscription).
  * Links to the plan / license settings section for renewal.
  */
 export default function LapsedLicenseNote({

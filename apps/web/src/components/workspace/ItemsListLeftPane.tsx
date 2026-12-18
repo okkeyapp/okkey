@@ -986,7 +986,10 @@ export default function ItemsListLeftPane({
         ({ row, canArchive }) => canArchive && row.archived && !row.deleted,
       ),
       canDelete: rowsWithPermits.some(({ row, canDelete }) => canDelete && !row.deleted),
-      canRestore: rowsWithPermits.some(({ row, canDelete }) => canDelete && row.deleted),
+      // Restore is an edit; require canEdit so lapse soft-lock hides it with Archive/Favorite.
+      canRestore: rowsWithPermits.some(
+        ({ row, canDelete, canEdit }) => canDelete && canEdit && row.deleted,
+      ),
       canPurge: rowsWithPermits.some(({ row, canDelete }) => canDelete && row.deleted),
     };
   }, [selectedRows, canPutItem, canDeleteItem, canUseFunction, getItemCreatedByUserId]);

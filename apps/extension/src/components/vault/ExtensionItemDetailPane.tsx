@@ -253,15 +253,22 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
   }, [firstWebsiteUrl, item.categoryId, item.itemId]);
 
   const handleToggleDelete = useCallback(() => {
-    if (mutationsLocked || !canDelete) {
+    if (mutationsLocked) {
       return;
     }
+    // Restore is an edit; soft-delete stays allowed via canDelete after plan lapse.
     if (deleted) {
+      if (!canEdit) {
+        return;
+      }
       void onToggleDelete(false);
       return;
     }
+    if (!canDelete) {
+      return;
+    }
     setDeleteConfirmOpen(true);
-  }, [canDelete, deleted, mutationsLocked, onToggleDelete]);
+  }, [canDelete, canEdit, deleted, mutationsLocked, onToggleDelete]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -287,7 +294,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         }}
         onToggleDelete={handleToggleDelete}
         onCreateCapsule={onCreateCapsule}
-        canEdit={canEdit && !archived && !deleted}
+        canEdit={canEdit || mutationsLocked}
         canFavorite={!archived && !deleted && (canFavorite || mutationsLocked)}
         canArchive={!deleted && (canArchive || mutationsLocked)}
         canDelete={canDelete || mutationsLocked}

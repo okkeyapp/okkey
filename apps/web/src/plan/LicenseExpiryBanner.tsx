@@ -41,8 +41,8 @@ function formatExpiryDate(iso: string, locale: string): string {
 }
 
 /**
- * Admin-only pre-expiry banner at 30 / 7 / 1 UTC calendar days before license end.
- * Hidden after lapse (the existing lapsed note covers that state).
+ * Admin-only pre-expiry banner at 30 / 7 / 1 UTC calendar days before license /
+ * subscription end. Hidden after lapse (the existing lapsed note covers that state).
  */
 export default function LicenseExpiryBanner({
   t,

@@ -1,7 +1,7 @@
 /**
- * When a self-hosted enterprise license has lapsed (`enterpriseLicenseLapsed: true`),
+ * When a license / SaaS subscription has lapsed (`enterpriseLicenseLapsed: true`),
  * shared (non-personal) vaults stay readable for existing workspace members while
- * item writes remain soft-locked with PLAN_LICENSE_LAPSED (402).
+ * item create/update remain soft-locked with PLAN_LICENSE_LAPSED (402). Item delete stays allowed.
  *
  * Covers SyncService.listEvents / appendEvent and the HTTP GET/POST sync events routes
  * with a real SyncService (same harness style as storage-quota.routes.test.ts).
@@ -202,29 +202,53 @@ test("lapsed: SyncService.listEvents returns shared vault events for a member (r
   assert.equal(events[0]?.encryptedPayload, Buffer.from([1, 2, 3]).toString("base64"));
 });
 
-test("lapsed: SyncService shared vault read succeeds and write is denied side by side", async () => {
+test("lapsed: SyncService shared vault read succeeds; any UPDATE denied; ITEM_DELETE not lapsed", async () => {
   const { service, wasAppendCalled } = createLapsedSharedVaultSyncService();
 
   const events = await service.listEvents(SHARED_VAULT_ID, MEMBER_USER_ID, 0);
   assert.equal(events.length, 1);
   assert.equal(events[0]?.id, EVENT_ID);
 
-  for (const eventType of ["ITEM_UPDATE", "ITEM_DELETE"] as const) {
-    await assert.rejects(
-      () =>
-        service.appendEvent(SHARED_VAULT_ID, MEMBER_USER_ID, {
-          eventType,
-          encryptedBlob: mkBlob(eventType),
-          baseVersion: 1,
-          referencedItemId: ITEM_ID,
-          ...(eventType === "ITEM_DELETE" ? { itemDeletedAtMs: Date.now() } : {}),
-        }),
-      (error: unknown) => isLapseError(error),
-      `${eventType} must be rejected with PLAN_LICENSE_LAPSED`,
-    );
-  }
+  await assert.rejects(
+    () =>
+      service.appendEvent(SHARED_VAULT_ID, MEMBER_USER_ID, {
+        eventType: "ITEM_UPDATE",
+        encryptedBlob: mkBlob("ITEM_UPDATE"),
+        baseVersion: 1,
+        referencedItemId: ITEM_ID,
+      }),
+    (error: unknown) => isLapseError(error),
+    "content ITEM_UPDATE must be rejected with PLAN_LICENSE_LAPSED",
+  );
+  assert.equal(wasAppendCalled(), false, "storage append must not run for lapsed content UPDATE");
 
-  assert.equal(wasAppendCalled(), false, "storage append must not run under lapse");
+  // Soft-delete-shaped ITEM_UPDATE is also rejected after lapse (ciphertext is opaque).
+  await assert.rejects(
+    () =>
+      service.appendEvent(SHARED_VAULT_ID, MEMBER_USER_ID, {
+        eventType: "ITEM_UPDATE",
+        encryptedBlob: mkBlob("ITEM_UPDATE_SOFT_DELETE"),
+        baseVersion: 1,
+        referencedItemId: ITEM_ID,
+        itemSoftDeleted: true,
+        itemDeletedAtMs: Date.now(),
+      }),
+    (error: unknown) => isLapseError(error),
+    "soft-delete ITEM_UPDATE must be rejected with PLAN_LICENSE_LAPSED",
+  );
+  // ITEM_DELETE (web soft-delete path) stays allowed; append may still fail for other reasons.
+  await assert.rejects(
+    () =>
+      service.appendEvent(SHARED_VAULT_ID, MEMBER_USER_ID, {
+        eventType: "ITEM_DELETE",
+        encryptedBlob: mkBlob("ITEM_DELETE"),
+        baseVersion: 1,
+        referencedItemId: ITEM_ID,
+        itemDeletedAtMs: Date.now(),
+      }),
+    (error: unknown) => !isLapseError(error),
+    "ITEM_DELETE must not be rejected with PLAN_LICENSE_LAPSED",
+  );
 });
 
 test("lapsed: GET /vaults/:vaultId/events returns shared vault events (HTTP read path)", async () => {

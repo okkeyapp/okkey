@@ -212,17 +212,18 @@ export interface ApiConfig {
    */
   enterpriseLicenseVerified: boolean;
   /**
-   * Self-hosted license lapse reported by the plugin (soft-lock).
+   * License / SaaS subscription lapse reported by the plugin (soft-lock).
    * Independent of {@link enterpriseLicenseVerified}: expired licenses may clear
-   * verification while setting this so enterprise-module reads stay allowed and
-   * writes return 402. Default `false` (fail-closed when an older plugin never
-   * calls `setEnterpriseLicenseLapsed`). Not read from the environment.
+   * verification while setting this so paid-feature reads stay allowed and
+   * create/update return 402. Default `false` (fail-closed when an older plugin
+   * never calls `setEnterpriseLicenseLapsed`). Not read from the environment.
    */
   enterpriseLicenseLapsed: boolean;
   /**
-   * ISO-8601 license end instant reported by the enterprise plugin (self-hosted).
-   * Used for pre-expiry admin banners. Null until the plugin publishes a date.
-   * Not read from the environment; never log the raw license payload.
+   * ISO-8601 license / subscription end instant reported by the plugin.
+   * Used for pre-expiry admin banners on self-hosted and SaaS. Null until the
+   * plugin publishes a date. Not read from the environment; never log the raw
+   * license payload.
    */
   enterpriseLicenseExpiresAt: string | null;
   defaultEmailLocale: string;
