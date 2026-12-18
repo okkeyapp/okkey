@@ -213,7 +213,7 @@ test("startup warning for unconfirmed hosted env is neutral and non-fatal", () =
   assert.doesNotMatch(indexSource, /bypass|vulnerab|private repo/i);
 });
 
-test("confirmed hosted ignores self-host lapse soft-lock for plan_tier features", () => {
+test("confirmed hosted soft-locks paid features when subscription lapsed", () => {
   const config = createTestApiConfig({
     deploymentModeRequested: "saas",
     hostedDeploymentConfirmed: true,
@@ -228,9 +228,14 @@ test("confirmed hosted ignores self-host lapse soft-lock for plan_tier features"
     { planTier: "ENTERPRISE" },
     "customWorkspaceRoles",
   );
-  assert.equal(write.allowed, true);
-  assert.notEqual(
-    write.allowed === false ? write.code : null,
-    PLAN_LICENSE_LAPSED,
+  assert.equal(write.allowed, false);
+  if (!write.allowed) {
+    assert.equal(write.code, PLAN_LICENSE_LAPSED);
+    assert.equal(write.status, 402);
+  }
+  // Free-plan features stay writable after SaaS lapse.
+  assert.equal(
+    workspacePlanFeatureWriteDecision(config, { planTier: "ENTERPRISE" }, "capsules").allowed,
+    true,
   );
 });

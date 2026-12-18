@@ -45,7 +45,7 @@ let backendEnterpriseLicenseManagementAvailable: boolean | null = null;
 let backendDeploymentMode: DeploymentMode | null = null;
 
 /**
- * Soft-lock flag from GET /public/features (self-hosted).
+ * Soft-lock flag from GET /public/features (self-hosted license or SaaS subscription).
  * `null` = not probed yet (treat as not lapsed).
  */
 let backendEnterpriseLicenseLapsed: boolean | null = null;
@@ -111,7 +111,7 @@ export function setBackendDeploymentMode(mode: DeploymentMode): void {
   notifyPlanEntitlementsListeners();
 }
 
-/** Apply API soft-lock flag (self-hosted shared vaults / seats / module writes). */
+/** Apply API soft-lock flag (shared vaults / seats / paid-feature writes after lapse). */
 export function setBackendEnterpriseLicenseLapsed(lapsed: boolean): void {
   if (backendEnterpriseLicenseLapsed === lapsed) {
     return;
@@ -185,12 +185,12 @@ export function webDeploymentMode(): DeploymentMode {
   return "self_hosted";
 }
 
-/** True when the API reported a self-hosted license soft-lock. */
+/** True when the API reported a license / SaaS subscription soft-lock. */
 export function webEnterpriseLicenseLapsed(): boolean {
-  return webDeploymentMode() === "self_hosted" && backendEnterpriseLicenseLapsed === true;
+  return backendEnterpriseLicenseLapsed === true;
 }
 
-/** License end instant from the API probe, or null. */
+/** License / subscription end instant from the API probe, or null. */
 export function webEnterpriseLicenseExpiresAt(): string | null {
   return backendEnterpriseLicenseExpiresAt;
 }
@@ -198,11 +198,12 @@ export function webEnterpriseLicenseExpiresAt(): string | null {
 /**
  * Pre-expiry banner threshold for admins (30 / 7 / 1), or null.
  * Uses UTC calendar-day math against the server-provided end date.
+ * Shown for both self-hosted and SaaS when an end date is published.
  */
 export function webLicenseExpiryBannerThreshold(
   nowMs: number = Date.now(),
 ): LicenseExpiryBannerThreshold | null {
-  if (webDeploymentMode() !== "self_hosted" || webEnterpriseLicenseLapsed()) {
+  if (webEnterpriseLicenseLapsed()) {
     return null;
   }
   return resolveLicenseExpiryBannerThreshold(
@@ -265,8 +266,8 @@ export function webEnterpriseModuleReadOnly(
 }
 
 /**
- * Shared org/team vaults become read-only after a self-hosted license lapse.
- * Personal vaults are not affected by this helper.
+ * Shared org/team vault item create/update soft-lock after a license / SaaS subscription lapse.
+ * Personal vaults are not affected. Delete stays allowed separately.
  */
 export function webSharedVaultItemsReadOnly(): boolean {
   return webEnterpriseLicenseLapsed();

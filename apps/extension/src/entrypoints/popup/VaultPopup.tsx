@@ -1069,16 +1069,14 @@ export function VaultPopup(props: VaultPopupProps) {
 
   const canDeleteItem = useCallback(
     (vaultId: string, itemCreatedByUserId?: string | null) => {
-      if (extensionSharedVaultItemsReadOnly() && !personalVaultIds.has(vaultId)) {
-        return false;
-      }
+      // After lapse, shared-vault items stay deletable; only create/update soft-lock.
       if (!profilesReady) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId, itemCreatedByUserId);
       return ctx ? profileAllowsEntriesDelete(ctx) : false;
     },
-    [buildPermitsContext, personalVaultIds, profilesReady],
+    [buildPermitsContext, profilesReady],
   );
 
   const canUseFunction = useCallback(
@@ -1791,7 +1789,13 @@ export function VaultPopup(props: VaultPopupProps) {
                 userId={userId}
                 favorite={itemFavoriteByItemId.has(selectedItem.itemId)}
                 canFavorite={
-                  serverOffline ? true : canUseFunction(selectedItem.vaultId, "favorite")
+                  serverOffline
+                    ? true
+                    : extensionSharedVaultItemsReadOnly() &&
+                        selectedVault != null &&
+                        !selectedVault.isPersonal
+                      ? false
+                      : canUseFunction(selectedItem.vaultId, "favorite")
                 }
                 canEdit={
                   serverOffline

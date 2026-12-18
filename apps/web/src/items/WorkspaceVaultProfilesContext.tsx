@@ -204,27 +204,33 @@ export function useWorkspaceVaultProfilesState(input: {
 
   const canDeleteItem = useCallback(
     (vaultId: string, itemCreatedByUserId?: string | null) => {
-      if (sharedVaultItemsReadOnly && !personalVaultIds.has(vaultId)) {
-        return false;
-      }
+      // After lapse, shared-vault items stay deletable; only create/update soft-lock.
       if (!ready) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId, itemCreatedByUserId);
       return ctx ? profileAllowsEntriesDelete(ctx) : false;
     },
-    [buildPermitsContext, personalVaultIds, ready, sharedVaultItemsReadOnly],
+    [buildPermitsContext, ready],
   );
 
   const canUseFunction = useCallback(
     (vaultId: string, action: ProfileFunctionActionId) => {
+      // After lapse, archive/favorite are ITEM_UPDATE writes and always get 402 on shared vaults.
+      if (
+        sharedVaultItemsReadOnly &&
+        !personalVaultIds.has(vaultId) &&
+        (action === "archive" || action === "favorite")
+      ) {
+        return false;
+      }
       if (!ready) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId);
       return ctx ? profileAllowsFunction(ctx, action) : false;
     },
-    [buildPermitsContext, ready],
+    [buildPermitsContext, personalVaultIds, ready, sharedVaultItemsReadOnly],
   );
 
   const canViewFieldType = useCallback(

@@ -1,4 +1,5 @@
 import {
+  PLAN_LICENSE_LAPSED,
   PLAN_QUOTA_EXCEEDED,
   SYNC_EVENTS_BATCH_MAX,
   type SyncAppendEventRequestDto,
@@ -490,7 +491,8 @@ export class SyncOutboxClient {
     if (
       this.isTerminalConflict(parsed) ||
       entry.attemptCount >= this.maxAttempts ||
-      parsed.code === PLAN_QUOTA_EXCEEDED
+      parsed.code === PLAN_QUOTA_EXCEEDED ||
+      parsed.code === PLAN_LICENSE_LAPSED
     ) {
       entry.status = "dead";
       entry.nextAttemptAtMs = Number.MAX_SAFE_INTEGER;
@@ -615,6 +617,35 @@ export class SyncOutboxClient {
         }
         await this.recoverVersionMismatch(batch, parsed.versionMismatch);
         await this.flush();
+        return false;
+      }
+      // Terminal plan errors reject the batch as a unit. Send each entry alone so one
+      // rejected event cannot mark siblings dead or block later batches (e.g. Restore
+      // 402 must not kill a co-batched ITEM_PURGE).
+      if (parsed.code === PLAN_LICENSE_LAPSED || parsed.code === PLAN_QUOTA_EXCEEDED) {
+        const resetAt = this.nowMs();
+        let nextBase = batch[0]!.request.baseVersion;
+        for (const entry of batch) {
+          entry.status = "pending";
+          entry.nextAttemptAtMs = resetAt;
+          entry.updatedAtMs = resetAt;
+        }
+        await this.flush();
+        for (const entry of batch) {
+          const current = this.entries.find((candidate) => candidate.id === entry.id);
+          if (
+            !current ||
+            (current.status !== "pending" && current.status !== "failed")
+          ) {
+            continue;
+          }
+          current.request = { ...current.request, baseVersion: nextBase };
+          await this.sendOne(current, appended, rebasedOnce);
+          const stillQueued = this.entries.some((candidate) => candidate.id === entry.id);
+          if (!stillQueued) {
+            nextBase += 1;
+          }
+        }
         return false;
       }
       for (const entry of batch) {

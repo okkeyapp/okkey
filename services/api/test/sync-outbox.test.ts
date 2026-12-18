@@ -688,3 +688,116 @@ test("a non-version 409 is reported once", { timeout: 3_000 }, async () => {
   assert.ok(left.every((entry) => entry.status === "dead"));
   assert.ok(left.every((entry) => entry.lastErrorCode === "SYNC_ITEM_ALREADY_EXISTS"));
 });
+
+test("PLAN_LICENSE_LAPSED marks a single entry dead immediately", async () => {
+  const vaultId = testEntityId();
+  const store = new InMemoryOutboxStore();
+  const transport: OutboxTransport = {
+    async appendVaultEvent() {
+      throw {
+        status: 402,
+        message: "this feature requires an active paid plan",
+        body: {
+          error: "PLAN_LICENSE_LAPSED",
+          message: "this feature requires an active paid plan",
+        },
+      };
+    },
+    async listVaultEvents(vId, afterVersion) {
+      return mkList(vId, afterVersion, []);
+    },
+  };
+  const outbox = new SyncOutboxClient(store, transport, {
+    nowMs: () => 1_000,
+    random: () => 0.5,
+    maxAttempts: 8,
+  });
+  await outbox.enqueue({ vaultId, request: mkReq(1, "ITEM_UPDATE") });
+  await outbox.drain(vaultId);
+  const left = await outbox.list();
+  assert.equal(left.length, 1);
+  assert.equal(left[0]?.status, "dead");
+  assert.equal(left[0]?.lastErrorCode, "PLAN_LICENSE_LAPSED");
+  assert.equal(left[0]?.attemptCount, 1);
+});
+
+test("PLAN_LICENSE_LAPSED on a batch does not dead-letter ITEM_PURGE or block a later drain", async () => {
+  const vaultId = testEntityId();
+  const store = new InMemoryOutboxStore();
+  let version = 1;
+  let batchCalls = 0;
+  let singleCalls = 0;
+  const transport: OutboxTransport = {
+    async appendVaultEvent(_vaultId, body) {
+      singleCalls += 1;
+      if (body.eventType === "ITEM_UPDATE") {
+        throw {
+          status: 402,
+          message: "this feature requires an active paid plan",
+          body: {
+            error: "PLAN_LICENSE_LAPSED",
+            message: "this feature requires an active paid plan",
+          },
+        };
+      }
+      if (body.baseVersion !== version) {
+        throw new Error(`stale base ${body.baseVersion} tip ${version}`);
+      }
+      version += 1;
+      return mkEvent(vaultId, version, {
+        eventType: body.eventType,
+        referencedItemId: body.referencedItemId ?? undefined,
+      });
+    },
+    async appendVaultEventsBatch() {
+      batchCalls += 1;
+      throw {
+        status: 402,
+        message: "this feature requires an active paid plan",
+        body: {
+          error: "PLAN_LICENSE_LAPSED",
+          message: "this feature requires an active paid plan",
+        },
+      };
+    },
+    async listVaultEvents(vId, afterVersion) {
+      return mkList(vId, afterVersion, []);
+    },
+  };
+  const outbox = new SyncOutboxClient(store, transport, {
+    nowMs: () => 1_000,
+    random: () => 0.5,
+    maxAttempts: 8,
+  });
+  const itemId = testEntityId();
+  await outbox.enqueue({
+    vaultId,
+    request: mkReq(1, "ITEM_UPDATE", itemId),
+  });
+  await outbox.enqueue({
+    vaultId,
+    request: mkReq(2, "ITEM_PURGE", itemId),
+  });
+
+  await outbox.drain(vaultId);
+  const afterFirst = await outbox.list();
+  assert.equal(batchCalls, 1);
+  assert.ok(singleCalls >= 2);
+  assert.equal(afterFirst.length, 1);
+  assert.equal(afterFirst[0]?.status, "dead");
+  assert.equal(afterFirst[0]?.lastErrorCode, "PLAN_LICENSE_LAPSED");
+  assert.equal(afterFirst[0]?.request.eventType, "ITEM_UPDATE");
+  assert.equal(version, 2);
+
+  // Dead lapse entry must not be included in the next batch / drain.
+  await outbox.enqueue({
+    vaultId,
+    request: mkReq(2, "ITEM_DELETE", testEntityId()),
+  });
+  await outbox.drain(vaultId);
+  const afterSecond = await outbox.list();
+  assert.equal(afterSecond.length, 1);
+  assert.equal(afterSecond[0]?.status, "dead");
+  assert.equal(afterSecond[0]?.request.eventType, "ITEM_UPDATE");
+  assert.equal(version, 3);
+});
