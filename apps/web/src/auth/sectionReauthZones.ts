@@ -1,8 +1,7 @@
-import passwordMonitoringModule from "@okkey-enterprise/monitoring";
-
 import type { SectionReauthZoneId } from "./vaultDevicePrefs";
 import {
   CAPSULES_PATH,
+  MONITORING_PATH,
   SETTINGS_DEVICES_PATH,
   isSettingsPathname,
   isToolsPathname,
@@ -13,10 +12,7 @@ export function resolveSectionReauthZone(pathname: string): SectionReauthZoneId 
   if (pathname === CAPSULES_PATH || pathname.startsWith(`${CAPSULES_PATH}/`)) {
     return "capsules";
   }
-  if (
-    passwordMonitoringModule.monitoringPath != null &&
-    pathname === passwordMonitoringModule.monitoringPath
-  ) {
+  if (pathname === MONITORING_PATH) {
     return "monitoring";
   }
   if (isToolsPathname(pathname)) {

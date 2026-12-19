@@ -2,6 +2,8 @@ import { AuthService } from "./auth/service.ts";
 import { EmailChangeService } from "./account/email-change.ts";
 import { whenCapsuleAccessSettingsBound } from "./capsule/access-settings-provider.ts";
 import { CapsuleDefaultsService } from "./capsule-defaults/service.ts";
+import { MonitoringCardSettingsRepository } from "./monitoring/repository.ts";
+import { MonitoringService } from "./monitoring/service.ts";
 import { CapsuleService } from "./capsule/service.ts";
 import { MmdbGeoIpLookup } from "./capsule/geoip.ts";
 import { RegistrationService } from "./registration/service.ts";
@@ -271,6 +273,12 @@ async function main(): Promise<void> {
   const capsuleDefaultsService = new CapsuleDefaultsService({
     defaults: storage.repositories.workspaceMemberCapsuleDefaults,
     workspaces: storage.repositories.workspaces,
+    config,
+  });
+  const monitoringService = new MonitoringService({
+    repository: new MonitoringCardSettingsRepository(storage.postgres),
+    workspaces: storage.repositories.workspaces,
+    db: storage.postgres,
     config,
   });
   const storageQuota = new WorkspaceStorageQuotaService({ db: storage.postgres, config });
@@ -599,6 +607,7 @@ async function main(): Promise<void> {
     vaultService,
     itemCategoryPreferencesService,
     capsuleDefaultsService,
+    monitoringService,
     itemTemplatesService,
     workspaceSettingsService,
     planChangeRequestService,

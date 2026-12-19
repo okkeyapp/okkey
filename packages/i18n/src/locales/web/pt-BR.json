@@ -586,6 +586,7 @@
   "web.monitoring.scoreLabels.fair": "Justo",
   "web.monitoring.scoreLabels.poor": "Pobre",
   "web.monitoring.configure": "Configurar",
+  "web.monitoring.readOnlyNote": "O plano deste espaço de trabalho não permite alterar as configurações de monitoramento.",
   "web.monitoring.vaultScope.all": "Todos os cofres",
   "web.monitoring.vaultScope.personal": "Pessoal",
   "web.monitoring.vaultScope.shared": "Compartilhado",

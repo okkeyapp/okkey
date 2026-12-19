@@ -237,7 +237,8 @@ test("SaaS subscription lapse soft-locks paid features and growth; keeps plan_ti
   assert.equal(getPlanQuotaLimits("ENTERPRISE", flagged).maxSharedVaults, null);
 
   // Soft-lock still applies when billing left plan_tier at FREE after non-renewal.
-  assert.equal(planFeatureAccess("FREE", "monitoring", flagged), "lapsed");
+  assert.equal(planFeatureAccess("FREE", "filesInItems", flagged), "lapsed");
+  assert.equal(planFeatureAccess("FREE", "monitoring", flagged), "granted");
   assert.equal(planFeatureAccess("FREE", "sharedVaults", flagged), "lapsed");
   assert.equal(planFeatureAccess("FREE", "additionalWorkspaceMembers", flagged), "lapsed");
   const freeRoles = planFeatureWriteDecision("FREE", "customWorkspaceRoles", flagged);
