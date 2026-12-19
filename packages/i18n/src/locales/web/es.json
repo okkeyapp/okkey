@@ -1703,6 +1703,8 @@
   "auth.email.errorEmailSend": "No se pudo enviar el correo con el código. Compruebe los ajustes de correo del servidor (EMAIL_PROVIDER, SMTP) o los registros de la API.",
   "auth.email.errorServer": "El servidor devolvió un error. En desarrollo, asegúrese de que Redis y la base de datos estén en ejecución y revise los registros de la API.",
   "auth.email.errorBadResponse": "La aplicación recibió una respuesta que no es JSON. Compruebe que la URL base de la API apunte a la API, no a la aplicación web.",
+  "auth.demo.alertTitle": "Demo pública",
+  "auth.demo.alertBody": "Esta es una demo pública. No introduzcas ni guardes tus contraseñas reales. Úsala solo para explorar y probar las funciones.",
   "auth.otp.errorInvalid": "Código no válido. Inténtelo de nuevo.",
   "auth.otp.attemptsLeft": "Intentos restantes: {n}",
   "auth.otp.resendCountdownAria": "Reenvío disponible en {seconds} segundos",
