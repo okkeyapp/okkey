@@ -586,6 +586,7 @@
   "web.monitoring.scoreLabels.fair": "Mittel",
   "web.monitoring.scoreLabels.poor": "Schwach",
   "web.monitoring.configure": "Konfigurieren",
+  "web.monitoring.readOnlyNote": "Der Tarif dieses Arbeitsbereichs erlaubt keine Änderung der Überwachungseinstellungen.",
   "web.monitoring.vaultScope.all": "Alle Tresore",
   "web.monitoring.vaultScope.personal": "Persönlich",
   "web.monitoring.vaultScope.shared": "Geteilt",

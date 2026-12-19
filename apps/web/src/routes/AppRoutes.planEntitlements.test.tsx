@@ -10,18 +10,7 @@ import {
 } from "../workspace/planEntitlements";
 
 const mocks = vi.hoisted(() => ({
-  pathEnabled: false,
   appMountCount: 0,
-}));
-
-vi.mock("@okkey-enterprise/monitoring", () => ({
-  default: {
-    MonitoringPage: null,
-    get monitoringPath() {
-      return mocks.pathEnabled ? "/monitoring" : null;
-    },
-    useMonitoringIssueItemIds: () => undefined,
-  },
 }));
 
 vi.mock("@okkey-enterprise/workspace-tenancy", () => ({
@@ -75,14 +64,13 @@ function AppMountProbe({ children }: { children: ReactNode }) {
 
 describe("AppRoutes plan entitlements", () => {
   beforeEach(() => {
-    mocks.pathEnabled = false;
     mocks.appMountCount = 0;
     resetBackendEnterpriseModulesActiveForTests();
     setBackendDeploymentMode("self_hosted");
     setBackendEnterpriseModulesActive(false);
   });
 
-  it("mounts a module route after entitlements notify without remounting the app", async () => {
+  it("mounts the Core monitoring route without optional modules", async () => {
     render(
       <AppMountProbe>
         <MemoryRouter initialEntries={["/monitoring"]}>
@@ -91,17 +79,15 @@ describe("AppRoutes plan entitlements", () => {
       </AppMountProbe>,
     );
 
-    expect(screen.getByTestId("workspace-not-found")).toBeInTheDocument();
-    expect(screen.queryByTestId("workspace-section")).not.toBeInTheDocument();
+    expect(screen.getByTestId("workspace-section")).toBeInTheDocument();
+    expect(screen.queryByTestId("workspace-not-found")).not.toBeInTheDocument();
     expect(mocks.appMountCount).toBe(1);
 
     await act(async () => {
-      mocks.pathEnabled = true;
       setBackendEnterpriseModulesActive(true);
     });
 
     expect(screen.getByTestId("workspace-section")).toBeInTheDocument();
-    expect(screen.queryByTestId("workspace-not-found")).not.toBeInTheDocument();
     expect(mocks.appMountCount).toBe(1);
   });
 });

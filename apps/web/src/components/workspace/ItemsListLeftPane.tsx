@@ -94,9 +94,7 @@ import {
   withoutOpenItemQueryParam,
   type ItemsVaultKind,
 } from "../../routes/paths";
-import passwordMonitoringModule from "@okkey-enterprise/monitoring";
-
-const useMonitoringIssueItemIds = passwordMonitoringModule.useMonitoringIssueItemIds;
+import { useMonitoringIssueItemIds } from "../../monitoring";
 
 export type ItemsListRecordWire = {
   id: string;
@@ -783,7 +781,6 @@ export default function ItemsListLeftPane({
     workspaceId,
     filter: searchParams.get(FILTER_QUERY_PARAM),
     vaultIds: monitoringVaultIds,
-    workspace: outletContext?.workspace,
   });
   const filter = monitoringFilter && !monitoringIssueItemIds ? "all" : rawFilter;
   const sort = sortFromSearchParam(searchParams.get(SORT_QUERY_PARAM) ?? "");

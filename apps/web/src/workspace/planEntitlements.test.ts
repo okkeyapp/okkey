@@ -60,7 +60,7 @@ describe("web plan entitlements (self_hosted)", () => {
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "sharedVaults")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "ENTERPRISE" }, "sharedVaults")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "ENTERPRISE" }, "customWorkspaceRoles")).toBe(false);
-    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(false);
+    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(true);
     expect(webDisplayPlanTier({ planTier: "FREE" })).toBe("FREE");
     expect(webDisplayPlanTier({ planTier: "ENTERPRISE" })).toBe("FREE");
     expect(webEnterpriseSurfaceEnabled({ planTier: "ENTERPRISE" }, "accountRecovery")).toBe(false);
@@ -79,7 +79,7 @@ describe("web plan entitlements (self_hosted without modules)", () => {
     setBackendDeploymentMode("self_hosted");
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "sharedVaults")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "customWorkspaceRoles")).toBe(false);
-    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(false);
+    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(true);
     expect(webDisplayPlanTier({ planTier: "FREE" })).toBe("FREE");
   });
 
@@ -148,7 +148,7 @@ describe("web plan entitlements (confirmed hosted)", () => {
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "filesInItems")).toBe(false);
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "filesInCapsules")).toBe(false);
     expect(workspaceHasPlanFeature({ planTier: "PREMIUM" }, "filesInCapsules")).toBe(true);
-    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(false);
+    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "PREMIUM" }, "monitoring")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "PREMIUM" }, "capsuleAccessSettings")).toBe(false);
     expect(workspaceHasPlanFeature({ planTier: "TEAM" }, "capsuleAccessSettings")).toBe(true);

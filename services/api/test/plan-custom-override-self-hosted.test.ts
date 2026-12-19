@@ -18,21 +18,22 @@ const modulesOn: PlanEntitlementOptions = {
   enterpriseModulesActive: true,
 };
 
-test("self-hosted FREE override can enable monitoring and disable filesInItems", () => {
-  assert.equal(hasPlanFeature("FREE", "monitoring", modulesOff), false);
-  assert.equal(hasPlanFeature("ENTERPRISE", "monitoring", modulesOff), false);
+test("self-hosted FREE override can enable a module feature and disable filesInItems", () => {
+  assert.equal(hasPlanFeature("FREE", "monitoring", modulesOff), true);
+  assert.equal(hasPlanFeature("ENTERPRISE", "monitoring", modulesOff), true);
+  assert.equal(hasPlanFeature("FREE", "capsuleAccessSettings", modulesOff), false);
   assert.equal(hasPlanFeature("FREE", "filesInItems", modulesOff), true);
 
-  const enableMonitoring: PlanEntitlementOptions = {
+  const enableCapsuleSettings: PlanEntitlementOptions = {
     ...modulesOff,
     customOverride: true,
-    featureOverrides: { monitoring: true },
+    featureOverrides: { capsuleAccessSettings: true },
   };
-  assert.equal(hasPlanFeature("FREE", "monitoring", enableMonitoring), true);
-  assert.equal(hasPlanFeature("ENTERPRISE", "monitoring", enableMonitoring), true);
-  assert.equal(hasPlanFeature("FREE", "filesInItems", enableMonitoring), true);
-  assert.equal(hasPlanFeature("FREE", "capsuleAccessSettings", enableMonitoring), false);
-  assert.equal(hasPlanFeature("FREE", "customWorkspaceRoles", enableMonitoring), false);
+  assert.equal(hasPlanFeature("FREE", "capsuleAccessSettings", enableCapsuleSettings), true);
+  assert.equal(hasPlanFeature("ENTERPRISE", "capsuleAccessSettings", enableCapsuleSettings), true);
+  assert.equal(hasPlanFeature("FREE", "filesInItems", enableCapsuleSettings), true);
+  assert.equal(hasPlanFeature("FREE", "monitoring", enableCapsuleSettings), true);
+  assert.equal(hasPlanFeature("FREE", "customWorkspaceRoles", enableCapsuleSettings), false);
 
   const disableFiles: PlanEntitlementOptions = {
     ...modulesOff,
@@ -43,13 +44,21 @@ test("self-hosted FREE override can enable monitoring and disable filesInItems",
   assert.equal(hasPlanFeature("FREE", "filesInCapsules", disableFiles), false);
   assert.equal(hasPlanFeature("PREMIUM", "filesInItems", disableFiles), false);
   assert.equal(hasPlanFeature("FREE", "capsules", disableFiles), true);
-  assert.equal(hasPlanFeature("FREE", "monitoring", disableFiles), false);
+  assert.equal(hasPlanFeature("FREE", "monitoring", disableFiles), true);
 
   assert.equal(
     hasPlanFeature("FREE", "monitoring", {
       ...modulesOff,
+      customOverride: true,
+      featureOverrides: { monitoring: false },
+    }),
+    false,
+  );
+  assert.equal(
+    hasPlanFeature("FREE", "capsuleAccessSettings", {
+      ...modulesOff,
       customOverride: false,
-      featureOverrides: { monitoring: true },
+      featureOverrides: { capsuleAccessSettings: true },
     }),
     false,
   );

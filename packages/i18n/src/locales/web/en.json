@@ -586,6 +586,7 @@
   "web.monitoring.scoreLabels.fair": "Fair",
   "web.monitoring.scoreLabels.poor": "Poor",
   "web.monitoring.configure": "Configure",
+  "web.monitoring.readOnlyNote": "Your workspace plan does not allow changing monitoring settings.",
   "web.monitoring.vaultScope.all": "All vaults",
   "web.monitoring.vaultScope.personal": "Personal",
   "web.monitoring.vaultScope.shared": "Shared",

@@ -19,6 +19,9 @@ function PlanBadgeProbe({ workspace }: { workspace: { planTier?: string | null }
   return (
     <div>
       <span data-testid="plan-badge">{planTierLabel(webDisplayPlanTier(workspace), (key) => key)}</span>
+      <span data-testid="roles-locked">
+        {webEnterpriseModuleReadOnly(workspace, "customWorkspaceRoles") ? "locked" : "open"}
+      </span>
       <span data-testid="monitoring-locked">
         {webEnterpriseModuleReadOnly(workspace, "monitoring") ? "locked" : "open"}
       </span>
@@ -32,18 +35,20 @@ describe("useWebPlanEntitlementsRevision", () => {
     setBackendDeploymentMode("self_hosted");
   });
 
-  it("updates sidebar plan badge and monitoring gate after modules become active (no reload)", async () => {
+  it("updates sidebar plan badge and module gates after modules become active (no reload)", async () => {
     setBackendEnterpriseModulesActive(false);
 
     render(<PlanBadgeProbe workspace={{ planTier: "FREE" }} />);
     expect(screen.getByTestId("plan-badge")).toHaveTextContent("plan.free");
-    expect(screen.getByTestId("monitoring-locked")).toHaveTextContent("locked");
+    expect(screen.getByTestId("roles-locked")).toHaveTextContent("locked");
+    expect(screen.getByTestId("monitoring-locked")).toHaveTextContent("open");
 
     await act(async () => {
       setBackendEnterpriseModulesActive(true);
     });
 
     expect(screen.getByTestId("plan-badge")).toHaveTextContent("plan.enterprise");
+    expect(screen.getByTestId("roles-locked")).toHaveTextContent("open");
     expect(screen.getByTestId("monitoring-locked")).toHaveTextContent("open");
   });
 });
