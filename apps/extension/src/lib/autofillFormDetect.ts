@@ -643,6 +643,14 @@ export function shouldOpenPasswordGenerator(
 }
 
 /**
+ * Focus-driven `showForInput` auto-expands the register password generator only when empty.
+ * Non-empty values (typed or after insert) keep the toggle; manual toggle click still opens.
+ */
+export function shouldAutoExpandRegisterPasswordGenerator(inputValue: string): boolean {
+  return inputValue.trim().length === 0;
+}
+
+/**
  * Query form type for vault suggestions.
  * Change-password / register forms stay `register` for generators, but the focused
  * `current-password` field must query as `login` so saved logins are offered.

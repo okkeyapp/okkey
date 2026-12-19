@@ -15,6 +15,11 @@ export {
 } from "./key-form/KeyFormEditor.js";
 
 export {
+  defaultPasswordGeneratorSettings,
+  defaultPasswordGeneratorLength,
+} from "./key-form/keyFormPasswordGeneratorDefaults.js";
+
+export {
   KeyFormPasswordGeneratorPanel,
   renderKeyFormGeneratedPassword,
   type KeyFormPasswordGeneratorPanelProps,

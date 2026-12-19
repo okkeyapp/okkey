@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import { EFF_LARGE_WORD_LIST } from "./effLargeWordList";
 import { generatePassphrase } from "./passphraseGenerator";
+import { defaultPasswordGeneratorSettings } from "../key-form/keyFormPasswordGeneratorDefaults";
 import {
+  DEFAULT_PASSWORD_GENERATOR_SETTINGS,
   ensurePasswordGeneratorCharset,
   generatePassword,
   getGeneratedPasswordCharKind,
@@ -25,6 +27,31 @@ g.window = {
     length: 0,
   },
 };
+
+describe("password generator defaults", () => {
+  it("enables symbols by default in the shared settings", () => {
+    expect(DEFAULT_PASSWORD_GENERATOR_SETTINGS).toEqual({
+      uppercase: true,
+      lowercase: true,
+      numbers: true,
+      symbols: true,
+    });
+  });
+
+  it("enables symbols by default in the key-form editor settings", () => {
+    expect(defaultPasswordGeneratorSettings).toEqual({
+      uppercase: true,
+      lowercase: true,
+      numbers: true,
+      symbols: true,
+    });
+  });
+
+  it("falls back to symbols enabled when normalizing missing prefs", () => {
+    expect(normalizePasswordGeneratorPreferences(null).symbols).toBe(true);
+    expect(normalizePasswordGeneratorPreferences({}).symbols).toBe(true);
+  });
+});
 
 describe("ensurePasswordGeneratorCharset", () => {
   it("falls back to lowercase when every charset is disabled", () => {

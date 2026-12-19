@@ -3,6 +3,7 @@ import type { AuthService } from "./auth/service.ts";
 import type { RegistrationService } from "./registration/service.ts";
 import type { ApiConfig } from "./config.ts";
 import { effectiveDeploymentMode } from "./deployment-mode.ts";
+import { isEnterpriseModulesEntitlementActive } from "./plan-entitlements.ts";
 import type { DeviceService } from "./device/service.ts";
 import type { DeviceApprovalStatusService } from "./device/approval-status.ts";
 import {
@@ -558,7 +559,7 @@ export function createApiApp(
       currentVersion: config.systemVersion,
       commitSha: config.gitSha,
       releaseTag: config.releaseTag,
-      enterpriseInstalled: config.enterpriseModulesEnabled,
+      enterpriseInstalled: isEnterpriseModulesEntitlementActive(config),
       enterpriseVersion: config.enterpriseVersion,
       enterpriseCommitSha: config.enterpriseGitSha,
       coreFeedUrl: config.updateCoreFeedUrl,
