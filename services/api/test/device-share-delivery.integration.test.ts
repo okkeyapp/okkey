@@ -235,6 +235,17 @@ test("integration: new-to-new approval delivers share B once and deletes the env
   assert.equal(typeof pending.one_time_x25519_public_key, "string");
   assert.equal(typeof pending.one_time_mlkem_public_key, "string");
 
+  // Pending clients poll this before an approver seals a share; must not 404.
+  const waiting = await dispatch(
+    handler,
+    "GET",
+    `/devices/${pendingId}/share-delivery`,
+    pendingSession.accessToken,
+  );
+  assert.equal(waiting.statusCode, 200);
+  assert.equal(waiting.json.share_delivery_envelope, null);
+  assert.equal(waiting.json.expires_at, null);
+
   const tampered = await dispatch(
     handler,
     "POST",
@@ -296,7 +307,9 @@ test("integration: new-to-new approval delivers share B once and deletes the env
     `/devices/${pendingId}/share-delivery`,
     pendingSession.accessToken,
   );
-  assert.equal(gone.statusCode, 404);
+  assert.equal(gone.statusCode, 200);
+  assert.equal(gone.json.share_delivery_envelope, null);
+  assert.equal(gone.json.expires_at, null);
 
   const reused = await dispatch(
     handler,
@@ -534,7 +547,9 @@ test("integration: expired unclaimed share delivery envelope is deleted", async 
     `/devices/${pendingId}/share-delivery`,
     pendingSession.accessToken,
   );
-  assert.equal(fetched.statusCode, 404);
+  assert.equal(fetched.statusCode, 200);
+  assert.equal(fetched.json.share_delivery_envelope, null);
+  assert.equal(fetched.json.expires_at, null);
   const row = await deviceRow(storage, pendingId);
   assert.equal(row?.share_delivery_envelope, null);
   assert.equal(row?.status, "pending");

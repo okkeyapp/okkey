@@ -27,7 +27,7 @@ describe("DemoModeAlert", () => {
     localeState.locale = "en";
   });
 
-  it("renders the English demo warning when demo mode is enabled", () => {
+  it("renders the English demo info alert when demo mode is enabled", () => {
     setPublicDemoConfigForTests({
       status: "enabled",
       config: { email: "demo@example.com", masterPassword: "demo-pass" },
@@ -36,14 +36,16 @@ describe("DemoModeAlert", () => {
 
     render(<DemoModeAlert />);
 
-    expect(screen.getByTestId("auth-demo-alert")).toBeInTheDocument();
+    const alert = screen.getByTestId("auth-demo-alert");
+    expect(alert).toBeInTheDocument();
+    expect(alert.querySelector('[role="alert"]')).toHaveClass("border-primary/30");
     expect(screen.getByText(formatWebMessage("en", "auth.demo.alertTitle"))).toBeInTheDocument();
     expect(screen.getByText(formatWebMessage("en", "auth.demo.alertBody"))).toBeInTheDocument();
     expect(formatWebMessage("en", "auth.demo.alertBody")).toMatch(/public demo/i);
     expect(formatWebMessage("en", "auth.demo.alertBody")).toMatch(/real passwords/i);
   });
 
-  it("renders the Russian demo warning when demo mode is enabled", () => {
+  it("renders the Russian demo info alert when demo mode is enabled", () => {
     setPublicDemoConfigForTests({
       status: "enabled",
       config: { email: "demo@example.com", masterPassword: "demo-pass" },
@@ -52,7 +54,9 @@ describe("DemoModeAlert", () => {
 
     render(<DemoModeAlert />);
 
-    expect(screen.getByTestId("auth-demo-alert")).toBeInTheDocument();
+    const alert = screen.getByTestId("auth-demo-alert");
+    expect(alert).toBeInTheDocument();
+    expect(alert.querySelector('[role="alert"]')).toHaveClass("border-primary/30");
     expect(screen.getByText(formatWebMessage("ru", "auth.demo.alertTitle"))).toBeInTheDocument();
     expect(screen.getByText(formatWebMessage("ru", "auth.demo.alertBody"))).toBeInTheDocument();
     expect(formatWebMessage("ru", "auth.demo.alertBody")).toMatch(/публичн/i);

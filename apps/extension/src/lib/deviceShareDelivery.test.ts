@@ -68,6 +68,50 @@ test("extension register publishes a one-time delivery key", async () => {
   }
 });
 
+test("extension treats a null share-delivery envelope as not ready yet", async () => {
+  const store: Store = {
+    [STORAGE_KEYS.deviceFingerprint]: "fp-1",
+  };
+  const restore = installLocalStorage(store);
+  try {
+    await prepareExtensionShareDelivery(
+      "fp-1",
+      async () => ({
+        x25519PrivateKey: new Uint8Array([1, 2, 3, 4]),
+        x25519PublicKey: new Uint8Array([5, 6, 7, 8]),
+        mlkemPrivateKey: new Uint8Array([9, 9]),
+        mlkemPublicKey: new Uint8Array([8, 8]),
+      }),
+      async () => undefined,
+    );
+    assert.equal(typeof store[STORAGE_KEYS.shareDeliveryKey], "object");
+
+    let confirmed = false;
+    const trusted = await claimExtensionShareDelivery(
+      {
+        async getDeviceShareDelivery() {
+          return { share_delivery_envelope: null, expires_at: null };
+        },
+        async confirmDeviceShareDelivery() {
+          confirmed = true;
+          return { device_id: "dev-1", status: "trusted" as const };
+        },
+      } as never,
+      "fp-1",
+      "dev-1",
+      async () => new Uint8Array(32).fill(3),
+      async () => undefined,
+      "user-1",
+      async () => "hybrid-envelope",
+    );
+    assert.equal(trusted, false);
+    assert.equal(confirmed, false);
+    assert.equal(typeof store[STORAGE_KEYS.shareDeliveryKey], "object");
+  } finally {
+    restore();
+  }
+});
+
 test("extension claims a hybrid share delivery and deletes the one-time key", async () => {
   const store: Store = {
     [STORAGE_KEYS.deviceFingerprint]: "fp-1",
