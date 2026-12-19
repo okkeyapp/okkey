@@ -31,6 +31,9 @@ import { clearPinFailures, isPinLocked, recordPinFailure } from "../../auth/pinR
 import { safeRedirectPath } from "../../auth/safeRedirect";
 import { readVaultDevicePrefs } from "../../auth/vaultDevicePrefs";
 import { readPinUnlockWrap } from "../../auth/vaultDeviceUnlockStore";
+import DemoModeAlert from "../../demo/DemoModeAlert";
+import { getPublicDemoConfigSnapshot } from "../../demo/publicDemoConfig";
+import { usePublicDemoConfig } from "../../demo/usePublicDemoConfig";
 import { useLocale } from "../../locale/LocaleContext";
 
 function AlertErrorIcon(props: SVGProps<SVGSVGElement>) {
@@ -54,6 +57,11 @@ function emptyPinDigits(): string[] {
   return Array.from({ length: PIN_LENGTH }, () => "");
 }
 
+function initialDemoMasterPassword(): string {
+  const demo = getPublicDemoConfigSnapshot();
+  return demo.status === "enabled" ? demo.config.masterPassword : "";
+}
+
 export default function UnlockPasswordPage() {
   const { t } = useLocale();
   const [searchParams] = useSearchParams();
@@ -70,6 +78,8 @@ export default function UnlockPasswordPage() {
     touchActivity,
     deviceTrustStatus,
   } = useAuthVault();
+  const demo = usePublicDemoConfig();
+  const demoEnabled = demo.status === "enabled";
 
   const prefs = readVaultDevicePrefs(userId);
   const [mode, setMode] = useState<UnlockMode>(() => {
@@ -84,7 +94,7 @@ export default function UnlockPasswordPage() {
   const [bioBusy, setBioBusy] = useState(false);
   const [bioError, setBioError] = useState<string | null>(null);
   const [pinDigits, setPinDigits] = useState(emptyPinDigits);
-  const [masterPassword, setMasterPassword] = useState("");
+  const [masterPassword, setMasterPassword] = useState(initialDemoMasterPassword);
   const [showUnlockError, setShowUnlockError] = useState(false);
   const [serverShareError, setServerShareError] = useState(false);
   const [deviceShareError, setDeviceShareError] = useState(false);
@@ -105,6 +115,12 @@ export default function UnlockPasswordPage() {
     const q = searchParams.toString();
     return q ? `${ACCOUNT_RESTORE_PATH}?${q}` : ACCOUNT_RESTORE_PATH;
   }, [searchParams]);
+
+  useEffect(() => {
+    if (demo.status === "enabled") {
+      setMasterPassword(demo.config.masterPassword);
+    }
+  }, [demo]);
 
   useEffect(() => {
     if (!accessToken || !userId || vaultUnlocked) {
@@ -472,7 +488,9 @@ export default function UnlockPasswordPage() {
                 disabled={bioBusy}
                 onClick={() => {
                   setPinDigits(emptyPinDigits());
-                  setMasterPassword("");
+                  if (!demoEnabled) {
+                    setMasterPassword("");
+                  }
                   setShowUnlockError(false);
                   setPinError(null);
                   setMode("master");
@@ -518,7 +536,9 @@ export default function UnlockPasswordPage() {
                   className="okkey-small shrink-0 text-copy-secondary underline decoration-solid underline-offset-2 hover:text-copy-primary"
                   onClick={() => {
                     setPinDigits(emptyPinDigits());
-                    setMasterPassword("");
+                    if (!demoEnabled) {
+                      setMasterPassword("");
+                    }
                     setShowUnlockError(false);
                     setPinError(null);
                     pinAutoSubmitEnabledRef.current = true;
@@ -535,8 +555,11 @@ export default function UnlockPasswordPage() {
               type="password"
               autoComplete="current-password"
               value={masterPassword}
-              disabled={fieldsDisabled}
+              disabled={fieldsDisabled || demoEnabled}
               onChange={(e) => {
+                if (demoEnabled) {
+                  return;
+                }
                 setMasterPassword(e.target.value);
                 setShowUnlockError(false);
                 setServerShareError(false);
@@ -613,6 +636,7 @@ export default function UnlockPasswordPage() {
           </Link>
         </p>
       </form>
+      <DemoModeAlert />
     </AppShellLayout>
   );
 }

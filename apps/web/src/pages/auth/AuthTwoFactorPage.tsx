@@ -27,7 +27,12 @@ function normalizeBackupCodeInput(raw: string): string {
 export default function AuthTwoFactorPage() {
   const { t } = useLocale();
   const navigate = useNavigate();
-  const { authClient, twoFactorAuthStateId, applyAccessTokenResponse } = useAuthVault();
+  const {
+    authClient,
+    twoFactorAuthStateId,
+    applyAccessTokenResponse,
+    clearLoginMasterPasswordForAutoUnlock,
+  } = useAuthVault();
   const [mode, setMode] = useState<CodeMode>("totp");
   const [totpCode, setTotpCode] = useState("");
   const [backupCode, setBackupCode] = useState("");
@@ -39,9 +44,10 @@ export default function AuthTwoFactorPage() {
 
   useEffect(() => {
     if (!twoFactorAuthStateId?.trim()) {
+      clearLoginMasterPasswordForAutoUnlock();
       navigate(AUTH_EMAIL_PATH, { replace: true });
     }
-  }, [twoFactorAuthStateId, navigate]);
+  }, [twoFactorAuthStateId, navigate, clearLoginMasterPasswordForAutoUnlock]);
 
   const submitCode = useCallback(
     async (code: string) => {
@@ -197,6 +203,9 @@ export default function AuthTwoFactorPage() {
           <Link
             to={AUTH_EMAIL_PATH}
             className="okkey-small text-copy-secondary underline decoration-solid underline-offset-2 hover:text-copy-primary"
+            onClick={() => {
+              clearLoginMasterPasswordForAutoUnlock();
+            }}
           >
             {t("auth.otp.differentEmail")}
           </Link>

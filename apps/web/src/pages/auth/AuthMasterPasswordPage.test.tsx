@@ -14,6 +14,9 @@ const {
   applyAccessTokenResponse,
   navigateAfterSession,
   decideTotpEnrollmentOffer,
+  retainLoginMasterPasswordForAutoUnlock,
+  clearLoginMasterPasswordForAutoUnlock,
+  setTwoFactorAuthStateId,
 } = vi.hoisted(() => ({
   loginWithMasterPassword: vi.fn(),
   completeLoginAfterEmailConfirm: vi.fn(),
@@ -21,6 +24,9 @@ const {
   applyAccessTokenResponse: vi.fn(),
   navigateAfterSession: vi.fn(async () => {}),
   decideTotpEnrollmentOffer: vi.fn(),
+  retainLoginMasterPasswordForAutoUnlock: vi.fn(),
+  clearLoginMasterPasswordForAutoUnlock: vi.fn(),
+  setTwoFactorAuthStateId: vi.fn(),
 }));
 
 vi.mock("react-router-dom", async () => {
@@ -41,9 +47,11 @@ vi.mock("../../auth/AuthVaultContext", () => ({
     authClient: { loginWithMasterPassword, completeLoginAfterEmailConfirm },
     pendingEmail: "ada@example.com",
     emailChallengeId: "challenge-1",
-    setTwoFactorAuthStateId: vi.fn(),
+    setTwoFactorAuthStateId,
     applyAccessTokenResponse,
     clearEmailLoginFlow: vi.fn(),
+    retainLoginMasterPasswordForAutoUnlock,
+    clearLoginMasterPasswordForAutoUnlock,
   }),
 }));
 
@@ -102,6 +110,9 @@ describe("AuthMasterPasswordPage", () => {
     applyAccessTokenResponse.mockReset();
     navigateAfterSession.mockClear();
     decideTotpEnrollmentOffer.mockReset();
+    retainLoginMasterPasswordForAutoUnlock.mockReset();
+    clearLoginMasterPasswordForAutoUnlock.mockReset();
+    setTwoFactorAuthStateId.mockReset();
     loginWithMasterPassword.mockResolvedValue({
       authStateId: "state-1",
       userExists: true,
@@ -132,6 +143,52 @@ describe("AuthMasterPasswordPage", () => {
     expect(JSON.stringify(body).includes(masterPassword)).toBe(false);
     expect(completeLoginAfterEmailConfirm).toHaveBeenCalledWith("state-1", "device_check");
     expect(decideTotpEnrollmentOffer).toHaveBeenCalledWith("token-1", "user-1");
+    expect(retainLoginMasterPasswordForAutoUnlock).toHaveBeenCalledWith(masterPassword);
+  });
+
+  it("retains the master password when login continues to 2FA", async () => {
+    loginWithMasterPassword.mockResolvedValue({
+      authStateId: "state-2fa",
+      userExists: true,
+      nextStep: "two_factor",
+    });
+
+    render(
+      <MemoryRouter>
+        <AuthMasterPasswordPage />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText("auth.masterPassword.label"), {
+      target: { value: "correct horse battery" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "auth.masterPassword.submit" }));
+
+    await waitFor(() => {
+      expect(retainLoginMasterPasswordForAutoUnlock).toHaveBeenCalledWith("correct horse battery");
+    });
+    expect(setTwoFactorAuthStateId).toHaveBeenCalledWith("state-2fa");
+    expect(navigate).toHaveBeenCalled();
+    expect(completeLoginAfterEmailConfirm).not.toHaveBeenCalled();
+    expect(clearLoginMasterPasswordForAutoUnlock).not.toHaveBeenCalled();
+  });
+
+  it("clears a retained password when login fails", async () => {
+    loginWithMasterPassword.mockRejectedValue(new Error("nope"));
+
+    render(
+      <MemoryRouter>
+        <AuthMasterPasswordPage />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText("auth.masterPassword.label"), {
+      target: { value: "correct horse battery" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "auth.masterPassword.submit" }));
+
+    await waitFor(() => {
+      expect(clearLoginMasterPasswordForAutoUnlock).toHaveBeenCalled();
+    });
+    expect(retainLoginMasterPasswordForAutoUnlock).not.toHaveBeenCalled();
   });
 
   it("shows the authenticator offer when enrollment is allowed", async () => {
