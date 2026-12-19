@@ -2,8 +2,16 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetPublicDemoConfigCache,
+  setPublicDemoConfigForTests,
+} from "../../demo/publicDemoConfig";
+
 const tryUnlockWithMasterPassword = vi.hoisted(() =>
-  vi.fn(async () => ({ ok: false as const, reason: "rejected" as const })),
+  vi.fn(async (): Promise<{ ok: true } | { ok: false; reason: "rejected" }> => ({
+    ok: false,
+    reason: "rejected",
+  })),
 );
 
 const prefsState = vi.hoisted(() => ({
@@ -88,6 +96,8 @@ describe("UnlockPasswordPage master password", () => {
     tryUnlockWithMasterPassword.mockResolvedValue({ ok: false, reason: "rejected" });
     clearMasterPasswordFailures("42");
     clearPinFailures("42");
+    resetPublicDemoConfigCache();
+    setPublicDemoConfigForTests({ status: "disabled" });
   });
 
   it("shows an incorrect-password error after one wrong attempt and keeps retry available", async () => {
@@ -135,6 +145,48 @@ describe("UnlockPasswordPage master password", () => {
     const link = await screen.findByRole("link", { name: "unlock.forgotPassword" });
     expect(link.getAttribute("href")).toBe("/account/restore");
   });
+
+  it("pre-fills and disables the master password when demo mode is enabled", async () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-master-pass" },
+    });
+    tryUnlockWithMasterPassword.mockResolvedValue({ ok: true });
+
+    render(
+      <MemoryRouter>
+        <UnlockPasswordPage />
+      </MemoryRouter>,
+    );
+
+    const input = (await screen.findByLabelText("unlock.masterPassword")) as HTMLInputElement;
+    expect(input.value).toBe("demo-master-pass");
+    expect(input).toBeDisabled();
+    const demoAlert = screen.getByTestId("auth-demo-alert");
+    expect(demoAlert).toBeInTheDocument();
+    expect(demoAlert).toHaveClass("mt-4", "w-full");
+    expect(demoAlert.textContent ?? "").not.toContain("demo-master-pass");
+    const form = demoAlert.previousElementSibling;
+    expect(form?.tagName).toBe("FORM");
+
+    fireEvent.click(screen.getByRole("button", { name: "unlock.submit" }));
+    await waitFor(() => {
+      expect(tryUnlockWithMasterPassword).toHaveBeenCalledWith("demo-master-pass");
+    });
+  });
+
+  it("keeps the master password editable with no demo alert when demo is disabled", async () => {
+    render(
+      <MemoryRouter>
+        <UnlockPasswordPage />
+      </MemoryRouter>,
+    );
+
+    const input = (await screen.findByLabelText("unlock.masterPassword")) as HTMLInputElement;
+    expect(input.value).toBe("");
+    expect(input).not.toBeDisabled();
+    expect(screen.queryByTestId("auth-demo-alert")).not.toBeInTheDocument();
+  });
 });
 
 describe("UnlockPasswordPage PIN unlock", () => {
@@ -153,6 +205,8 @@ describe("UnlockPasswordPage PIN unlock", () => {
     });
     clearMasterPasswordFailures("42");
     clearPinFailures("42");
+    resetPublicDemoConfigCache();
+    setPublicDemoConfigForTests({ status: "disabled" });
   });
 
   it("locks PIN after five wrong attempts and still allows master-password unlock", async () => {
@@ -194,6 +248,39 @@ describe("UnlockPasswordPage PIN unlock", () => {
     fireEvent.click(screen.getByRole("button", { name: "unlock.submit" }));
     await waitFor(() => {
       expect(tryUnlockWithMasterPassword).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("keeps the demo master password when switching between PIN and password modes", async () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-master-pass" },
+    });
+    tryUnlockWithMasterPassword.mockResolvedValue({ ok: true });
+
+    render(
+      <MemoryRouter>
+        <UnlockPasswordPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("unlock.pin")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "unlock.useMasterPassword" }));
+
+    const input = (await screen.findByLabelText("unlock.masterPassword")) as HTMLInputElement;
+    expect(input.value).toBe("demo-master-pass");
+    expect(input).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "unlock.usePin" }));
+    expect(await screen.findByText("unlock.pin")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "unlock.useMasterPassword" }));
+    const again = (await screen.findByLabelText("unlock.masterPassword")) as HTMLInputElement;
+    expect(again.value).toBe("demo-master-pass");
+
+    fireEvent.click(screen.getByRole("button", { name: "unlock.submit" }));
+    await waitFor(() => {
+      expect(tryUnlockWithMasterPassword).toHaveBeenCalledWith("demo-master-pass");
     });
   });
 });
