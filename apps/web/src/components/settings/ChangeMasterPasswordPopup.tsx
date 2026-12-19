@@ -6,6 +6,8 @@ import {
 import { Alert, AlertDescription, AlertTitle, Button, Input, Popup } from "@okkey/ui";
 import { useId, useState } from "react";
 
+import { useDemoModeEnabled } from "../../demo/useDemoModeEnabled";
+
 type ChangeMasterPasswordPopupProps = {
   open: boolean;
   submitting?: boolean;
@@ -24,6 +26,8 @@ export default function ChangeMasterPasswordPopup({
   onSubmit,
 }: ChangeMasterPasswordPopupProps) {
   const formId = useId();
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -46,7 +50,9 @@ export default function ChangeMasterPasswordPopup({
 
   const newPasswordTooShort =
     newPassword.length > 0 && !masterPasswordMeetsNewPasswordPolicy(newPassword);
+  const fieldsLocked = submitting || demoEnabled;
   const canSubmit =
+    !demoEnabled &&
     oldPassword.length > 0 &&
     masterPasswordMeetsNewPasswordPolicy(newPassword) &&
     confirmPassword.length > 0 &&
@@ -67,7 +73,7 @@ export default function ChangeMasterPasswordPopup({
           <Button type="button" variant="outline" onClick={handleClose} disabled={submitting}>
             {t("web.newItemPopup.cancel")}
           </Button>
-          <Button type="submit" form={formId} disabled={!canSubmit}>
+          <Button type="submit" form={formId} disabled={!canSubmit} data-testid="change-master-password-submit">
             {t("web.settingsPopup.vault.changePassword.submit")}
           </Button>
         </>
@@ -100,6 +106,12 @@ export default function ChangeMasterPasswordPopup({
         <p className="w-full text-sm leading-5 text-muted-foreground">
           {t("web.settingsPopup.vault.changePassword.description")}
         </p>
+        {demoEnabled ? (
+          <Alert variant="info" data-testid="change-master-password-demo-hint">
+            <AlertTitle>{t("auth.demo.alertTitle")}</AlertTitle>
+            <AlertDescription>{demoHint}</AlertDescription>
+          </Alert>
+        ) : null}
         {errorMessage || localError ? (
           <Alert variant="error">
             <AlertTitle>{t("unlock.errorTitle")}</AlertTitle>
@@ -112,7 +124,7 @@ export default function ChangeMasterPasswordPopup({
             type="password"
             className="font-normal"
             value={oldPassword}
-            disabled={submitting}
+            disabled={fieldsLocked}
             autoFocus
             autoComplete="current-password"
             onChange={(event) => setOldPassword(event.target.value)}
@@ -124,7 +136,7 @@ export default function ChangeMasterPasswordPopup({
             type="password"
             className="font-normal"
             value={newPassword}
-            disabled={submitting}
+            disabled={fieldsLocked}
             autoComplete="new-password"
             aria-invalid={newPasswordTooShort || undefined}
             onChange={(event) => {
@@ -146,7 +158,7 @@ export default function ChangeMasterPasswordPopup({
             type="password"
             className="font-normal"
             value={confirmPassword}
-            disabled={submitting}
+            disabled={fieldsLocked}
             autoComplete="new-password"
             onChange={(event) => setConfirmPassword(event.target.value)}
           />

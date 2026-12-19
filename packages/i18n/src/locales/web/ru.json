@@ -1704,6 +1704,7 @@
   "auth.email.errorBadResponse": "Пришёл ответ не в формате JSON. Проверьте, что базовый URL API указывает на API, а не на веб-приложение.",
   "auth.demo.alertTitle": "Публичное демо",
   "auth.demo.alertBody": "Поля email и мастер-пароля уже предзаполнены - просто нажмите кнопку входа. Это публичное демо, не вводите и не сохраняйте свои реальные пароли.",
+  "web.demo.actionUnavailable": "Это действие недоступно в режиме публичного демо.",
   "auth.otp.errorInvalid": "Неверный код. Попробуйте снова.",
   "auth.otp.attemptsLeft": "Осталось попыток: {n}",
   "auth.otp.resendCountdownAria": "Повторная отправка через {seconds} с",

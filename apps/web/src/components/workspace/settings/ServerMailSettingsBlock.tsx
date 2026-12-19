@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuthenticatedCoreClient } from "../../../auth/AuthVaultContext";
+import { useDemoModeEnabled } from "../../../demo/useDemoModeEnabled";
 import { runSaveWithToast } from "../../../lib/saveWithToast";
 import { smtpTestErrorKind, smtpTestErrorMessageKey } from "../../../lib/smtpTestErrors";
 
@@ -110,6 +111,8 @@ export default function ServerMailSettingsBlock({
   t,
   canPut = true,
 }: ServerMailSettingsBlockProps) {
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const core = useAuthenticatedCoreClient();
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const focusPasswordOnOpenRef = useRef(false);
@@ -248,7 +251,7 @@ export default function ServerMailSettingsBlock({
   }
 
   async function handleTestEmail() {
-    if (!core || testing || saving || !canPut) {
+    if (!core || testing || saving || !canPut || demoEnabled) {
       return;
     }
     const parsedPort = parsePortOrError();
@@ -293,7 +296,7 @@ export default function ServerMailSettingsBlock({
   }
 
   async function handleSaveAnyway() {
-    if (!core || testing || saving || !canPut) {
+    if (!core || testing || saving || !canPut || demoEnabled) {
       return;
     }
     const parsedPort = parsePortOrError();
@@ -318,7 +321,7 @@ export default function ServerMailSettingsBlock({
   }
 
   const busy = saving || testing;
-  const fieldsDisabled = !canPut || busy;
+  const fieldsDisabled = !canPut || busy || demoEnabled;
   const showPasswordField = editingPassword || passwordUnreadable || !passwordSet;
 
   return (
@@ -330,6 +333,11 @@ export default function ServerMailSettingsBlock({
         <p className="text-sm leading-5 text-muted-foreground">
           {t("web.workspaceSettings.serverMail.caption")}
         </p>
+        {demoEnabled ? (
+          <p className="text-sm text-muted-foreground" data-testid="server-mail-demo-hint">
+            {demoHint}
+          </p>
+        ) : null}
         {!loading && !loadError ? (
           <Alert
             variant={smtpActive ? "info" : "error"}
