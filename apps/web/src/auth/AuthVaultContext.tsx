@@ -84,6 +84,14 @@ import {
 } from "./localProfileStorage";
 import { normalizeAccountProfileWire } from "./normalizeAccountProfileWire";
 import {
+  clearPendingLoginMasterPassword,
+  hasPendingLoginMasterPassword,
+  retainPendingLoginMasterPassword,
+  subscribePendingLoginMasterPassword,
+  takePendingLoginMasterPassword,
+} from "./pendingLoginMasterPassword";
+import { decidePostLoginAutoUnlock } from "./postLoginAutoUnlock";
+import {
   clearStoredSession,
   readStoredSession,
   writeStoredSession,
@@ -162,6 +170,19 @@ export type AuthVaultContextValue = {
   saveVaultBundle: (bundle: StoredVaultBundle) => void;
   updateLocalProfile: (patch: { email?: string; firstName?: string | null; lastName?: string | null }) => void;
   tryUnlockWithMasterPassword: (masterPassword: string) => Promise<MasterPasswordUnlockResult>;
+  /**
+   * Keep the master password in RAM across login completion (including 2FA) so a
+   * trusted device can unlock without prompting again. Never persists.
+   */
+  retainLoginMasterPasswordForAutoUnlock: (masterPassword: string) => void;
+  /** Wipe any retained login master password (cancel, pending device, errors). */
+  clearLoginMasterPasswordForAutoUnlock: () => void;
+  /**
+   * True while a post-login auto-unlock is waiting on device trust / bundle load
+   * or an unlock attempt is in flight. Protected routes should keep showing a
+   * spinner instead of bouncing to `/account/lock`.
+   */
+  postLoginVaultUnlockPending: boolean;
   /** Server or local key format says this build must be updated. */
   clientUpgradeRequired: boolean;
   /** Re-fetch A+B from server when local vault bundle is missing (trusted device). */
@@ -431,6 +452,10 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
   accessTokenRef.current = accessToken;
 
   const [vaultUnlockBootstrapLoading, setVaultUnlockBootstrapLoading] = useState(false);
+  const [postLoginVaultUnlockPending, setPostLoginVaultUnlockPending] = useState(
+    () => hasPendingLoginMasterPassword(),
+  );
+  const postLoginUnlockAttemptRef = useRef(0);
   const [deviceTrustStatus, setDeviceTrustStatus] = useState<DeviceTrustStatus | "idle">("idle");
   const [deviceApprovalWatch, setDeviceApprovalWatch] = useState(
     () => readDeviceApprovalStatus() !== null,
@@ -712,10 +737,30 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearEmailLoginFlow = useCallback(() => {
+    clearPendingLoginMasterPassword();
+    setPostLoginVaultUnlockPending(false);
     setPendingEmail(null);
     setEmailChallengeId(null);
     setEmailResendAvailableAt(null);
     setEmailDeliverable(null);
+  }, []);
+
+  const retainLoginMasterPasswordForAutoUnlock = useCallback((masterPassword: string) => {
+    retainPendingLoginMasterPassword(masterPassword);
+    setPostLoginVaultUnlockPending(true);
+  }, []);
+
+  const clearLoginMasterPasswordForAutoUnlock = useCallback(() => {
+    clearPendingLoginMasterPassword();
+    setPostLoginVaultUnlockPending(false);
+  }, []);
+
+  useEffect(() => {
+    return subscribePendingLoginMasterPassword(() => {
+      setPostLoginVaultUnlockPending(
+        hasPendingLoginMasterPassword() || postLoginUnlockAttemptRef.current > 0,
+      );
+    });
   }, []);
 
   const applyAccessTokenResponse = useCallback((dto: AccessTokenResponseDto) => {
@@ -760,6 +805,9 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
     clearVaultBundleSessionMirror();
     clearPendingVaultBundle();
     clearBoundDeviceSession();
+    clearPendingLoginMasterPassword();
+    postLoginUnlockAttemptRef.current = 0;
+    setPostLoginVaultUnlockPending(false);
     setAccessToken(null);
     setUserId(null);
     vaultUnlockedRef.current = false;
@@ -1000,6 +1048,64 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       if (salt) wipeBytes(salt);
     }
   }, [upgradeMlDsaIdentity]);
+
+  useEffect(() => {
+    if (!postLoginVaultUnlockPending) {
+      return;
+    }
+    const decision = decidePostLoginAutoUnlock({
+      hasPendingPassword: hasPendingLoginMasterPassword(),
+      unlockAttemptInFlight: postLoginUnlockAttemptRef.current > 0,
+      accessToken,
+      userId,
+      deviceTrustStatus,
+      vaultUnlocked,
+      vaultUnlockBootstrapLoading,
+    });
+    if (decision === "wait" || decision === "noop") {
+      return;
+    }
+    if (decision === "wipe") {
+      // Manual approval / blocked / error / already unlocked: never keep the password.
+      clearLoginMasterPasswordForAutoUnlock();
+      return;
+    }
+
+    const password = takePendingLoginMasterPassword();
+    if (!password) {
+      setPostLoginVaultUnlockPending(false);
+      return;
+    }
+
+    const attemptId = postLoginUnlockAttemptRef.current + 1;
+    postLoginUnlockAttemptRef.current = attemptId;
+    setPostLoginVaultUnlockPending(true);
+
+    // Once the password is taken, always finish the attempt and clear the pending
+    // flag — do not abort on effect re-runs (would drop the only copy of the secret).
+    void (async () => {
+      try {
+        if (!userId || !readVaultBundle(userId)) {
+          return;
+        }
+        await tryUnlockWithMasterPassword(password);
+      } finally {
+        if (postLoginUnlockAttemptRef.current === attemptId) {
+          postLoginUnlockAttemptRef.current = 0;
+          setPostLoginVaultUnlockPending(false);
+        }
+      }
+    })();
+  }, [
+    accessToken,
+    userId,
+    deviceTrustStatus,
+    vaultUnlockBootstrapLoading,
+    vaultUnlocked,
+    postLoginVaultUnlockPending,
+    clearLoginMasterPasswordForAutoUnlock,
+    tryUnlockWithMasterPassword,
+  ]);
 
   const applyUnlockedSecrets = useCallback(
     (nextVaultKey: Uint8Array, nextShareC: Uint8Array) => {
@@ -1633,6 +1739,9 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       saveVaultBundle,
       updateLocalProfile,
       tryUnlockWithMasterPassword,
+      retainLoginMasterPasswordForAutoUnlock,
+      clearLoginMasterPasswordForAutoUnlock,
+      postLoginVaultUnlockPending,
       clientUpgradeRequired,
       ensureVaultBundleForUnlock,
       applyUnlockedSecrets,
@@ -1679,6 +1788,9 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       saveVaultBundle,
       updateLocalProfile,
       tryUnlockWithMasterPassword,
+      retainLoginMasterPasswordForAutoUnlock,
+      clearLoginMasterPasswordForAutoUnlock,
+      postLoginVaultUnlockPending,
       clientUpgradeRequired,
       ensureVaultBundleForUnlock,
       applyUnlockedSecrets,
