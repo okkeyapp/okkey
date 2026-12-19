@@ -186,7 +186,12 @@ describe("AuthMasterPasswordPage", () => {
     const input = screen.getByLabelText("auth.masterPassword.label") as HTMLInputElement;
     expect(input.value).toBe("demo-master-pass");
     expect(input).toBeDisabled();
-    expect(screen.getByTestId("auth-demo-alert")).toBeInTheDocument();
+    const demoAlert = screen.getByTestId("auth-demo-alert");
+    expect(demoAlert).toBeInTheDocument();
+    expect(demoAlert).toHaveClass("mt-4", "w-full");
+    expect(demoAlert.className).not.toMatch(/\bfixed\b/);
+    const form = demoAlert.previousElementSibling;
+    expect(form?.tagName).toBe("FORM");
 
     fireEvent.click(screen.getByRole("button", { name: "auth.masterPassword.submit" }));
 
