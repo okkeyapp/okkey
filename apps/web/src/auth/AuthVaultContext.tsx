@@ -1,4 +1,3 @@
-import { isWebLocale } from "@okkey/i18n";
 import {
   MASTER_PASSWORD_POLICY_VERSION,
   masterPasswordMeetsNewPasswordPolicy,
@@ -100,8 +99,6 @@ import {
   readInitialTabVaultSession,
   vaultIdleExceeded,
 } from "./vaultUnlockSessionStorage";
-import { useLocale } from "../locale/LocaleContext";
-
 export const DEFAULT_IDLE_MS = DEFAULT_VAULT_IDLE_LOCK_MS;
 
 export type MasterPasswordUnlockResult =
@@ -390,7 +387,6 @@ function VaultIdleLockBridge({
 export function AuthVaultProvider({ children }: { children: ReactNode }) {
   const publicApi = useMemo(() => createPublicApiClient(), []);
   const authClient = useMemo(() => createAuthSdk(publicApi), [publicApi]);
-  const { setLocale } = useLocale();
 
   const [accessToken, setAccessToken] = useState<string | null>(() => readStoredSession()?.access_token ?? null);
   const [userId, setUserId] = useState<string | null>(() => readStoredSession()?.user_id ?? null);
@@ -657,10 +653,9 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
         if (!dto) {
           return;
         }
-        // Locale from account profile must apply before Settings opens (clear-cache → login).
-        if (isWebLocale(dto.locale)) {
-          setLocale(dto.locale);
-        }
+        // Keep the visitor's active UI locale (browser-detected or explicitly chosen).
+        // Account profile locale must not overwrite it during login / device approval /
+        // unlock — shared demo accounts often store locale "en".
         // Idle lock is device-local; migrate former server value once if unset on this device.
         const prefs = readVaultDevicePrefs(userId);
         if (typeof prefs.idleLockSeconds === "number" && Number.isFinite(prefs.idleLockSeconds)) {
@@ -691,7 +686,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [accessToken, userId, deviceTrustStatus, setLocale]);
+  }, [accessToken, userId, deviceTrustStatus]);
 
   // Prefer already-migrated local idle prefs as soon as userId is known (before profile fetch).
   useEffect(() => {

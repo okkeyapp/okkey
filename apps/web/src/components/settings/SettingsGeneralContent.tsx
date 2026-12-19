@@ -12,7 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okkey/ui";
-import { getWebLocaleNativeName, READY_WEB_LOCALES, type WebLocale, type WebMessageValues, isWebLocale } from "@okkey/i18n";
+import { getWebLocaleNativeName, READY_WEB_LOCALES, type WebLocale, type WebMessageValues } from "@okkey/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -118,10 +118,9 @@ export default function SettingsGeneralContent({ t }: SettingsGeneralContentProp
     }
     const savedRegion = normalizeRegionCode(cachedProfile.billing_region);
     setRegion(savedRegion ?? detectBrowserRegion());
-    if (isWebLocale(cachedProfile.locale)) {
-      setLocale(cachedProfile.locale);
-    }
-  }, [cachedProfile, setLocale]);
+    // Do not apply account profile locale here — preserve the visitor's active UI
+    // locale (browser or explicit choice). Locale changes go through updateLocale.
+  }, [cachedProfile]);
 
   useEffect(() => {
     if (!core || (!firstNameDirtyRef.current && !lastNameDirtyRef.current)) {
