@@ -541,8 +541,8 @@ export interface WorkspaceRecord {
 }
 
 /**
- * `workspaces.monitoring_card_settings` is left in place for optional modules.
- * Core does not select or update that column.
+ * `workspaces.monitoring_card_settings` is read and written only by
+ * `monitoring/repository.ts` (card-settings API), not by the workspace row mapper.
  */
 const WORKSPACE_SELECT_COLUMNS =
   "id, name, owner_id, plan_tier, plan_custom_override, plan_feature_overrides, deleted_items_retention_days, allowed_file_extensions, max_file_size_mb, files_in_items_enabled, capsule_policies, tile_color, logo_vault_id, logo_attachment_id, logo_key_version, logo_updated_at, client_settings_key_version, client_settings_ciphertext, plan_change_request_sent_at, created_at, updated_at";

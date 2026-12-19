@@ -3,6 +3,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetPublicDemoConfigCache,
+  setPublicDemoConfigForTests,
+} from "../demo/publicDemoConfig";
 import SystemUpdateSidebarButton from "./SystemUpdateSidebarButton";
 import { SYSTEM_UPDATE_POPUP_ID } from "../routes/popupQuery";
 import { setBackendDeploymentMode } from "../workspace/planEntitlements";
@@ -112,6 +116,8 @@ function renderButton(initialEntry = "/items") {
 
 describe("system update version button", () => {
   beforeEach(() => {
+    resetPublicDemoConfigCache();
+    setPublicDemoConfigForTests({ status: "disabled" });
     fetchMock.mockReset();
     installMemoryStorage();
     status.currentVersion = "1.0.0-beta.3";
@@ -319,5 +325,24 @@ describe("system update version button", () => {
     renderButton();
     expect(screen.queryByTestId("system-update-version")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not mark updates as seen when public demo mode is enabled", async () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-pass" },
+    });
+    const { search } = renderButton();
+
+    fireEvent.click(await screen.findByTestId("system-update-version"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(search.current).toBe(`?popup=${SYSTEM_UPDATE_POPUP_ID}`);
+    await waitFor(() => {
+      expect(screen.getByTestId("system-update-demo-hint")).toBeInTheDocument();
+    });
+    expect(window.localStorage.getItem("okkey.systemUpdate.seen")).toBeNull();
+    expect(
+      fetchMock.mock.calls.some((call) => String(call[0]).endsWith("/system/updates/seen")),
+    ).toBe(false);
   });
 });

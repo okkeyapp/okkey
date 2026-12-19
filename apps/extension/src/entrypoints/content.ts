@@ -51,6 +51,7 @@ import {
   isSaveOfferFormType,
   isUsernameGeneratorField,
   resolveAutofillQueryFormType,
+  shouldAutoExpandRegisterPasswordGenerator,
   shouldOpenPasswordGenerator,
   type AutofillFormType,
 } from "../lib/autofillFormDetect";
@@ -3041,11 +3042,28 @@ export default defineContentScript({
         hideOverlay();
         return;
       }
-      // Register password/username generators must open even after a personal_data fill
+      // Register password generators must open even after a personal_data fill
       // (suggestionsListSuppressed only blocks vault suggestion lists, not generators).
-      if (maybeOpenRegisterGenerator(input, formType)) {
-        toggleVaultStatus = "ready";
-        return;
+      // Empty field → auto-expand; non-empty (typed or after insert) → toggle only.
+      // Manual toggle click still opens via onToggleClick → maybeOpenRegisterGenerator.
+      if (shouldAutoExpandRegisterPasswordGenerator(input.value)) {
+        if (maybeOpenRegisterGenerator(input, formType)) {
+          toggleVaultStatus = "ready";
+          return;
+        }
+      } else {
+        const kind = resolveAutofillKindForElement(
+          input,
+          `${location.pathname}${location.search}`,
+        );
+        if (kind !== "otp" && shouldOpenPasswordGenerator(formType, kind, input)) {
+          toggleVaultStatus = "ready";
+          listOpen = false;
+          overlayMode = "hidden";
+          generatorState = null;
+          await paintOverlay({ showToggleOnly: true });
+          return;
+        }
       }
       // After Okkey fill: keep the toggle, do not auto-open the list until clear/toggle.
       if (suggestionsListSuppressed()) {

@@ -92,8 +92,6 @@ const UNREGISTERED: ReadonlyArray<readonly [string, string]> = [
   ["GET", `/workspaces/${WORKSPACE_ID}/monitoring`],
   ["PATCH", `/workspaces/${WORKSPACE_ID}/monitoring`],
   ["PUT", `/workspaces/${WORKSPACE_ID}/monitoring`],
-  ["GET", `/workspaces/${WORKSPACE_ID}/monitoring/card-settings`],
-  ["PATCH", `/workspaces/${WORKSPACE_ID}/monitoring/card-settings`],
   ["POST", `/workspaces/${WORKSPACE_ID}/monitoring/hibp`],
   ["POST", `/workspaces/${WORKSPACE_ID}/roles`],
   ["PUT", `/workspaces/${WORKSPACE_ID}/roles/${ROLE_ID}`],

@@ -70,10 +70,10 @@ test("parse: false / 0 / no / none → not requested", () => {
 });
 
 test("parse: known comma list → requested with features", () => {
-  const parsed = parseEnterpriseModulesEnv("customWorkspaceRoles,monitoring");
+  const parsed = parseEnterpriseModulesEnv("customWorkspaceRoles,auditLog");
   assert.equal(parsed.kind, "allowlist");
   if (parsed.kind === "allowlist") {
-    assert.deepEqual([...parsed.features], ["customWorkspaceRoles", "monitoring"]);
+    assert.deepEqual([...parsed.features], ["customWorkspaceRoles", "auditLog"]);
     assert.deepEqual([...parsed.unknownTokens], []);
   }
   assert.equal(isEnterpriseModulesRequested(parsed), true);
@@ -99,13 +99,22 @@ test("parse: unknown tokens only → not requested, tokens collected", () => {
 });
 
 test("parse: mixed known + unknown → requested, unknowns collected, no extras", () => {
-  const parsed = parseEnterpriseModulesEnv("customWorkspaceRoles,bogus,monitoring,bogus");
+  const parsed = parseEnterpriseModulesEnv("customWorkspaceRoles,bogus,auditLog,bogus");
   assert.equal(parsed.kind, "allowlist");
   if (parsed.kind === "allowlist") {
-    assert.deepEqual([...parsed.features], ["customWorkspaceRoles", "monitoring"]);
+    assert.deepEqual([...parsed.features], ["customWorkspaceRoles", "auditLog"]);
     assert.deepEqual([...parsed.unknownTokens], ["bogus"]);
   }
   assert.equal(isEnterpriseModulesRequested(parsed), true);
+});
+
+test("parse: monitoring is a Core feature, not an enterprise module id", () => {
+  const parsed = parseEnterpriseModulesEnv("customWorkspaceRoles,monitoring");
+  assert.equal(parsed.kind, "allowlist");
+  if (parsed.kind === "allowlist") {
+    assert.deepEqual([...parsed.features], ["customWorkspaceRoles"]);
+    assert.deepEqual([...parsed.unknownTokens], ["monitoring"]);
+  }
 });
 
 test("loadConfig: ENTERPRISE_MODULES=all loads plugin when path loadable", async () => {

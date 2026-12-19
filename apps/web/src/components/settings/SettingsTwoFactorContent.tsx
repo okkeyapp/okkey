@@ -16,6 +16,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuthenticatedCoreClient } from "../../auth/AuthVaultContext";
+import DemoDisabledControl from "../../demo/DemoDisabledControl";
+import { useDemoModeEnabled } from "../../demo/useDemoModeEnabled";
 import { calendarDaysBetween } from "../../lib/calendarDaysBetween";
 import { useLocale } from "../../locale/LocaleContext";
 import {
@@ -89,6 +91,8 @@ function formatBackupCodesGeneratedAt(
 
 export default function SettingsTwoFactorContent({ t }: SettingsTwoFactorContentProps) {
   const { locale } = useLocale();
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const core = useAuthenticatedCoreClient();
   const auth = useMemo(
     () => (core ? new AuthClient(core.getHttpClient()) : null),
@@ -148,7 +152,7 @@ export default function SettingsTwoFactorContent({ t }: SettingsTwoFactorContent
   // Mutations update cache via setStatus; no separate reload needed.
 
   const startEnrollment = useCallback(async () => {
-    if (!auth) {
+    if (!auth || demoEnabled) {
       return;
     }
     setEnrollOpen(true);
@@ -163,10 +167,10 @@ export default function SettingsTwoFactorContent({ t }: SettingsTwoFactorContent
     } finally {
       setLoadingEnrollment(false);
     }
-  }, [auth, t]);
+  }, [auth, demoEnabled, t]);
 
   function handleSwitchChange(checked: boolean) {
-    if (!auth || loading) {
+    if (!auth || loading || demoEnabled) {
       return;
     }
     if (checked) {
@@ -333,13 +337,16 @@ export default function SettingsTwoFactorContent({ t }: SettingsTwoFactorContent
         {loading ? (
           <div className="h-6 w-11 shrink-0" aria-hidden />
         ) : (
-          <Switch
-            size="lg"
-            checked={switchChecked}
-            disabled={!auth}
-            onCheckedChange={handleSwitchChange}
-            aria-label={t("web.settingsPopup.twoFactor.authenticator.label")}
-          />
+          <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
+            <Switch
+              size="lg"
+              checked={switchChecked}
+              disabled={!auth || demoEnabled}
+              onCheckedChange={handleSwitchChange}
+              aria-label={t("web.settingsPopup.twoFactor.authenticator.label")}
+              data-testid="settings-totp-switch"
+            />
+          </DemoDisabledControl>
         )}
       </SettingsRow>
 

@@ -82,7 +82,7 @@ export const PLAN_LICENSE_LAPSED_MESSAGE =
  * Features that belong to installed enterprise modules.
  * When a license check marks the edition lapsed they stay readable and deletable,
  * and writes are rejected. Core FREE features (shared vaults, files on self-host, capsules,
- * member seats) are not in this set. `workspaces.plan_tier` does not select that state.
+ * member seats, password monitoring) are not in this set. `workspaces.plan_tier` does not select that state.
  */
 export const ENTERPRISE_MODULE_FEATURES = [
   "capsuleAccessSettings",
@@ -90,7 +90,6 @@ export const ENTERPRISE_MODULE_FEATURES = [
   "customWorkspaceProfiles",
   "accountRecovery",
   "trustedContacts",
-  "monitoring",
   "auditLog",
 ] as const satisfies readonly PlanFeature[];
 
@@ -119,7 +118,6 @@ export const SAAS_PAID_FEATURES = [
   "trustedContacts",
   "filesInItems",
   "filesInCapsules",
-  "monitoring",
   "auditLog",
 ] as const satisfies readonly PlanFeature[];
 
@@ -301,7 +299,7 @@ const FREE_FEATURES = {
   trustedContacts: false,
   filesInItems: false,
   filesInCapsules: false,
-  monitoring: false,
+  monitoring: true,
   storageQuotas: true,
   auditLog: false,
 } as const satisfies Record<PlanFeature, boolean>;
@@ -313,7 +311,6 @@ const PREMIUM_FEATURES = {
   trustedContacts: true,
   filesInItems: true,
   filesInCapsules: true,
-  monitoring: true,
   storageQuotas: true,
 } as const satisfies Record<PlanFeature, boolean>;
 
@@ -329,8 +326,10 @@ const BUSINESS_FEATURES = {
  * New catalog tiers or features = matrix cells only; call sites stay on {@link hasPlanFeature}.
  *
  * - FREE: capsules (text and item), shared vaults, additional members (within quota),
- *   and storage quotas on SaaS. No files in items or capsules on SaaS, no monitoring /
- *   recovery / badge, no custom roles, profiles, or capsule access settings.
+ *   password monitoring, and storage quotas on SaaS. No files in items or capsules on SaaS,
+ *   no recovery / badge, no custom roles, profiles, or capsule access settings.
+ *   Monitoring is a Core feature: it is granted on SaaS FREE and self-hosted FREE without
+ *   optional modules or a license, and a license lapse does not soft-lock it.
  * - Self-hosted modules off → FREE matrix plus {@link SELF_HOSTED_FREE_EXTRA}
  *   (`filesInItems`, `filesInCapsules`) and {@link SELF_HOSTED_FREE_QUOTA_OVERRIDES},
  *   with `storageQuotas` forced off, for every stored `plan_tier`.
@@ -339,7 +338,7 @@ const BUSINESS_FEATURES = {
  *   independently of verification; enterprise-module features then use
  *   {@link PlanFeatureAccess} `"lapsed"` (reads allowed, writes soft-locked). Storage ceilings stay
  *   off for every self-hosted tier.
- * - PREMIUM: FREE plus files in items and capsules, monitoring, recovery, trusted contacts,
+ * - PREMIUM: FREE plus files in items and capsules, recovery, trusted contacts,
  *   and the paid badge.
  * - TEAM / ENTERPRISE: PREMIUM plus capsule access settings, custom roles, and custom profiles.
  *   ENTERPRISE member and shared-vault quotas are unlimited; attachment storage numbers stay on the catalog.
@@ -357,6 +356,7 @@ export const PLAN_FEATURE_MATRIX: Record<PlanTier, Record<PlanFeature, boolean>>
  * Features kept on self-hosted FREE (modules off), while SaaS FREE stays on the catalog matrix.
  * Item attachments and capsule files stay PREMIUM+ on SaaS only.
  * Capsule text and item types stay available on every tier, including SaaS FREE.
+ * Password monitoring is already on in the FREE matrix, so it needs no entry here.
  */
 export const SELF_HOSTED_FREE_EXTRA: Readonly<Partial<Record<PlanFeature, boolean>>> = {
   filesInItems: true,

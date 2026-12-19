@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetPublicDemoConfigCache,
+  setPublicDemoConfigForTests,
+} from "../../../demo/publicDemoConfig";
 import ServerMailSettingsBlock from "./ServerMailSettingsBlock";
 
 const coreMock = vi.hoisted(() => ({
@@ -45,6 +49,8 @@ function mailResponse(overrides: Record<string, unknown> = {}) {
 
 describe("ServerMailSettingsBlock", () => {
   beforeEach(() => {
+    resetPublicDemoConfigCache();
+    setPublicDemoConfigForTests({ status: "disabled" });
     coreMock.getServerMailSettings.mockReset();
     coreMock.updateServerMailSettings.mockReset();
     coreMock.sendServerMailTestEmail.mockReset();
@@ -133,5 +139,21 @@ describe("ServerMailSettingsBlock", () => {
     fireEvent.click(await screen.findByTestId("server-mail-clear-password"));
     expect(screen.getByTestId("server-mail-password")).toHaveValue("");
     expect(screen.getByTestId("server-mail-test")).not.toBeDisabled();
+  });
+
+  it("disables SMTP controls when public demo mode is enabled", async () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-pass" },
+    });
+    render(<ServerMailSettingsBlock workspaceId={workspaceId} t={t} canPut />);
+
+    expect(await screen.findByTestId("server-mail-demo-hint")).toHaveTextContent(
+      "web.demo.actionUnavailable",
+    );
+    expect(screen.getByLabelText("web.workspaceSettings.serverMail.smtpHost")).toBeDisabled();
+    expect(screen.getByTestId("server-mail-test")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("server-mail-test"));
+    expect(coreMock.sendServerMailTestEmail).not.toHaveBeenCalled();
   });
 });

@@ -1776,6 +1776,7 @@ export interface VaultMemberRoleUpdateRequestDto {
 
 export * from "./capsules.js";
 export * from "./workspace-capsule-policies.js";
+export * from "./monitoring-card-settings.js";
 
 /** Optional nested metadata (same semantics as `POST /devices/register`). */
 export interface RegisterCompleteMetadataDto {
