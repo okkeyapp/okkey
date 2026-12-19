@@ -73,6 +73,8 @@ export interface VaultShareListEntry {
   email: string;
   publicKey: string;
   publicPqKey: string | null;
+  publicX25519Key?: string | null;
+  publicX25519KeySignature?: string | null;
   role: string | null;
   encryptedVaultKey: EncryptedBlob | null;
 }
@@ -192,7 +194,16 @@ export class VaultSharingService {
     this.auditEvents = deps.auditEvents;
   }
 
-  async getUserVaultKey(vaultId: string, userId: string): Promise<{ encryptedVaultKey: EncryptedBlob }> {
+  async getUserVaultKey(
+    vaultId: string,
+    userId: string,
+  ): Promise<{
+    encryptedVaultKey: EncryptedBlob;
+    publicKey?: string;
+    publicPqKey?: string | null;
+    publicX25519Key?: string | null;
+    publicX25519KeySignature?: string | null;
+  }> {
     if (!isEntityId(vaultId.trim())) {
       throw new VaultSharingServiceError("INVALID_VAULT_ID", 400, "vaultId must be a snowflake entity id");
     }
@@ -204,9 +215,67 @@ export class VaultSharingService {
     if (!rows[0]) {
       throw new VaultSharingServiceError("VAULT_KEY_NOT_FOUND", 404, "vault key not found");
     }
+    const identity = await this.db.query<{
+      public_key: string;
+      public_pq_key: string | null;
+      public_x25519_key: string | null;
+      public_x25519_key_sig: string | null;
+    }>(
+      `
+        SELECT public_key, public_pq_key, public_x25519_key, public_x25519_key_sig
+        FROM users
+        WHERE id = $1::bigint
+      `,
+      [userId],
+    );
+    const row = identity[0];
     return {
       encryptedVaultKey: decodeEncryptedBlobFromStorage(Uint8Array.from(rows[0].encrypted_vault_key)),
+      publicKey: row?.public_key,
+      publicPqKey: row?.public_pq_key ?? null,
+      publicX25519Key:
+        row?.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key : null,
+      publicX25519KeySignature:
+        row?.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key_sig : null,
     };
+  }
+
+  /**
+   * Replace the caller's own vault key wrap (lazy upgrade to a newer ecc_mode).
+   * Does not change membership or rotate keys for other recipients.
+   */
+  async replaceOwnVaultKeyWrap(
+    vaultId: string,
+    userId: string,
+    encryptedVaultKey: unknown,
+  ): Promise<void> {
+    if (!isEntityId(vaultId.trim())) {
+      throw new VaultSharingServiceError("INVALID_VAULT_ID", 400, "vaultId must be a snowflake entity id");
+    }
+    await this.ensureVaultReadable(vaultId, userId);
+    const existing = await this.db.query<{ id: string }>(
+      "SELECT id FROM vault_keys WHERE vault_id = $1 AND user_id = $2",
+      [vaultId, userId],
+    );
+    if (!existing[0]) {
+      throw new VaultSharingServiceError("VAULT_KEY_NOT_FOUND", 404, "vault key not found");
+    }
+    const pqRows = await this.db.query<{ public_pq_key: string | null }>(
+      "SELECT public_pq_key FROM users WHERE id = $1::bigint",
+      [userId],
+    );
+    const raw = parseBlobOrThrow(encryptedVaultKey, "encryptedVaultKey");
+    this.assertHybridVaultKeyWrapPolicy(raw, userId, pqRows[0]?.public_pq_key ?? null);
+    const stamped = this.stampVaultKeyWrapRecipient(raw, userId);
+    await this.db.query(
+      `
+        UPDATE vault_keys
+        SET encrypted_vault_key = $3,
+            created_at = now()
+        WHERE vault_id = $1 AND user_id = $2
+      `,
+      [vaultId, userId, Buffer.from(serializeEncryptedBlobToStorage(stamped))],
+    );
   }
 
   async listVaultShares(vaultId: string, actorId: string): Promise<VaultShareListEntry[]> {
@@ -216,6 +285,8 @@ export class VaultSharingService {
       email: string;
       public_key: string;
       public_pq_key: string | null;
+      public_x25519_key: string | null;
+      public_x25519_key_sig: string | null;
       role: string | null;
       encrypted_vault_key: Buffer | null;
     }>(
@@ -225,6 +296,8 @@ export class VaultSharingService {
           u.email,
           u.public_key,
           u.public_pq_key,
+          u.public_x25519_key,
+          u.public_x25519_key_sig,
           vm.role,
           vk.encrypted_vault_key
         FROM vault_members vm
@@ -243,6 +316,10 @@ export class VaultSharingService {
       email: row.email,
       publicKey: row.public_key,
       publicPqKey: row.public_pq_key,
+      publicX25519Key:
+        row.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key : null,
+      publicX25519KeySignature:
+        row.public_x25519_key && row.public_x25519_key_sig ? row.public_x25519_key_sig : null,
       role: row.role,
       encryptedVaultKey: row.encrypted_vault_key
         ? decodeEncryptedBlobFromStorage(Uint8Array.from(row.encrypted_vault_key))

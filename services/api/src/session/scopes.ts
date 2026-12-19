@@ -2,7 +2,8 @@
 export const SESSION_SCOPE_FULL = null;
 
 /**
- * Short-lived post-registration token: account recovery key enroll + export ack only.
+ * Short-lived post-registration token: account recovery key enroll + export ack,
+ * and publishing the dedicated X25519 identity key (`POST /account/identity/x25519-key`).
  * Must not authorize vault unlock, devices, profile, or other APIs.
  */
 export const SESSION_SCOPE_REGISTRATION_RECOVERY = "registration_recovery";

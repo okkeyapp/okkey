@@ -40,11 +40,13 @@ export type PendingVaultWrapRuntime = {
   ) => Promise<{
     ed25519SecretKey: Uint8Array;
     mlkem768DecapsulationKey: Uint8Array;
+    x25519SecretKey?: Uint8Array | null;
   }>;
   unwrapVaultKeyForSelf: (input: {
     encryptedVaultKey: unknown;
     recipientPrivateKey: Uint8Array;
     recipientPqPrivateKey: Uint8Array;
+    recipientX25519PrivateKey?: Uint8Array | null;
   }) => Promise<Uint8Array>;
   wrapVaultKeyForRecipient: (input: {
     vaultKey: Uint8Array;
@@ -52,6 +54,8 @@ export type PendingVaultWrapRuntime = {
     senderPrivateKey: Uint8Array;
     recipientPublicKey: Uint8Array;
     recipientPqPublicKey: Uint8Array;
+    recipientX25519PublicKey?: Uint8Array | null;
+    recipientX25519PublicKeySignature?: Uint8Array | null;
   }) => Promise<unknown>;
   base64ToBytes: (value: string) => Uint8Array;
 };
@@ -189,6 +193,7 @@ export async function tryCompletePendingVaultWraps(
         encryptedVaultKey: currentWrapped.encryptedVaultKey,
         recipientPrivateKey: identity.ed25519SecretKey,
         recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+        recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
       });
       for (const recipient of recipients) {
         if (!recipientPublicKeysAreValid(recipient.publicKey, recipient.publicPqKey, deps.base64ToBytes)) {
@@ -200,12 +205,23 @@ export async function tryCompletePendingVaultWraps(
           continue;
         }
         try {
+          const x25519Key =
+            typeof recipient.publicX25519Key === "string" && recipient.publicX25519Key.trim()
+              ? deps.base64ToBytes(recipient.publicX25519Key.trim())
+              : undefined;
+          const x25519Sig =
+            typeof recipient.publicX25519KeySignature === "string" &&
+            recipient.publicX25519KeySignature.trim()
+              ? deps.base64ToBytes(recipient.publicX25519KeySignature.trim())
+              : undefined;
           const encryptedVaultKey = await deps.wrapVaultKeyForRecipient({
             vaultKey,
             recipientUserId: recipient.userId,
             senderPrivateKey: identity.ed25519SecretKey,
             recipientPublicKey: deps.base64ToBytes(recipient.publicKey),
             recipientPqPublicKey: deps.base64ToBytes(recipient.publicPqKey!),
+            recipientX25519PublicKey: x25519Key,
+            recipientX25519PublicKeySignature: x25519Sig,
           });
           await input.core.updateMemberVaultAccess(input.workspaceId, recipient.userId, {
             changes: [

@@ -14,6 +14,7 @@ import {
   mldsa65_public_key_len,
   mldsa65_seed_len,
   random_bytes,
+  x25519_keypair,
 } from "@okkey/crypto-wasm";
 import { ensureWasm } from "./wasm-init.js";
 import { sealSplitKeyShareB, type SplitKeyShareWrapKey } from "./split-key-share-wrap.js";
@@ -25,9 +26,11 @@ import {
 import {
   MLDSA65_PUBLIC_KEY_LEN,
   MLDSA65_SEED_LEN,
-  USER_IDENTITY_BUNDLE_IDENTITY_V2,
+  USER_IDENTITY_BUNDLE_IDENTITY_V3,
+  X25519_PUBLIC_KEY_LEN,
+  X25519_SECRET_KEY_LEN,
   encryptUserIdentityPrivateBundle,
-  encodeUserIdentityPrivateBundleV2,
+  encodeUserIdentityPrivateBundleV3,
   generateMlkem768KeypairMaterial,
   userIdentityEncryptedBlobDtoFromPayload,
 } from "./user-identity-bundle.js";
@@ -89,6 +92,8 @@ export interface RegistrationUserKeyMaterial {
   userPublicKey: Uint8Array;
   userPublicPqKey: Uint8Array;
   userPublicMlDsaKey: Uint8Array;
+  /** Dedicated X25519 identity public key (32 bytes). */
+  userPublicX25519Key: Uint8Array;
   encryptedPrivateKey: Uint8Array;
 }
 
@@ -131,14 +136,23 @@ export async function buildRegistrationCryptoArtifacts(
   }
   const mldsaSeed = mldsaMaterial.slice(0, mldsaSeedLen);
   const userPublicMlDsaKey = mldsaMaterial.slice(mldsaSeedLen);
-  const plaintextBundle = encodeUserIdentityPrivateBundleV2(
+  const x25519Material = x25519_keypair();
+  if (x25519Material.length !== X25519_SECRET_KEY_LEN + X25519_PUBLIC_KEY_LEN) {
+    throw new Error("unexpected x25519 keypair output length");
+  }
+  const x25519Secret = x25519Material.slice(0, X25519_SECRET_KEY_LEN);
+  const userPublicX25519Key = x25519Material.slice(X25519_SECRET_KEY_LEN);
+  const plaintextBundle = encodeUserIdentityPrivateBundleV3(
     signingPrivateKey,
     mlkem.decapsulationKey,
     mldsaSeed,
+    x25519Secret,
   );
   const encryptedPrivateKey = await encryptUserIdentityPrivateBundle(vaultKey, plaintextBundle);
   wipeBytes(mldsaMaterial);
   wipeBytes(mldsaSeed);
+  wipeBytes(x25519Material);
+  wipeBytes(x25519Secret);
   wipeBytes(plaintextBundle);
 
   return {
@@ -152,6 +166,7 @@ export async function buildRegistrationCryptoArtifacts(
     userPublicKey,
     userPublicPqKey: mlkem.encapsulationKey,
     userPublicMlDsaKey,
+    userPublicX25519Key,
     encryptedPrivateKey,
   };
 }
@@ -257,6 +272,7 @@ export function registrationArtifactsToWire(
   user_public_key: string;
   user_public_pq_key: string;
   user_public_mldsa_key: string;
+  user_public_x25519_key: string;
   encrypted_private_key: EncryptedBlobDto;
   server_key_share: string;
   password_kdf_salt: string;
@@ -266,8 +282,9 @@ export function registrationArtifactsToWire(
     user_public_key: b64_encode(material.userPublicKey),
     user_public_pq_key: b64_encode(material.userPublicPqKey),
     user_public_mldsa_key: b64_encode(material.userPublicMlDsaKey),
+    user_public_x25519_key: b64_encode(material.userPublicX25519Key),
     encrypted_private_key: userIdentityEncryptedBlobDtoFromPayload(material.encryptedPrivateKey, {
-      identity: USER_IDENTITY_BUNDLE_IDENTITY_V2,
+      identity: USER_IDENTITY_BUNDLE_IDENTITY_V3,
     }),
     server_key_share: b64_encode(material.serverKeyShare),
     password_kdf_salt: b64_encode(material.passwordKdfSalt),

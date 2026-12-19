@@ -37,6 +37,7 @@ import { RecoveryInfoTriangleIcon } from "../../components/settings/RecoveryInfo
 import { createAuthenticatedCoreClient } from "../../api/client";
 import { useAuthVault } from "../../auth/AuthVaultContext";
 import { finalizePendingVaultBundle } from "../../auth/localVaultBundle";
+import { publishX25519IdentityAfterRegistration } from "../../auth/publishX25519AfterRegistration";
 import { bytesToBase64 } from "../../auth/base64";
 import { getOrCreateDeviceFingerprint } from "../../auth/deviceFingerprint";
 import { clientAppVersion, parseClientBrowserEnvironment } from "../../auth/browserEnvironment";
@@ -207,6 +208,7 @@ export default function AuthRegistrationPage() {
         user_public_key: wire.user_public_key,
         user_public_pq_key: wire.user_public_pq_key,
         user_public_mldsa_key: wire.user_public_mldsa_key,
+        user_public_x25519_key: wire.user_public_x25519_key,
         encrypted_private_key: wire.encrypted_private_key,
         server_key_share: wire.server_key_share,
         password_kdf_salt: wire.password_kdf_salt,
@@ -274,6 +276,18 @@ export default function AuthRegistrationPage() {
       wipeBytes(material.deviceShare);
       wipeBytes(material.shareWrap.ed25519Seed);
       wipeBytes(material.shareWrap.mlkemDecapsulationKey);
+
+      // Registration does not persist an unverified X25519 public key; publish
+      // with a userId-bound attestation while the bootstrap token is valid.
+      try {
+        await publishX25519IdentityAfterRegistration({
+          userId: reg.user_id,
+          vaultKey: material.vaultKey,
+          accessToken: reg.access_token,
+        });
+      } catch {
+        /* Unlock will retry via ensureX25519IdentityOnUnlock. */
+      }
 
       try {
         const secret = await enrollAccountRecoveryKey(material.vaultKey, reg.access_token);

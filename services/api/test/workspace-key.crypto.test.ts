@@ -18,6 +18,13 @@ test("workspace key wrap, rotation, and lazy re-encrypt", async () => {
     unwrapWorkspaceKeyForSelf,
     wrapWorkspaceKeyForMember,
   } = await import("../../../packages/crypto/dist/workspace-key.js");
+  const {
+    WORKSPACE_KEY_WRAP_ECC_MODE,
+    WORKSPACE_KEY_WRAP_X25519_ECC_MODE,
+    buildX25519IdentityAttestationMessage,
+    ed25519Sign,
+    x25519Keypair,
+  } = await import("../../../packages/crypto/dist/index.js");
 
   function identity() {
     const ed = wasm.ed25519_keypair();
@@ -43,6 +50,7 @@ test("workspace key wrap, rotation, and lazy re-encrypt", async () => {
     recipientPublicKey: owner.ed25519Public,
     recipientPqPublicKey: owner.mlkemPublic,
   });
+  assert.equal(ownerWrap.meta?.ecc_mode, WORKSPACE_KEY_WRAP_ECC_MODE);
   const memberWrap = await wrapWorkspaceKeyForMember({
     workspaceKey: keyV1,
     keyVersion: 1,
@@ -57,6 +65,34 @@ test("workspace key wrap, rotation, and lazy re-encrypt", async () => {
     recipientPublicKey: removed.ed25519Public,
     recipientPqPublicKey: removed.mlkemPublic,
   });
+
+  const xBoth = x25519Keypair();
+  const xSk = xBoth.slice(0, 32);
+  const xPk = xBoth.slice(32, 64);
+  const attestation = ed25519Sign(
+    owner.ed25519Seed,
+    buildX25519IdentityAttestationMessage({
+      userId: "owner",
+      x25519PublicKey: xPk,
+    }),
+  );
+  const ownerX25519Wrap = await wrapWorkspaceKeyForMember({
+    workspaceKey: keyV1,
+    keyVersion: 1,
+    recipientUserId: "owner",
+    recipientPublicKey: owner.ed25519Public,
+    recipientPqPublicKey: owner.mlkemPublic,
+    recipientX25519PublicKey: xPk,
+    recipientX25519PublicKeySignature: attestation,
+  });
+  assert.equal(ownerX25519Wrap.meta?.ecc_mode, WORKSPACE_KEY_WRAP_X25519_ECC_MODE);
+  const ownerX25519Key = await unwrapWorkspaceKeyForSelf({
+    encryptedWorkspaceKey: ownerX25519Wrap,
+    recipientPrivateKey: owner.ed25519Seed,
+    recipientPqPrivateKey: owner.mlkemSecret,
+    recipientX25519PrivateKey: xSk,
+  });
+  assert.deepEqual(ownerX25519Key, keyV1);
 
   const ownerKey = await unwrapWorkspaceKeyForSelf({
     encryptedWorkspaceKey: ownerWrap,

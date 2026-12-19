@@ -88,6 +88,7 @@ import {
   rewriteExtensionClearedDeviceShare,
   unlockExtensionVault,
   upgradeExtensionMlDsaIdentity,
+  upgradeExtensionX25519Identity,
   wipeUnlockSecrets,
 } from "../../lib/extensionUnlock";
 import {
@@ -370,11 +371,17 @@ export function PopupApp() {
     if (currentProfile && currentSession?.access_token) {
       try {
         const core = createCoreClient(currentProfile.apiBaseUrl, currentSession.access_token);
-        const upgraded = await upgradeExtensionMlDsaIdentity({
+        const afterMlDsa = await upgradeExtensionMlDsaIdentity({
           core,
           userId,
           vaultKey: secrets.vaultKey,
           bundle,
+        });
+        const upgraded = await upgradeExtensionX25519Identity({
+          core,
+          userId,
+          vaultKey: secrets.vaultKey,
+          bundle: afterMlDsa,
         });
         identityPayload = upgraded.encrypted_private_key.payload;
       } catch {
@@ -1090,11 +1097,17 @@ export function PopupApp() {
       setUnlockSecrets(secrets);
       let identityPayload = bundle.encrypted_private_key.payload;
       try {
-        const upgraded = await upgradeExtensionMlDsaIdentity({
+        const afterMlDsa = await upgradeExtensionMlDsaIdentity({
           core,
           userId: session.user_id,
           vaultKey: secrets.vaultKey,
           bundle,
+        });
+        const upgraded = await upgradeExtensionX25519Identity({
+          core,
+          userId: session.user_id,
+          vaultKey: secrets.vaultKey,
+          bundle: afterMlDsa,
         });
         identityPayload = upgraded.encrypted_private_key.payload;
       } catch {

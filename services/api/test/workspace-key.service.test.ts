@@ -83,6 +83,17 @@ class MemoryWorkspaceKeyStore implements WorkspaceKeyStore {
     }
   }
 
+  async updateWrap(_workspaceId: string, wrap: WorkspaceKeyWrapRecord): Promise<boolean> {
+    const index = this.wraps.findIndex(
+      (existing) => existing.userId === wrap.userId && existing.keyVersion === wrap.keyVersion,
+    );
+    if (index < 0) {
+      return false;
+    }
+    this.wraps[index] = wrap;
+    return true;
+  }
+
   async deleteUserWraps(_workspaceId: string, userId: string): Promise<void> {
     this.wraps = this.wraps.filter((wrap) => wrap.userId !== userId);
   }

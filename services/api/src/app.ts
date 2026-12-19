@@ -198,6 +198,7 @@ import {
   createWorkspaceClientSettingsPutRoute,
   createWorkspaceKeyGetRoute,
   createWorkspaceKeyGrantRoute,
+  createWorkspaceKeyReplaceOwnWrapRoute,
   createWorkspaceKeyPublishRoute,
   createWorkspaceLogoDeleteRoute,
   createWorkspaceLogoGetRoute,
@@ -222,13 +223,15 @@ import {
 import { createAccountMasterPasswordChangeRoute } from "./routes/account-master-password-change.ts";
 import { MldsaIdentityKeyService } from "./account/mldsa-identity-key.ts";
 import { createAccountMlDsaIdentityKeyRoute } from "./routes/account-mldsa-identity-key.ts";
+import { X25519IdentityKeyService } from "./account/x25519-identity-key.ts";
+import { createAccountX25519IdentityKeyRoute } from "./routes/account-x25519-identity-key.ts";
 import { createAccountProfileRoute } from "./routes/account-profile.ts";
 import {
   createAccountEmailChangeConfirmRoute,
   createAccountEmailChangeResendRoute,
   createAccountEmailChangeStartRoute,
 } from "./routes/account-email-change.ts";
-import { createVaultKeyGetRoute } from "./routes/vault-sharing.ts";
+import { createVaultKeyGetRoute, createVaultKeyReplaceRoute } from "./routes/vault-sharing.ts";
 import type { SessionService } from "./session/service.ts";
 import type { SyncService } from "./sync/service.ts";
 import type { WorkspacePersonalSyncService } from "./workspace-personal-sync/service.ts";
@@ -914,6 +917,15 @@ export function createApiApp(
         resolveUserId,
       ),
     );
+    app.route(
+      "POST",
+      "/account/identity/x25519-key",
+      createAccountX25519IdentityKeyRoute(
+        new X25519IdentityKeyService(deps.usersRepository),
+        // Bootstrap scope: publish right after registration (userId-bound attestation).
+        resolveUserIdForRegistrationRecovery,
+      ),
+    );
   }
   if (deps.sessionService !== undefined && deps.emailChangeService) {
     app.route(
@@ -1136,6 +1148,11 @@ export function createApiApp(
       );
       app.route(
         "PUT",
+        "/workspaces/:workspaceId/workspace-key/wraps/self",
+        createWorkspaceKeyReplaceOwnWrapRoute(deps.workspaceKeyService, resolveUserId),
+      );
+      app.route(
+        "PUT",
         "/workspaces/:workspaceId/logo",
         createWorkspaceLogoPutRoute(deps.workspaceKeyService, resolveUserId),
       );
@@ -1272,6 +1289,11 @@ export function createApiApp(
       "GET",
       "/vaults/:vaultId/key",
       gateVaultUse(createVaultKeyGetRoute(deps.vaultSharingService, resolveUserId)),
+    );
+    app.route(
+      "PUT",
+      "/vaults/:vaultId/key",
+      gateVaultUse(createVaultKeyReplaceRoute(deps.vaultSharingService, resolveUserId)),
     );
     app.route(
       "GET",
