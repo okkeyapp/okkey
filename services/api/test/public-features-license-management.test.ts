@@ -24,6 +24,7 @@ function publicFeaturesProbe(config: {
   enterpriseLicenseVerified: boolean;
   enterpriseLicenseLapsed?: boolean;
   enterpriseLicenseExpiresAt?: string | null;
+  enterpriseLicenseBuildPastUpdatesUntil?: boolean;
   deploymentMode: "self_hosted" | "saas";
 }) {
   return {
@@ -32,6 +33,8 @@ function publicFeaturesProbe(config: {
     deploymentMode: config.deploymentMode,
     enterpriseLicenseLapsed: config.enterpriseLicenseLapsed === true,
     enterpriseLicenseExpiresAt: config.enterpriseLicenseExpiresAt ?? null,
+    enterpriseLicenseBuildPastUpdatesUntil:
+      config.enterpriseLicenseBuildPastUpdatesUntil === true,
   };
 }
 
@@ -117,6 +120,7 @@ test("402 PLAN_LICENSE_LAPSED only when the license actually lapsed", () => {
   assert.equal(features.enterpriseModulesActive, false);
   assert.equal(features.enterpriseLicenseLapsed, true);
   assert.equal(features.enterpriseLicenseExpiresAt, "2026-01-01T00:00:00.000Z");
+  assert.equal(features.enterpriseLicenseBuildPastUpdatesUntil, false);
 
   for (const feature of ENTERPRISE_MODULE_FEATURES) {
     const write = workspacePlanFeatureWriteDecision(config, { planTier: "ENTERPRISE" }, feature);

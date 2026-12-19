@@ -1,6 +1,7 @@
 import { getApiBaseUrl } from "../api/client";
 import {
   setBackendDeploymentMode,
+  setBackendEnterpriseLicenseBuildPastUpdatesUntil,
   setBackendEnterpriseLicenseExpiresAt,
   setBackendEnterpriseLicenseLapsed,
   setBackendEnterpriseLicenseManagementAvailable,
@@ -14,6 +15,7 @@ type PublicFeaturesResponse = {
   deploymentMode?: unknown;
   enterpriseLicenseLapsed?: unknown;
   enterpriseLicenseExpiresAt?: unknown;
+  enterpriseLicenseBuildPastUpdatesUntil?: unknown;
 };
 
 /**
@@ -50,6 +52,9 @@ export async function syncBackendEnterpriseModules(): Promise<void> {
       setBackendEnterpriseLicenseExpiresAt(null);
     } else if (typeof body.enterpriseLicenseExpiresAt === "string") {
       setBackendEnterpriseLicenseExpiresAt(body.enterpriseLicenseExpiresAt);
+    }
+    if (typeof body.enterpriseLicenseBuildPastUpdatesUntil === "boolean") {
+      setBackendEnterpriseLicenseBuildPastUpdatesUntil(body.enterpriseLicenseBuildPastUpdatesUntil);
     }
   } catch {
     // API unreachable during boot — keep Vite-only module entitlements;

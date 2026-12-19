@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   resetBackendEnterpriseModulesActiveForTests,
   setBackendDeploymentMode,
+  setBackendEnterpriseLicenseBuildPastUpdatesUntil,
   setBackendEnterpriseLicenseExpiresAt,
   setBackendEnterpriseLicenseLapsed,
 } from "../workspace/planEntitlements";
@@ -75,5 +76,26 @@ describe("LicenseExpiryBanner thresholds", () => {
     setBackendEnterpriseLicenseLapsed(false);
     render(<LicenseExpiryBanner t={t} locale="en" isAdmin nowMs={NOW_MS} />);
     expect(screen.getByTestId("license-expiry-banner")).toHaveAttribute("data-threshold", "7");
+    expect(screen.getByTestId("license-expiry-banner")).toHaveTextContent(
+      "web.plan.saasLicenseExpiryBannerTitle",
+    );
+  });
+
+  it("hides when the running build is past updates-until", () => {
+    setBackendEnterpriseLicenseExpiresAt(expiresInDays(7));
+    setBackendEnterpriseLicenseBuildPastUpdatesUntil(true);
+    render(<LicenseExpiryBanner t={t} locale="en" isAdmin nowMs={NOW_MS} />);
+    expect(screen.queryByTestId("license-expiry-banner")).not.toBeInTheDocument();
+  });
+
+  it("renders pre-expiry copy keys for the 30 / 7 / 1 windows", () => {
+    setBackendEnterpriseLicenseExpiresAt(expiresInDays(30));
+    render(<LicenseExpiryBanner t={t} locale="en" isAdmin nowMs={NOW_MS} />);
+    expect(screen.getByTestId("license-expiry-banner")).toHaveTextContent(
+      "web.plan.licenseExpiryBannerTitle",
+    );
+    expect(screen.getByTestId("license-expiry-banner")).toHaveTextContent(
+      /web\.plan\.licenseExpiryBanner30:/,
+    );
   });
 });
