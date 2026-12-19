@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   accessToken: "token" as string | null,
   deviceTrustStatus: "trusted",
   vaultUnlockBootstrapLoading: false,
+  postLoginVaultUnlockPending: false,
 }));
 
 vi.mock("../api/client", () => ({
@@ -25,6 +26,7 @@ vi.mock("./AuthVaultContext", () => ({
     accessToken: mocks.accessToken,
     vaultUnlocked: mocks.vaultUnlocked,
     vaultUnlockBootstrapLoading: mocks.vaultUnlockBootstrapLoading,
+    postLoginVaultUnlockPending: mocks.postLoginVaultUnlockPending,
     deviceTrustStatus: mocks.deviceTrustStatus,
     vaultKey: new Uint8Array(32),
   }),
@@ -70,6 +72,7 @@ describe("ProtectedVaultLayout recovery key step", () => {
     mocks.accessToken = "token";
     mocks.deviceTrustStatus = "trusted";
     mocks.vaultUnlockBootstrapLoading = false;
+    mocks.postLoginVaultUnlockPending = false;
     mocks.getAccountRecoveryStatus.mockReset();
     mocks.enrollAccountRecoveryKey.mockReset();
     mocks.ackAccountRecoveryKeyExport.mockReset();
@@ -78,6 +81,14 @@ describe("ProtectedVaultLayout recovery key step", () => {
     Object.assign(navigator, {
       clipboard: { writeText: vi.fn(async () => undefined) },
     });
+  });
+
+  it("keeps a spinner instead of /account/lock while post-login auto-unlock is pending", () => {
+    mocks.vaultUnlocked = false;
+    mocks.postLoginVaultUnlockPending = true;
+    renderVault();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByText("vault items")).not.toBeInTheDocument();
   });
 
   it("shows vault items when a recovery key is saved and exported", async () => {
