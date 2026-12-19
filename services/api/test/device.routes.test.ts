@@ -1600,3 +1600,60 @@ test("POST /devices/:id/block rejects the removed 1w duration", async () => {
   const payload = JSON.parse(res.body) as { message?: string };
   assert.match(payload.message ?? "", /1h, 1d, forever/);
 });
+
+test("GET /devices/:id/share-delivery returns 200 with null when nothing is waiting", async () => {
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices/${DEVICE_A}/share-delivery`,
+    headers: { "x-user-id": "u1", "x-device-id": DEVICE_A },
+    deviceService: createDeviceServiceStub({
+      readShareDelivery: async () => null,
+    }),
+  });
+
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as {
+    share_delivery_envelope: string | null;
+    expires_at: string | null;
+  };
+  assert.equal(payload.share_delivery_envelope, null);
+  assert.equal(payload.expires_at, null);
+});
+
+test("GET /devices/:id/share-delivery returns the envelope when present", async () => {
+  const envelope = Buffer.from("sealed-share");
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices/${DEVICE_A}/share-delivery`,
+    headers: { "x-user-id": "u1", "x-device-id": DEVICE_A },
+    deviceService: createDeviceServiceStub({
+      readShareDelivery: async () => ({
+        envelope: Uint8Array.from(envelope),
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      }),
+    }),
+  });
+
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as {
+    share_delivery_envelope: string | null;
+    expires_at: string | null;
+  };
+  assert.equal(payload.share_delivery_envelope, envelope.toString("base64"));
+  assert.equal(payload.expires_at, "2099-01-01T00:00:00.000Z");
+});
+
+test("GET /devices/:id/share-delivery rejects a different caller device", async () => {
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices/${DEVICE_A}/share-delivery`,
+    headers: { "x-user-id": "u1", "x-device-id": DEVICE_B },
+    deviceService: createDeviceServiceStub({
+      readShareDelivery: async () => null,
+    }),
+  });
+
+  assert.equal(res.statusCode, 403);
+  const payload = JSON.parse(res.body) as { error: string };
+  assert.equal(payload.error, "DEVICE_SHARE_DELIVERY_FORBIDDEN");
+});

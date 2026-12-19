@@ -917,10 +917,15 @@ export class DeviceService {
     return approved;
   }
 
+  /**
+   * Pending devices poll this while waiting for an approver envelope.
+   * Returns `null` when nothing is ready yet (or after claim/expiry cleanup)
+   * so the HTTP route can answer 200 instead of a poll-noise 404.
+   */
   async readShareDelivery(
     userId: string,
     deviceId: string,
-  ): Promise<{ envelope: Uint8Array; expiresAt: string }> {
+  ): Promise<{ envelope: Uint8Array; expiresAt: string } | null> {
     const nowIso = this.now().toISOString();
     await this.devices.deleteExpiredShareDeliveries?.(userId, nowIso);
     const row = await this.devices.readShareDelivery?.({
@@ -928,14 +933,7 @@ export class DeviceService {
       deviceId,
       now: nowIso,
     });
-    if (!row) {
-      throw new DeviceServiceError(
-        "DEVICE_SHARE_DELIVERY_NOT_FOUND",
-        404,
-        "share delivery envelope is not available",
-      );
-    }
-    return row;
+    return row ?? null;
   }
 
   async confirmShareDelivery(
