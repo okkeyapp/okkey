@@ -13,6 +13,7 @@ import { Alert, AlertDescription, AlertTitle, Button, Input, Popup } from "@okke
 import type { WebMessageValues } from "@okkey/i18n";
 
 import { useAuthenticatedCoreClient, useAuthVault } from "../../auth/AuthVaultContext";
+import { useDemoModeEnabled } from "../../demo/useDemoModeEnabled";
 import { useLocale } from "../../locale/LocaleContext";
 
 const OTP_LENGTH = 6;
@@ -74,6 +75,8 @@ export default function SettingsEmailChangePopup({
   const core = useAuthenticatedCoreClient();
   const { updateLocalProfile } = useAuthVault();
   const { locale } = useLocale();
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const [step, setStep] = useState<"email" | "otp">("email");
   const [email, setEmail] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
@@ -161,7 +164,7 @@ export default function SettingsEmailChangePopup({
   async function handleEmailSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const nextEmail = email.trim();
-    if (!core || !nextEmail) {
+    if (!core || !nextEmail || demoEnabled) {
       return;
     }
     setSubmitting(true);
@@ -184,7 +187,7 @@ export default function SettingsEmailChangePopup({
 
   async function handleOtpSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!core || !challengeId) {
+    if (!core || !challengeId || demoEnabled) {
       return;
     }
     const code = digits.join("");
@@ -263,6 +266,12 @@ export default function SettingsEmailChangePopup({
     >
       {step === "email" ? (
         <form onSubmit={handleEmailSubmit} className="flex flex-col gap-5" noValidate>
+          {demoEnabled ? (
+            <Alert variant="info" data-testid="settings-email-change-demo-hint">
+              <AlertTitle>{t("auth.demo.alertTitle")}</AlertTitle>
+              <AlertDescription>{demoHint}</AlertDescription>
+            </Alert>
+          ) : null}
           {error ? (
             <Alert variant="error">
               <AlertTitle>{t("unlock.errorTitle")}</AlertTitle>
@@ -280,12 +289,13 @@ export default function SettingsEmailChangePopup({
               autoComplete="email"
               placeholder={t("auth.email.placeholderEmail")}
               value={email}
+              disabled={demoEnabled}
               onChange={(event) => setEmail(event.target.value)}
               autoFocus
             />
           </div>
           <div className="flex justify-end">
-            <Button type="submit" disabled={submitting || !email.trim()}>
+            <Button type="submit" disabled={demoEnabled || submitting || !email.trim()}>
               {t("web.settingsPopup.emailChange.next")}
             </Button>
           </div>
@@ -312,7 +322,7 @@ export default function SettingsEmailChangePopup({
                 size="sm"
                 className="shrink-0 gap-1.5"
                 onClick={handleResend}
-                disabled={resendDisabled}
+                disabled={demoEnabled || resendDisabled}
                 aria-label={
                   resendDisabled
                     ? t("auth.otp.resendCountdownAria", { seconds: String(resendWaitSec) })
@@ -365,7 +375,7 @@ export default function SettingsEmailChangePopup({
             >
               {t("web.settingsPopup.emailChange.back")}
             </Button>
-            <Button type="submit" disabled={submitting || digits.join("").length !== OTP_LENGTH}>
+            <Button type="submit" disabled={demoEnabled || submitting || digits.join("").length !== OTP_LENGTH}>
               {t("web.settingsPopup.emailChange.confirm")}
             </Button>
           </div>

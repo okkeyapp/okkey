@@ -1705,6 +1705,7 @@
   "auth.email.errorBadResponse": "Die App hat eine Nicht-JSON-Antwort erhalten. Prüfen Sie, ob die API-Basis-URL auf die API zeigt, nicht auf die Web-App.",
   "auth.demo.alertTitle": "Öffentliche Demo",
   "auth.demo.alertBody": "E-Mail und Master-Passwort sind bereits ausgefüllt - klicken Sie einfach auf Anmelden. Dies ist eine öffentliche Demo; geben Sie keine echten Passwörter ein und speichern Sie sie nicht.",
+  "web.demo.actionUnavailable": "This action is unavailable in public demo mode.",
   "auth.otp.errorInvalid": "Ungültiger Code. Versuchen Sie es erneut.",
   "auth.otp.attemptsLeft": "Verbleibende Versuche: {n}",
   "auth.otp.resendCountdownAria": "Erneutes Senden in {seconds} Sekunden verfügbar",

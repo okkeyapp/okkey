@@ -8,6 +8,8 @@ import {
 } from "@okkey/ui";
 import { useRef, useState, type SVGProps } from "react";
 
+import DemoDisabledControl from "../demo/DemoDisabledControl";
+import { useDemoModeEnabled } from "../demo/useDemoModeEnabled";
 import {
   applyOfflineArchiveUpload,
   applySystemUpdate,
@@ -109,6 +111,8 @@ export default function SystemUpdateModal({
   /** Tests shorten the restart poll. Production uses the defaults. */
   coreRestart?: CoreRestartPoll;
 }) {
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const [choices, setChoices] = useState<StoredOfflineFile[]>([]);
   const fileIdRef = useRef(0);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -120,6 +124,7 @@ export default function SystemUpdateModal({
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const busy = phase === "downloading" || phase === "running";
+  const actionsLocked = busy || demoEnabled;
   const progress =
     uploadProgress !== null
       ? uploadProgress
@@ -197,7 +202,7 @@ export default function SystemUpdateModal({
   }
 
   async function onFeedUpdate(only?: SystemUpdateComponent) {
-    if (!status.canApply || busy) {
+    if (!status.canApply || busy || demoEnabled) {
       return;
     }
     setErrorCode("");
@@ -237,7 +242,7 @@ export default function SystemUpdateModal({
   }
 
   async function applyOfflineItems(items: readonly StoredOfflineFile[]): Promise<void> {
-    if (!status.canApply || busy) {
+    if (!status.canApply || busy || demoEnabled) {
       return;
     }
     const packages = items
@@ -345,7 +350,7 @@ export default function SystemUpdateModal({
     if (files.length === 0) {
       return;
     }
-    if (busy) {
+    if (busy || demoEnabled) {
       return;
     }
     if (!status.canApply) {
@@ -460,14 +465,14 @@ export default function SystemUpdateModal({
               variant="outline"
               size="sm"
               className="mt-3"
-              data-testid="system-update-retry-enterprise"
-              disabled={busy}
-              onClick={() => {
-                void onFeedUpdate("enterprise");
-              }}
-            >
-              {t("web.systemUpdate.retryEnterprise")}
-            </Button>
+                  data-testid="system-update-retry-enterprise"
+                  disabled={actionsLocked}
+                  onClick={() => {
+                    void onFeedUpdate("enterprise");
+                  }}
+                >
+                  {t("web.systemUpdate.retryEnterprise")}
+                </Button>
           </AlertDescription>
         </Alert>
       );
@@ -565,19 +570,21 @@ export default function SystemUpdateModal({
                       <p className="mt-1 text-sm text-muted-foreground">{row.update.summary}</p>
                     ) : null}
                     {showRowUpdate ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-3"
-                        data-testid={`system-update-apply-${row.component}`}
-                        disabled={busy || phase === "succeeded" || rowBlocked}
-                        onClick={() => {
-                          void onFeedUpdate(row.component);
-                        }}
-                      >
-                        {t("web.systemUpdate.updateThis", { component: name })}
-                      </Button>
+                      <DemoDisabledControl disabled={demoEnabled} hint={demoHint} className="mt-3">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className={demoEnabled ? undefined : "mt-3"}
+                          data-testid={`system-update-apply-${row.component}`}
+                          disabled={actionsLocked || phase === "succeeded" || rowBlocked}
+                          onClick={() => {
+                            void onFeedUpdate(row.component);
+                          }}
+                        >
+                          {t("web.systemUpdate.updateThis", { component: name })}
+                        </Button>
+                      </DemoDisabledControl>
                     ) : null}
                   </li>
                 );
@@ -611,22 +618,38 @@ export default function SystemUpdateModal({
             <p className="text-sm text-muted-foreground">{t("web.systemUpdate.ownersOnly")}</p>
           ) : null}
 
+          {demoEnabled ? (
+            <p className="text-sm text-muted-foreground" data-testid="system-update-demo-hint">
+              {demoHint}
+            </p>
+          ) : null}
+
           {!status.isolated && feedHasWork ? (
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" disabled={busy} onClick={onIgnore}>
-                {t("web.systemUpdate.ignore")}
-              </Button>
-              {status.canApply ? (
+              <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
                 <Button
                   type="button"
-                  data-testid="system-update-apply-all"
-                  disabled={busy || phase === "succeeded"}
-                  onClick={() => {
-                    void onFeedUpdate();
-                  }}
+                  variant="outline"
+                  data-testid="system-update-ignore"
+                  disabled={actionsLocked}
+                  onClick={onIgnore}
                 >
-                  {t("web.systemUpdate.update")}
+                  {t("web.systemUpdate.ignore")}
                 </Button>
+              </DemoDisabledControl>
+              {status.canApply ? (
+                <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
+                  <Button
+                    type="button"
+                    data-testid="system-update-apply-all"
+                    disabled={actionsLocked || phase === "succeeded"}
+                    onClick={() => {
+                      void onFeedUpdate();
+                    }}
+                  >
+                    {t("web.systemUpdate.update")}
+                  </Button>
+                </DemoDisabledControl>
               ) : null}
             </div>
           ) : null}
@@ -648,7 +671,7 @@ export default function SystemUpdateModal({
             accept={OFFLINE_FILE_ACCEPT}
             multiple
             className="hidden"
-            disabled={busy || !status.canApply}
+            disabled={actionsLocked || !status.canApply}
             onChange={(event) => {
               // FileList is live — copy before clearing value, or the selection becomes empty.
               const files = event.target.files ? Array.from(event.target.files) : [];
@@ -657,16 +680,19 @@ export default function SystemUpdateModal({
             }}
           />
           <div className="mt-3 flex justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-9 gap-1.5 px-3"
-              disabled={busy || !status.canApply}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <UploadIcon />
-              {t("web.systemUpdate.uploadOfflinePackage")}
-            </Button>
+            <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 gap-1.5 px-3"
+                data-testid="system-update-upload"
+                disabled={actionsLocked || !status.canApply}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <UploadIcon />
+                {t("web.systemUpdate.uploadOfflinePackage")}
+              </Button>
+            </DemoDisabledControl>
           </div>
           {choices.length > 0 ? (
             <ul className="flex flex-col gap-1" data-testid="system-update-offline-list">
@@ -686,7 +712,7 @@ export default function SystemUpdateModal({
                     type="button"
                     variant="ghost"
                     className="h-7 shrink-0 px-2 text-xs"
-                    disabled={busy}
+                    disabled={actionsLocked}
                     onClick={() => clearOfflineFile(item.id)}
                   >
                     {t("web.tools.import.fileClearLabel")}

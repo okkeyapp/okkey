@@ -6,6 +6,10 @@ import {
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetPublicDemoConfigCache,
+  setPublicDemoConfigForTests,
+} from "../demo/publicDemoConfig";
 import SystemUpdateModal, { isTransientJobPollError } from "./SystemUpdateModal";
 import type { SystemUpdateAvailable, SystemUpdateStatus } from "./visibility";
 
@@ -113,6 +117,8 @@ describe("system update popup", () => {
   const applied: unknown[] = [];
 
   beforeEach(() => {
+    resetPublicDemoConfigCache();
+    setPublicDemoConfigForTests({ status: "disabled" });
     applied.length = 0;
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
@@ -1029,4 +1035,22 @@ describe("system update popup", () => {
       view.unmount();
     }
   }, 20_000);
+
+  it("disables apply, dismiss, and upload actions when public demo mode is enabled", () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-pass" },
+    });
+    renderModal();
+
+    expect(screen.getByTestId("system-update-demo-hint")).toHaveTextContent(
+      "This action is unavailable in public demo mode.",
+    );
+    expect(screen.getByTestId("system-update-apply-all")).toBeDisabled();
+    expect(screen.getByTestId("system-update-ignore")).toBeDisabled();
+    expect(screen.getByTestId("system-update-upload")).toBeDisabled();
+    expect(screen.getByTestId("system-update-apply-okkey")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("system-update-apply-all"));
+    expect(applied).toHaveLength(0);
+  });
 });

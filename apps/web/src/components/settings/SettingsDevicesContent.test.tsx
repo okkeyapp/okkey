@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetPublicDemoConfigCache,
+  setPublicDemoConfigForTests,
+} from "../../demo/publicDemoConfig";
+
 const coreMocks = vi.hoisted(() => ({
   listDevices: vi.fn(),
   approveDevice: vi.fn(),
@@ -138,6 +143,8 @@ describe("parseOsFromDeviceName", () => {
 describe("SettingsDevicesContent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetPublicDemoConfigCache();
+    setPublicDemoConfigForTests({ status: "disabled" });
     authState.userId = undefined;
     shareMocks.sealLocalShareForPendingDevice.mockResolvedValue(null);
     shareMocks.readVaultBundle.mockReturnValue(null);
@@ -496,5 +503,41 @@ describe("SettingsDevicesContent", () => {
 
     expect(await screen.findByText("Web Chrome")).toBeTruthy();
     expect(coreMocks.listDevices).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables revoke when public demo mode is enabled", async () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-pass" },
+    });
+    coreMocks.listDevices.mockResolvedValue({
+      devices: [
+        trustedDevice(),
+        trustedDevice({
+          device_id: "d-other",
+          device_name: "Other laptop",
+          device_fingerprint: "b".repeat(64),
+          is_current: false,
+        }),
+      ],
+      pending: [],
+      blocked: [],
+    });
+
+    render(<SettingsDevicesContent t={t} />);
+
+    expect(await screen.findByTestId("settings-devices-demo-hint")).toHaveTextContent(
+      "web.demo.actionUnavailable",
+    );
+    expect(await screen.findByText("Other laptop")).toBeTruthy();
+    const menus = screen.getAllByLabelText("web.settingsPopup.devices.actions.menu");
+    const otherMenu = menus[menus.length - 1]!;
+    fireEvent.pointerDown(otherMenu, { button: 0, ctrlId: 1 });
+    fireEvent.keyDown(otherMenu, { key: "Enter" });
+    const revoke = await screen.findByTestId("settings-device-revoke");
+    expect(revoke).toHaveAttribute("data-disabled");
+    expect(revoke).toHaveAttribute("title", "web.demo.actionUnavailable");
+    fireEvent.click(revoke);
+    expect(coreMocks.revokeDevice).not.toHaveBeenCalled();
   });
 });
