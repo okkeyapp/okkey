@@ -170,7 +170,6 @@ export default function AuthMasterPasswordPage() {
       description={t("auth.masterPassword.descriptionWithEmail")}
       logo={<OkkeyLogoMark className="h-[60px] w-[61px]" />}
     >
-      <DemoModeAlert />
       <form onSubmit={handleSubmit} className="flex w-full flex-col gap-6" noValidate>
         {error ? (
           <Alert variant="error">
@@ -229,6 +228,7 @@ export default function AuthMasterPasswordPage() {
           </button>
         </p>
       </form>
+      <DemoModeAlert />
     </AppShellLayout>
   );
 }
