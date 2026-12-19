@@ -95,6 +95,10 @@ import {
 } from "../lib/passwordStrength.js";
 import { KeyFormPasswordGeneratorPanel } from "./KeyFormPasswordGeneratorPanel.js";
 import {
+  defaultPasswordGeneratorLength,
+  defaultPasswordGeneratorSettings,
+} from "./keyFormPasswordGeneratorDefaults.js";
+import {
   getSecretKind,
   isConfigurableSecretField,
   isFixedPasswordField,
@@ -591,13 +595,6 @@ type PasswordGeneratorPreferences = PasswordGeneratorSettings & {
   length: number;
 };
 
-const defaultPasswordGeneratorSettings: PasswordGeneratorSettings = {
-  uppercase: true,
-  lowercase: true,
-  numbers: true,
-  symbols: false,
-};
-const defaultPasswordGeneratorLength = 16;
 const passwordGeneratorStorageKey = "okkey.devUi.passwordGenerator";
 
 const passwordGeneratorCharacterSets: Record<keyof PasswordGeneratorSettings, string> = {
