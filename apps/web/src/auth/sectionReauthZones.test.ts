@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import { resolveSectionReauthZone } from "./sectionReauthZones";
 
 describe("resolveSectionReauthZone", () => {
-  it("maps capsules and leaves monitoring unmapped without the optional module", () => {
+  it("maps capsules and monitoring", () => {
     expect(resolveSectionReauthZone("/capsules")).toBe("capsules");
-    expect(resolveSectionReauthZone("/monitoring")).toBeNull();
+    expect(resolveSectionReauthZone("/monitoring")).toBe("monitoring");
+    expect(resolveSectionReauthZone("/monitoring/other")).toBeNull();
   });
 
   it("does not gate items", () => {

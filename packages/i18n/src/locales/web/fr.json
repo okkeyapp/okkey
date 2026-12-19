@@ -586,6 +586,7 @@
   "web.monitoring.scoreLabels.fair": "Correct",
   "web.monitoring.scoreLabels.poor": "Faible",
   "web.monitoring.configure": "Configurer",
+  "web.monitoring.readOnlyNote": "L’offre de cet espace de travail ne permet pas de modifier les paramètres de surveillance.",
   "web.monitoring.vaultScope.all": "Tous les coffres",
   "web.monitoring.vaultScope.personal": "Personnel",
   "web.monitoring.vaultScope.shared": "Partagé",

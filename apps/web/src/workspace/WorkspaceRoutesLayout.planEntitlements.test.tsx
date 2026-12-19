@@ -14,7 +14,6 @@ import {
 import WorkspaceRoutesLayout from "./WorkspaceRoutesLayout";
 
 const mocks = vi.hoisted(() => ({
-  pathEnabled: false,
   listWorkspaces: vi.fn(),
   listWorkspaceVaults: vi.fn(),
   logout: vi.fn(),
@@ -24,16 +23,6 @@ const mocks = vi.hoisted(() => ({
     listWorkspacePersonalEvents: ReturnType<typeof vi.fn>;
     appendWorkspacePersonalEvent: ReturnType<typeof vi.fn>;
     listDevices: ReturnType<typeof vi.fn>;
-  },
-}));
-
-vi.mock("@okkey-enterprise/monitoring", () => ({
-  default: {
-    MonitoringPage: null,
-    get monitoringPath() {
-      return mocks.pathEnabled ? "/monitoring" : null;
-    },
-    useMonitoringIssueItemIds: () => undefined,
   },
 }));
 
@@ -246,7 +235,6 @@ describe("WorkspaceRoutesLayout plan entitlements", () => {
   };
 
   beforeEach(() => {
-    mocks.pathEnabled = false;
     shellMount.count = 0;
     mocks.listWorkspaces.mockReset();
     mocks.listWorkspaceVaults.mockReset();
@@ -272,7 +260,7 @@ describe("WorkspaceRoutesLayout plan entitlements", () => {
     setBackendEnterpriseModulesActive(false);
   });
 
-  it("adds the monitoring nav item after entitlements notify without remounting the shell", async () => {
+  it("shows the Core monitoring nav item without optional modules and keeps the shell mounted", async () => {
     render(
       <ShellMountProbe>
         <MemoryRouter initialEntries={[ITEMS_PATH]}>
@@ -287,11 +275,10 @@ describe("WorkspaceRoutesLayout plan entitlements", () => {
 
     await flushReactEffects();
     expect(screen.getByTestId("workspace-layout")).toBeInTheDocument();
-    expect(screen.queryByTestId("nav-mon")).not.toBeInTheDocument();
+    expect(screen.getByTestId("nav-mon")).toHaveAttribute("href", "/monitoring");
     expect(shellMount.count).toBe(1);
 
     await act(async () => {
-      mocks.pathEnabled = true;
       setBackendEnterpriseModulesActive(true);
     });
 

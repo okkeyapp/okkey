@@ -586,6 +586,7 @@
   "web.monitoring.scoreLabels.fair": "Средне",
   "web.monitoring.scoreLabels.poor": "Плохо",
   "web.monitoring.configure": "Настроить",
+  "web.monitoring.readOnlyNote": "Тариф рабочего пространства не позволяет менять настройки мониторинга.",
   "web.monitoring.vaultScope.all": "Все сейфы",
   "web.monitoring.vaultScope.personal": "Личный",
   "web.monitoring.vaultScope.shared": "Общие",
