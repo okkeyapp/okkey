@@ -163,3 +163,68 @@ describe("web plan entitlements (confirmed hosted)", () => {
     expect(webEnterpriseSurfaceEnabled({ planTier: "PREMIUM" }, "capsuleAccessSettings")).toBe(false);
   });
 });
+
+describe("web plan entitlements after license / subscription lapse", () => {
+  it("soft-locks shared vault item writes and paid feature creates while keeping reads", async () => {
+    vi.stubEnv("VITE_DEPLOYMENT_MODE", "self_hosted");
+    vi.stubEnv("VITE_ENTERPRISE_MODULES_ACTIVE", "true");
+    const {
+      setBackendDeploymentMode,
+      setBackendEnterpriseLicenseLapsed,
+      setBackendEnterpriseModulesActive,
+      webEnterpriseLicenseLapsed,
+      webEnterpriseModuleReadOnly,
+      webPlanFeatureAccess,
+      webSharedVaultItemsReadOnly,
+      workspaceHasPlanFeature,
+      subscribeWebPlanEntitlements,
+    } = await import("./planEntitlements");
+    setBackendDeploymentMode("self_hosted");
+    setBackendEnterpriseModulesActive(true);
+
+    expect(webSharedVaultItemsReadOnly()).toBe(false);
+    expect(webEnterpriseLicenseLapsed()).toBe(false);
+
+    const listener = vi.fn();
+    const unsubscribe = subscribeWebPlanEntitlements(listener);
+    setBackendEnterpriseLicenseLapsed(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+
+    expect(webEnterpriseLicenseLapsed()).toBe(true);
+    expect(webSharedVaultItemsReadOnly()).toBe(true);
+    expect(webPlanFeatureAccess({ planTier: "ENTERPRISE" }, "sharedVaults")).toBe("lapsed");
+    expect(webPlanFeatureAccess({ planTier: "ENTERPRISE" }, "additionalWorkspaceMembers")).toBe(
+      "lapsed",
+    );
+    expect(webPlanFeatureAccess({ planTier: "ENTERPRISE" }, "customWorkspaceRoles")).toBe("lapsed");
+    expect(webPlanFeatureAccess({ planTier: "ENTERPRISE" }, "monitoring")).toBe("lapsed");
+    expect(webEnterpriseModuleReadOnly({ planTier: "ENTERPRISE" }, "monitoring")).toBe(true);
+    expect(workspaceHasPlanFeature({ planTier: "ENTERPRISE" }, "monitoring")).toBe(false);
+    expect(workspaceHasPlanFeature({ planTier: "ENTERPRISE" }, "additionalWorkspaceMembers")).toBe(
+      false,
+    );
+  });
+
+  it("on confirmed SaaS keeps display tier while soft-locking growth and paid writes", async () => {
+    vi.stubEnv("VITE_DEPLOYMENT_MODE", "saas");
+    vi.stubEnv("VITE_ENTERPRISE_MODULES_ACTIVE", "false");
+    const {
+      setBackendDeploymentMode,
+      setBackendEnterpriseLicenseLapsed,
+      webDisplayPlanTier,
+      webPlanFeatureAccess,
+      webSharedVaultItemsReadOnly,
+      workspaceHasPlanFeature,
+    } = await import("./planEntitlements");
+    setBackendDeploymentMode("saas");
+    setBackendEnterpriseLicenseLapsed(true);
+
+    expect(webDisplayPlanTier({ planTier: "TEAM" })).toBe("TEAM");
+    expect(webSharedVaultItemsReadOnly()).toBe(true);
+    expect(webPlanFeatureAccess({ planTier: "TEAM" }, "sharedVaults")).toBe("lapsed");
+    expect(webPlanFeatureAccess({ planTier: "TEAM" }, "additionalWorkspaceMembers")).toBe("lapsed");
+    expect(webPlanFeatureAccess({ planTier: "TEAM" }, "filesInItems")).toBe("lapsed");
+    expect(workspaceHasPlanFeature({ planTier: "TEAM" }, "filesInItems")).toBe(false);
+  });
+});
