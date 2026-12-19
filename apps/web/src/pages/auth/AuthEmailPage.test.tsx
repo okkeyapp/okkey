@@ -98,9 +98,14 @@ describe("AuthEmailPage demo mode", () => {
     const input = screen.getByLabelText("auth.email.labelEmail") as HTMLInputElement;
     expect(input.value).toBe("demo@example.com");
     expect(input).toBeDisabled();
-    expect(screen.getByTestId("auth-demo-alert")).toBeInTheDocument();
+    const demoAlert = screen.getByTestId("auth-demo-alert");
+    expect(demoAlert).toBeInTheDocument();
+    expect(demoAlert).toHaveClass("mt-4", "w-full");
+    expect(demoAlert.className).not.toMatch(/\bfixed\b/);
     expect(screen.getByText("auth.demo.alertTitle")).toBeInTheDocument();
     expect(screen.getByText("auth.demo.alertBody")).toBeInTheDocument();
+    const form = demoAlert.previousElementSibling;
+    expect(form?.tagName).toBe("FORM");
 
     fireEvent.click(screen.getByRole("button", { name: "auth.email.submit" }));
 
