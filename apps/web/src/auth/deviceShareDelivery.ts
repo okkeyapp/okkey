@@ -177,14 +177,19 @@ export async function acceptShareDeliveryIfPresent(
   if (typeof core.getDeviceShareDelivery !== "function" || typeof core.confirmDeviceShareDelivery !== "function") {
     return false;
   }
-  let delivery: { share_delivery_envelope: string };
+  let delivery: { share_delivery_envelope: string | null };
   try {
     delivery = await core.getDeviceShareDelivery(deviceId);
   } catch (error: unknown) {
+    // Older servers answered "not ready yet" with 404/410; keep treating those as empty.
     if (error instanceof ApiRequestError && (error.status === 404 || error.status === 410)) {
       return false;
     }
     throw error;
+  }
+  const envelopeB64 = delivery.share_delivery_envelope?.trim() ?? "";
+  if (!envelopeB64) {
+    return false;
   }
   await initCrypto();
   const x25519PrivateKey = base64ToBytes(stored.x25519PrivateB64);
@@ -192,7 +197,7 @@ export async function acceptShareDeliveryIfPresent(
   let share: Uint8Array | null = null;
   try {
     share = await openDeviceShareDelivery({
-      envelope: base64ToBytes(delivery.share_delivery_envelope),
+      envelope: base64ToBytes(envelopeB64),
       x25519PrivateKey,
       mlkemPrivateKey,
       deviceId,
