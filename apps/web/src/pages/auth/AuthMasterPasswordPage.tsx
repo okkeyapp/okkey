@@ -50,6 +50,8 @@ export default function AuthMasterPasswordPage() {
     clearEmailLoginFlow,
     setTwoFactorAuthStateId,
     applyAccessTokenResponse,
+    retainLoginMasterPasswordForAutoUnlock,
+    clearLoginMasterPasswordForAutoUnlock,
   } = useAuthVault();
   const email = pendingEmail ?? "";
   const demo = usePublicDemoConfig();
@@ -99,6 +101,7 @@ export default function AuthMasterPasswordPage() {
     }
     setSubmitting(true);
     setError(null);
+    const passwordForAutoUnlock = masterPassword;
     const pwd = new TextEncoder().encode(masterPassword);
     let loginKey: Uint8Array | null = null;
     try {
@@ -110,12 +113,16 @@ export default function AuthMasterPasswordPage() {
         loginKey: loginKeyB64,
       });
       if (res.nextStep === "two_factor") {
+        // Keep the password in RAM through 2FA so a trusted device can unlock once.
+        retainLoginMasterPasswordForAutoUnlock(passwordForAutoUnlock);
+        setMasterPassword("");
         setTwoFactorAuthStateId(res.authStateId);
         writeLastLoginMethodHint({ email, primary: "email" });
         navigate(AUTH_TWO_FACTOR_PATH, { replace: true });
         return;
       }
       const dto = await authClient.completeLoginAfterEmailConfirm(res.authStateId, res.nextStep);
+      retainLoginMasterPasswordForAutoUnlock(passwordForAutoUnlock);
       setMasterPassword("");
       // Status requires a trusted bound device; bind first, then decide (fail closed).
       const offer = await decideTotpEnrollmentOffer(dto.access_token, dto.user_id);
@@ -125,6 +132,7 @@ export default function AuthMasterPasswordPage() {
       }
       setPendingSession(dto);
     } catch (err) {
+      clearLoginMasterPasswordForAutoUnlock();
       setError(t(loginErrorKey(err)));
     } finally {
       wipeBytes(pwd);
