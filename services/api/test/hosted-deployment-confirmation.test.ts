@@ -137,9 +137,10 @@ test("confirmed hosted: plan_tier decides free vs enterprise", () => {
   assert.equal(effectiveDeploymentMode(config), "saas");
   assert.equal(isEnterpriseModulesEntitlementActive(config), false);
 
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "monitoring"), false);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "monitoring"), true);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "filesInItems"), false);
   assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "capsuleAccessSettings"), false);
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "monitoring"), true);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "filesInItems"), true);
   assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "customWorkspaceRoles"), true);
   assert.equal(workspaceHasPlanFeature(config, { planTier: "TEAM" }, "capsuleAccessSettings"), true);
   assert.equal(workspaceHasPlanFeature(config, { planTier: "PREMIUM" }, "capsuleAccessSettings"), false);
@@ -171,7 +172,8 @@ test("self-hosted with plan_tier=ENTERPRISE and no license keeps modules off", (
   const options = planEntitlementRuntimeFromConfig(config);
   assert.equal(options.enterpriseModulesActive, false);
   assert.equal(resolveEntitlementPlanTier("ENTERPRISE", options), "FREE");
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "monitoring"), false);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "customWorkspaceRoles"), false);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "monitoring"), true);
 });
 
 test("setHostedDeploymentConfirmed revoke falls back to self-hosted at runtime", () => {
@@ -192,8 +194,8 @@ test("setHostedDeploymentConfirmed revoke falls back to self-hosted at runtime",
   setHostedDeploymentConfirmed(true);
   assert.equal(effectiveDeploymentMode(config), "saas");
   assert.equal(config.deploymentMode, "saas");
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "monitoring"), false);
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "monitoring"), true);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "customWorkspaceRoles"), false);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "customWorkspaceRoles"), true);
 
   setHostedDeploymentConfirmed(false);
   assert.equal(effectiveDeploymentMode(config), "self_hosted");
