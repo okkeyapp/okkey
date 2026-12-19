@@ -236,6 +236,8 @@ export interface DeviceListItem {
   shareWrapEd25519PublicKey: string | null;
   /** Base64 ML-KEM-768 encapsulation key of the share-B device wrap, when the row is framed. */
   shareWrapPqPublicKey: string | null;
+  /** Base64 dedicated X25519 wrap public key when the share frame is v2. */
+  shareWrapX25519PublicKey: string | null;
 }
 
 export interface DeviceListResult {
@@ -1329,6 +1331,10 @@ export class DeviceService {
       shareWrapPqPublicKey: wrapPublic
         ? Buffer.from(wrapPublic.mlkemEncapsulationKey).toString("base64")
         : null,
+      shareWrapX25519PublicKey:
+        wrapPublic?.x25519PublicKey != null
+          ? Buffer.from(wrapPublic.x25519PublicKey).toString("base64")
+          : null,
     };
   }
 

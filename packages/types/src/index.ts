@@ -1363,6 +1363,8 @@ export interface PasskeyApprovalOptionsResponseDto {
   /** Pending device wrap public keys. The client re-wraps raw share B for these keys. */
   share_wrap_ed25519_public_key: string | null;
   share_wrap_pq_public_key: string | null;
+  /** Base64 dedicated X25519 wrap public key when the pending share frame is v2. */
+  share_wrap_x25519_public_key?: string | null;
 }
 
 /** Max length for a WebAuthn credential display name. */
@@ -2032,6 +2034,8 @@ export interface DeviceListItemDto {
   share_wrap_ed25519_public_key?: string | null;
   /** Base64 ML-KEM-768 encapsulation key for a framed share-B wrap. */
   share_wrap_pq_public_key?: string | null;
+  /** Base64 dedicated X25519 wrap public key when the share frame is v2. */
+  share_wrap_x25519_public_key?: string | null;
 }
 
 /** `POST /devices/:deviceId/approve`. */

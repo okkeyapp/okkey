@@ -1,12 +1,15 @@
 /**
  * Bytes sent as `device_share`.
- * New writes are a framed hybrid envelope. A legacy 32-byte share is upgraded
- * in place when a device wrap key can be stored for this user.
+ * New writes are a framed hybrid envelope (v2 with dedicated X25519).
+ * A legacy 32-byte share or a v1 frame is upgraded in place when a device
+ * wrap key can be stored for this user.
  */
 import {
   classifySplitKeyShareBWire,
   randomSplitKeyShare,
+  rewrapSplitKeyShareBToV2,
   sealSplitKeyShareB,
+  splitKeyShareBFrameVersion,
   wipeBytes,
   wrapSplitKeyShareB,
 } from "@okkey/crypto";
@@ -39,10 +42,12 @@ export async function envelopeB64ForPlaintextShare(input: {
         share: input.share,
         recipientEd25519PublicKey: stored.ed25519PublicKey,
         recipientMlkemEncapsulationKey: stored.mlkemEncapsulationKey,
+        recipientX25519PublicKey: stored.x25519PublicKey,
       });
       return bytesToBase64(wrapped);
     } finally {
       wipeBytes(stored.ed25519Seed);
+      wipeBytes(stored.x25519Secret);
       wipeBytes(stored.mlkemDecapsulationKey);
     }
   }
@@ -51,6 +56,7 @@ export async function envelopeB64ForPlaintextShare(input: {
     await persistSplitKeyShareWrapKey(userId, sealed.shareWrap);
   } finally {
     wipeBytes(sealed.shareWrap.ed25519Seed);
+    wipeBytes(sealed.shareWrap.x25519Secret);
     wipeBytes(sealed.shareWrap.mlkemDecapsulationKey);
   }
   return bytesToBase64(sealed.wrapped);
@@ -73,6 +79,7 @@ function shareKind(shareB64: string | null | undefined): "hybrid" | "legacy" | n
  * Keep a local share when the server copy was cleared or is still raw.
  * `rewrite` means the client should upload an envelope. A missing local share
  * is not replaced with a newly minted one.
+ * A server v1 hybrid is also rewritten so unlock can upload a v2 frame.
  */
 export function mergeDeviceShareFromServer(input: {
   localShareB64?: string | null;
@@ -80,7 +87,12 @@ export function mergeDeviceShareFromServer(input: {
 }): { deviceShareB64: string; rewrite: boolean } | null {
   const serverKind = shareKind(input.serverShareB64);
   if (serverKind === "hybrid") {
-    return { deviceShareB64: input.serverShareB64!.trim(), rewrite: false };
+    const serverBytes = base64ToBytes(input.serverShareB64!.trim());
+    const version = splitKeyShareBFrameVersion(serverBytes);
+    return {
+      deviceShareB64: input.serverShareB64!.trim(),
+      rewrite: version === 1,
+    };
   }
   const local = input.localShareB64?.trim() ?? "";
   const localKind = shareKind(local);
@@ -91,9 +103,8 @@ export function mergeDeviceShareFromServer(input: {
 }
 
 /**
- * Envelope to upload for a cleared server share.
- * Returns null when the local bytes are not a legacy share or an envelope,
- * so a missing share is never replaced with a new random term.
+ * Envelope to upload for a cleared server share or a v1 hybrid that should
+ * become v2. Returns null when the local bytes cannot be upgraded.
  */
 export async function deviceShareRewriteB64(input: {
   userId: string;
@@ -101,7 +112,22 @@ export async function deviceShareRewriteB64(input: {
 }): Promise<string | null> {
   const kind = shareKind(input.localShareB64);
   if (kind === "hybrid") {
-    return input.localShareB64.trim();
+    const stored = base64ToBytes(input.localShareB64.trim());
+    if (splitKeyShareBFrameVersion(stored) === 2) {
+      return input.localShareB64.trim();
+    }
+    const wrapKey = await loadSplitKeyShareWrapKey(input.userId);
+    if (!wrapKey) {
+      return input.localShareB64.trim();
+    }
+    try {
+      const upgraded = await rewrapSplitKeyShareBToV2({ stored, wrapKey });
+      return upgraded ? bytesToBase64(upgraded) : input.localShareB64.trim();
+    } finally {
+      wipeBytes(wrapKey.ed25519Seed);
+      wipeBytes(wrapKey.x25519Secret);
+      wipeBytes(wrapKey.mlkemDecapsulationKey);
+    }
   }
   if (kind !== "legacy") {
     return null;
@@ -125,6 +151,23 @@ export async function deviceShareB64ForRegister(input: {
     ? base64ToBytes(input.existingShareB64.trim())
     : null;
   if (existing && classifySplitKeyShareBWire(existing) === "hybrid") {
+    if (splitKeyShareBFrameVersion(existing) === 2) {
+      return { shareB64: bytesToBase64(existing), upgradedShareB64: null };
+    }
+    const wrapKey = await loadSplitKeyShareWrapKey(userId);
+    if (wrapKey) {
+      try {
+        const upgraded = await rewrapSplitKeyShareBToV2({ stored: existing, wrapKey });
+        if (upgraded) {
+          const shareB64 = bytesToBase64(upgraded);
+          return { shareB64, upgradedShareB64: shareB64 };
+        }
+      } finally {
+        wipeBytes(wrapKey.ed25519Seed);
+        wipeBytes(wrapKey.x25519Secret);
+        wipeBytes(wrapKey.mlkemDecapsulationKey);
+      }
+    }
     return { shareB64: bytesToBase64(existing), upgradedShareB64: null };
   }
 
@@ -143,6 +186,7 @@ export async function deviceShareB64ForRegister(input: {
           share: raw,
           recipientEd25519PublicKey: stored.ed25519PublicKey,
           recipientMlkemEncapsulationKey: stored.mlkemEncapsulationKey,
+          recipientX25519PublicKey: stored.x25519PublicKey,
         });
         const shareB64 = bytesToBase64(wrapped);
         return {
@@ -151,6 +195,7 @@ export async function deviceShareB64ForRegister(input: {
         };
       } finally {
         wipeBytes(stored.ed25519Seed);
+        wipeBytes(stored.x25519Secret);
         wipeBytes(stored.mlkemDecapsulationKey);
       }
     }
@@ -159,6 +204,7 @@ export async function deviceShareB64ForRegister(input: {
       await persistSplitKeyShareWrapKey(userId, sealed.shareWrap);
     } finally {
       wipeBytes(sealed.shareWrap.ed25519Seed);
+      wipeBytes(sealed.shareWrap.x25519Secret);
       wipeBytes(sealed.shareWrap.mlkemDecapsulationKey);
     }
     const shareB64 = bytesToBase64(sealed.wrapped);
