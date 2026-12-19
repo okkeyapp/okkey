@@ -1149,9 +1149,12 @@ export function createGetShareDeliveryRoute(
       }
       assertOwnDevice(ctx, deviceId, await resolveCallerDeviceId(ctx.req, resolveSession));
       const delivery = await deviceService.readShareDelivery(userId, deviceId);
+      // 200 + null fields (not 404): clients poll this until an approver seals a share.
       json(ctx.res, 200, {
-        share_delivery_envelope: Buffer.from(delivery.envelope).toString("base64"),
-        expires_at: delivery.expiresAt,
+        share_delivery_envelope: delivery
+          ? Buffer.from(delivery.envelope).toString("base64")
+          : null,
+        expires_at: delivery?.expiresAt ?? null,
       });
     } catch (error) {
       handleDeviceError(ctx.requestId, ctx.res, error);

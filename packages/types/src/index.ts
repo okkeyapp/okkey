@@ -2008,10 +2008,14 @@ export interface DeviceApproveRequestDto {
   device_share?: string;
 }
 
-/** `GET /devices/:deviceId/share-delivery` success body. */
+/**
+ * `GET /devices/:deviceId/share-delivery` success body.
+ * Both fields are null while the pending device is still waiting for an approver
+ * (or after the envelope was claimed / expired and cleared).
+ */
 export interface DeviceShareDeliveryResponseDto {
-  share_delivery_envelope: string;
-  expires_at: string;
+  share_delivery_envelope: string | null;
+  expires_at: string | null;
 }
 
 /** `POST /devices/:deviceId/share-delivery/confirm` request body. */

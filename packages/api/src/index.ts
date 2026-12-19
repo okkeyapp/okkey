@@ -1309,8 +1309,8 @@ export class CoreApiClient {
   }
 
   getDeviceShareDelivery(deviceId: string): Promise<{
-    share_delivery_envelope: string;
-    expires_at: string;
+    share_delivery_envelope: string | null;
+    expires_at: string | null;
   }> {
     return this.api.get(
       `/devices/${encodeURIComponent(deviceId)}/share-delivery`,
