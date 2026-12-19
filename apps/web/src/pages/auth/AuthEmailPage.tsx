@@ -15,6 +15,9 @@ import {
 } from "../../auth/loginMethodStorage";
 import { ACCOUNT_LOGIN_METHODS_UI_ENABLED } from "../../auth/accountLoginMethodsFeature";
 import { readPendingInviteToken } from "../../auth/pendingInviteStorage";
+import DemoModeAlert from "../../demo/DemoModeAlert";
+import { getPublicDemoConfigSnapshot } from "../../demo/publicDemoConfig";
+import { usePublicDemoConfig } from "../../demo/usePublicDemoConfig";
 import {
   ACCOUNT_NEW_PATH,
   AUTH_MASTER_PASSWORD_PATH,
@@ -31,6 +34,17 @@ import {
   webDeploymentMode,
   webPlanEntitlementOptions,
 } from "../../workspace/planEntitlements";
+
+function initialAuthEmail(invitedEmail: string): string {
+  if (invitedEmail) {
+    return invitedEmail;
+  }
+  const demo = getPublicDemoConfigSnapshot();
+  if (demo.status === "enabled") {
+    return demo.config.email;
+  }
+  return readLastLoginMethodHint()?.email || "";
+}
 
 function shouldSkipEmailCode(start: {
   authStateId?: string;
@@ -51,9 +65,12 @@ export default function AuthEmailPage() {
   const forceEmail = searchParams.get("method") === "email";
   const { authClient, setEmailChallenge, setRegistrationAuthStateId, updateLocalProfile } =
     useAuthVault();
-  const [email, setEmail] = useState(() => invitedEmail || readLastLoginMethodHint()?.email || "");
+  const demo = usePublicDemoConfig();
+  const demoEnabled = demo.status === "enabled";
+  const [email, setEmail] = useState(() => initialAuthEmail(invitedEmail));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const emailLocked = Boolean(invitedEmail) || demoEnabled;
 
   useEffect(() => {
     if (webDeploymentMode() !== "self_hosted") {
@@ -78,8 +95,12 @@ export default function AuthEmailPage() {
   useEffect(() => {
     if (invitedEmail) {
       setEmail(invitedEmail);
+      return;
     }
-  }, [invitedEmail]);
+    if (demo.status === "enabled") {
+      setEmail(demo.config.email);
+    }
+  }, [invitedEmail, demo]);
 
   useEffect(() => {
     if (returnTo.startsWith("/capsule/")) {
@@ -159,6 +180,7 @@ export default function AuthEmailPage() {
       description={t("auth.email.description")}
       logo={<OkkeyLogoMark className="h-[60px] w-[61px]" />}
     >
+      <DemoModeAlert />
       <form onSubmit={handleSubmit} className="flex w-full flex-col gap-6" noValidate>
         {error ? (
           <Alert variant="error">
@@ -179,13 +201,14 @@ export default function AuthEmailPage() {
             placeholder={t("auth.email.placeholderEmail")}
             value={email}
             onChange={(e) => {
-              if (invitedEmail) {
+              if (emailLocked) {
                 return;
               }
               setEmail(e.target.value);
             }}
-            readOnly={Boolean(invitedEmail)}
-            aria-readonly={invitedEmail ? true : undefined}
+            disabled={demoEnabled}
+            readOnly={Boolean(invitedEmail) && !demoEnabled}
+            aria-readonly={invitedEmail && !demoEnabled ? true : undefined}
           />
         </div>
         <Button type="submit" variant="default" className="w-full" disabled={submitting}>
