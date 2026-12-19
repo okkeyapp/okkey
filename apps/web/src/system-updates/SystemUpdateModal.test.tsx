@@ -294,6 +294,38 @@ describe("system update popup", () => {
     expect(screen.queryByTestId("system-update-row-enterprise")).not.toBeInTheDocument();
   });
 
+  it("hides the Enterprise row when enterpriseInstalled is false even if updates list it", () => {
+    const value = status({
+      enterpriseInstalled: false,
+      enterpriseVersion: null,
+      enterpriseCommitSha: null,
+      updates: [update("okkey", "2.0.0"), update("enterprise", "3.0.0")],
+      components: [
+        {
+          component: "okkey",
+          installedVersion: "1.0.0",
+          update: update("okkey", "2.0.0"),
+          checkError: null,
+          feedConfigured: true,
+          minCoreVersion: null,
+          releaseNotesUrl: null,
+        },
+        {
+          component: "enterprise",
+          installedVersion: "1.0.0",
+          update: update("enterprise", "3.0.0"),
+          checkError: null,
+          feedConfigured: true,
+          minCoreVersion: null,
+          releaseNotesUrl: null,
+        },
+      ],
+    });
+    renderModal(value);
+    expect(screen.getByTestId("system-update-row-okkey")).toBeInTheDocument();
+    expect(screen.queryByTestId("system-update-row-enterprise")).not.toBeInTheDocument();
+  });
+
   it("keeps the other component when one feed cannot be checked", async () => {
     const core = update("okkey", "2.0.0");
     const value = status({

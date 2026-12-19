@@ -13,7 +13,7 @@ export const DEFAULT_PASSWORD_GENERATOR_SETTINGS: PasswordGeneratorSettings = {
   uppercase: true,
   lowercase: true,
   numbers: true,
-  symbols: false,
+  symbols: true,
 };
 
 export const DEFAULT_PASSWORD_GENERATOR_LENGTH = 16;

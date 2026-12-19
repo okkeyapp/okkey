@@ -9,6 +9,7 @@ import {
   isPasswordGeneratorField,
   isSaveOfferFormType,
   resolveAutofillQueryFormType,
+  shouldAutoExpandRegisterPasswordGenerator,
   shouldOpenPasswordGenerator,
   isUsernameGeneratorField,
   type AutofillFormSignals,
@@ -371,6 +372,13 @@ describe("generator field helpers", () => {
     // without an input element, register+password still opens (create-account).
     assert.equal(shouldOpenPasswordGenerator("register", "password", null), true);
     assert.equal(shouldOpenPasswordGenerator("register", "password", undefined), true);
+  });
+
+  it("auto-expands the register generator only for empty password fields", () => {
+    assert.equal(shouldAutoExpandRegisterPasswordGenerator(""), true);
+    assert.equal(shouldAutoExpandRegisterPasswordGenerator("   "), true);
+    assert.equal(shouldAutoExpandRegisterPasswordGenerator("secret"), false);
+    assert.equal(shouldAutoExpandRegisterPasswordGenerator(" generated "), false);
   });
 });
 
