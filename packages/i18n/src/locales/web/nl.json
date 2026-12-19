@@ -1706,6 +1706,7 @@
   "auth.email.errorBadResponse": "De app heeft een niet-JSON-antwoord ontvangen. Controleer of de basis-URL van de API naar de API verwijst, niet naar de webapp.",
   "auth.demo.alertTitle": "Openbare demo",
   "auth.demo.alertBody": "E-mailadres en hoofdwachtwoord zijn al ingevuld - klik gewoon op Inloggen. Dit is een openbare demo; voer je echte wachtwoorden niet in en sla ze niet op.",
+  "web.demo.actionUnavailable": "This action is unavailable in public demo mode.",
   "auth.otp.errorInvalid": "Ongeldig. Probeer het opnieuw.",
   "auth.otp.attemptsLeft": "Resterende pogingen: {n}",
   "auth.otp.resendCountdownAria": "Opnieuw verzenden beschikbaar over {seconds} seconden",

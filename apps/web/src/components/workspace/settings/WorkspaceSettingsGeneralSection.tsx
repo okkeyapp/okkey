@@ -44,6 +44,8 @@ import { settingsPath } from "../../../routes/paths";
 import { deleteKeyFieldFileAttachment } from "../../../api/key-field-files";
 import { assertWorkspaceLogoImage, commitWorkspaceLogoReplacement } from "../../../workspace/logoImage";
 import { useAuthVault, useAuthenticatedCoreClient } from "../../../auth/AuthVaultContext";
+import DemoDisabledControl from "../../../demo/DemoDisabledControl";
+import { useDemoModeEnabled } from "../../../demo/useDemoModeEnabled";
 import { useWorkspaceLogoUrl } from "../../../hooks/useWorkspaceLogoUrl";
 import { runSaveWithToast } from "../../../lib/saveWithToast";
 import WorkspaceLogoTile from "../WorkspaceLogoTile";
@@ -113,6 +115,8 @@ export default function WorkspaceSettingsGeneralSection({
 }: WorkspaceSettingsGeneralSectionProps) {
   const core = useAuthenticatedCoreClient();
   const { userId, accessToken, vaultKey } = useAuthVault();
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   useWebPlanEntitlementsRevision();
   void vaults;
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -141,6 +145,7 @@ export default function WorkspaceSettingsGeneralSection({
 
   const isOwner = Boolean(workspace && userId && workspace.ownerId === userId);
   const canEdit = canPut ?? isOwner;
+  const maxFileSizeDisabled = !canEdit || demoEnabled;
   const capsuleAccess = webPlanFeatureAccess(workspace, "capsuleAccessSettings");
   const canEditCapsules = canEdit && capsuleAccess !== "lapsed";
   const canManageCapsuleAccessSettings = capsuleAccess === "granted";
@@ -324,6 +329,10 @@ export default function WorkspaceSettingsGeneralSection({
   }
 
   async function handleMaxFileSizeMbBlur() {
+    if (demoEnabled) {
+      setMaxFileSizeMbInput(formatMaxFileSizeMb(maxFileSizeMb));
+      return;
+    }
     const resolved = resolveMaxFileSizeMbFromInput(maxFileSizeMbInput);
     setMaxFileSizeMbInput(formatMaxFileSizeMb(resolved));
     if (resolved === maxFileSizeMb) {
@@ -664,23 +673,34 @@ export default function WorkspaceSettingsGeneralSection({
 
                 <SettingsFieldRow
                   control={
-                    <Input
-                      id="max-file-size-mb"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      className="w-full shrink-0 sm:w-[150px]"
-                      value={maxFileSizeMbInput}
-                      disabled={!canEdit}
-                      onChange={(event) => setMaxFileSizeMbInput(normalizeMaxFileSizeMbInput(event.target.value))}
-                      onBlur={() => void handleMaxFileSizeMbBlur()}
-                    />
+                    <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
+                      <Input
+                        id="max-file-size-mb"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        className="w-full shrink-0 sm:w-[150px]"
+                        value={maxFileSizeMbInput}
+                        disabled={maxFileSizeDisabled}
+                        title={demoEnabled ? demoHint : undefined}
+                        data-testid="workspace-max-file-size-mb"
+                        onChange={(event) => setMaxFileSizeMbInput(normalizeMaxFileSizeMbInput(event.target.value))}
+                        onBlur={() => void handleMaxFileSizeMbBlur()}
+                      />
+                    </DemoDisabledControl>
                   }
                 >
                   <label htmlFor="max-file-size-mb" className="text-sm font-medium text-foreground">
                     {t("web.workspaceSettings.maxFileSizeMb.label")}
                   </label>
-                  <p className="text-sm text-muted-foreground">{t("web.workspaceSettings.maxFileSizeMb.description")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("web.workspaceSettings.maxFileSizeMb.description")}
+                  </p>
+                  {demoEnabled ? (
+                    <p className="text-sm text-muted-foreground" data-testid="workspace-max-file-size-demo-hint">
+                      {demoHint}
+                    </p>
+                  ) : null}
                 </SettingsFieldRow>
               </>
             ) : null}

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useAuthVault } from "../auth/AuthVaultContext";
+import { useDemoModeEnabled } from "../demo/useDemoModeEnabled";
 import { useLocale } from "../locale/LocaleContext";
 import {
   POPUP_QUERY_PARAM,
@@ -28,6 +29,7 @@ import {
 export default function SystemUpdateSidebarButton() {
   const { t } = useLocale();
   const { accessToken } = useAuthVault();
+  const demoEnabled = useDemoModeEnabled();
   const { expanded } = useSidebar();
   const shell = useOkkeyAppShellLayout();
   const showExpanded = shell.isMobile || expanded;
@@ -71,6 +73,10 @@ export default function SystemUpdateSidebarButton() {
       return;
     }
     openedSessionRef.current = true;
+    // Public demo mode keeps update status visible but does not mark updates as seen.
+    if (demoEnabled) {
+      return;
+    }
     for (const update of status.updates) {
       writeLocalSeen(update.component, update.toVersion);
       void markSystemUpdateSeen(accessToken, update.component, update.toVersion).catch(() => {
@@ -79,7 +85,7 @@ export default function SystemUpdateSidebarButton() {
     }
     setLocalSeen(readLocalSeen());
     void reload();
-  }, [open, accessToken, status, reload]);
+  }, [open, accessToken, status, reload, demoEnabled]);
 
   if (webDeploymentMode() === "saas" || !accessToken || !status || status.deploymentMode === "saas") {
     return null;
@@ -98,6 +104,9 @@ export default function SystemUpdateSidebarButton() {
   });
 
   async function ignore() {
+    if (demoEnabled) {
+      return;
+    }
     const next = { ...localDismissed };
     for (const update of updates) {
       writeLocalDismissal(update.component, update.toVersion);
