@@ -811,6 +811,7 @@ describe("owned complex fixtures", () => {
       document.querySelector("#trap-zero"),
       document.querySelector("#trap-aria"),
       document.querySelector("#trap-clipped"),
+      document.querySelector("#trap-sliver"),
     ] as HTMLInputElement[];
     stubOnScreenInput(user);
     stubOnScreenInput(pass);
@@ -831,6 +832,18 @@ describe("owned complex fixtures", () => {
       configurable: true,
       value: () =>
         ({ width: 200, height: 0, top: 0, left: 0, bottom: 0, right: 200, x: 0, y: 0, toJSON() {} }) as DOMRect,
+    });
+    // Ancestor height:1px overflow:hidden — only a 260×1 sliver of the input is visible.
+    const sliver = traps[5]!;
+    Object.defineProperty(sliver, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 }],
+    });
+    const sliverWrap = document.querySelector("#trap-sliver-wrap") as HTMLElement;
+    Object.defineProperty(sliverWrap, "getBoundingClientRect", {
+      configurable: true,
+      value: () =>
+        ({ width: 260, height: 1, top: 0, left: 0, bottom: 1, right: 260, x: 0, y: 0, toJSON() {} }) as DOMRect,
     });
     for (const trap of traps) {
       expect(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true })).toBe(false);

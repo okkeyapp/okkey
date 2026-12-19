@@ -44,11 +44,17 @@ function ancestorOverflowClips(style: CSSStyleDeclaration): boolean {
   );
 }
 
+function readClipPathValue(style: CSSStyleDeclaration): string {
+  return (
+    style.clipPath ||
+    (typeof style.getPropertyValue === "function" ? style.getPropertyValue("clip-path") : "") ||
+    ""
+  );
+}
+
 /** True when clip-path / legacy clip fully hides the painted area. */
 function styleFullyClipsPaint(style: CSSStyleDeclaration): boolean {
-  const clipPath =
-    style.clipPath ||
-    (typeof style.getPropertyValue === "function" ? style.getPropertyValue("clip-path") : "");
+  const clipPath = readClipPathValue(style);
   if (clipPath && clipPath !== "none") {
     const normalized = clipPath.replace(/\s+/g, "").toLowerCase();
     if (
@@ -74,8 +80,211 @@ function styleFullyClipsPaint(style: CSSStyleDeclaration): boolean {
 }
 
 /**
+ * Minimum visible overlap (CSS px) after ancestor clipping to count as fillable.
+ * Slivers of 1–3px (collapsed steps / honeypots such as `height:1px;overflow:hidden`)
+ * are not usable inputs; real fields are typically ≥16–24px tall. Exclusive bound:
+ * an overlap of exactly 4px still passes.
+ */
+export const MIN_VISIBLE_CLIP_OVERLAP_PX = 4;
+
+/** Split CSS value lists, keeping `calc(...)` tokens intact. */
+function splitCssValueList(input: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let depth = 0;
+  for (const ch of input) {
+    if (ch === "(") {
+      depth += 1;
+      current += ch;
+      continue;
+    }
+    if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+      current += ch;
+      continue;
+    }
+    if ((/\s/.test(ch) || ch === ",") && depth === 0) {
+      if (current) {
+        parts.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += ch;
+  }
+  if (current) {
+    parts.push(current);
+  }
+  return parts;
+}
+
+/**
+ * Resolve a CSS length against a reference size (border-box width or height).
+ * Supports px, %, 0, and simple `calc(100% - Npx)`.
+ */
+function resolveCssLength(raw: string, referenceSize: number): number | null {
+  const value = raw.trim().toLowerCase();
+  if (!value || value === "auto") {
+    return null;
+  }
+  if (value === "0") {
+    return 0;
+  }
+  const pxMatch = /^(-?\d+(?:\.\d+)?)px$/.exec(value);
+  if (pxMatch) {
+    return Number(pxMatch[1]);
+  }
+  const percentMatch = /^(-?\d+(?:\.\d+)?)%$/.exec(value);
+  if (percentMatch) {
+    return (Number(percentMatch[1]) / 100) * referenceSize;
+  }
+  const calcMatch = /^calc\(\s*100%\s*-\s*(-?\d+(?:\.\d+)?)px\s*\)$/.exec(value);
+  if (calcMatch) {
+    return referenceSize - Number(calcMatch[1]);
+  }
+  return null;
+}
+
+function overlapBelowFillThreshold(rect: ClientRectLike, clip: ClientRectLike): boolean {
+  if (clip.width < MIN_VISIBLE_CLIP_OVERLAP_PX || clip.height < MIN_VISIBLE_CLIP_OVERLAP_PX) {
+    return true;
+  }
+  if (
+    rect.bottom <= clip.top ||
+    rect.top >= clip.bottom ||
+    rect.right <= clip.left ||
+    rect.left >= clip.right
+  ) {
+    return true;
+  }
+  const overlapW = Math.min(rect.right, clip.right) - Math.max(rect.left, clip.left);
+  const overlapH = Math.min(rect.bottom, clip.bottom) - Math.max(rect.top, clip.top);
+  return (
+    overlapW < MIN_VISIBLE_CLIP_OVERLAP_PX || overlapH < MIN_VISIBLE_CLIP_OVERLAP_PX
+  );
+}
+
+/**
+ * Visible paint box for `clip-path: inset(...)`, in viewport coordinates.
+ * Returns null when the value is missing or cannot be resolved.
+ */
+function paintClipRectFromInset(
+  clipPath: string,
+  parentRect: ClientRectLike,
+): ClientRectLike | null {
+  const match = /inset\((.+)\)/i.exec(clipPath.trim());
+  if (!match) {
+    return null;
+  }
+  let body = match[1]!.trim();
+  const roundIdx = body.toLowerCase().search(/\sround\b/);
+  if (roundIdx >= 0) {
+    body = body.slice(0, roundIdx).trim();
+  }
+  const parts = splitCssValueList(body);
+  if (parts.length < 1 || parts.length > 4) {
+    return null;
+  }
+  let topRaw: string;
+  let rightRaw: string;
+  let bottomRaw: string;
+  let leftRaw: string;
+  if (parts.length === 1) {
+    topRaw = rightRaw = bottomRaw = leftRaw = parts[0]!;
+  } else if (parts.length === 2) {
+    topRaw = bottomRaw = parts[0]!;
+    rightRaw = leftRaw = parts[1]!;
+  } else if (parts.length === 3) {
+    topRaw = parts[0]!;
+    rightRaw = leftRaw = parts[1]!;
+    bottomRaw = parts[2]!;
+  } else {
+    topRaw = parts[0]!;
+    rightRaw = parts[1]!;
+    bottomRaw = parts[2]!;
+    leftRaw = parts[3]!;
+  }
+  const top = resolveCssLength(topRaw, parentRect.height);
+  const right = resolveCssLength(rightRaw, parentRect.width);
+  const bottom = resolveCssLength(bottomRaw, parentRect.height);
+  const left = resolveCssLength(leftRaw, parentRect.width);
+  if (top == null || right == null || bottom == null || left == null) {
+    return null;
+  }
+  const clipTop = parentRect.top + top;
+  const clipLeft = parentRect.left + left;
+  const clipRight = parentRect.right - right;
+  const clipBottom = parentRect.bottom - bottom;
+  return {
+    top: clipTop,
+    left: clipLeft,
+    right: clipRight,
+    bottom: clipBottom,
+    width: clipRight - clipLeft,
+    height: clipBottom - clipTop,
+  };
+}
+
+/**
+ * Visible paint box for legacy `clip: rect(...)`, in viewport coordinates.
+ * Only applies when the element is positioned (not `static`).
+ */
+function paintClipRectFromLegacyClip(
+  clip: string,
+  position: string,
+  parentRect: ClientRectLike,
+): ClientRectLike | null {
+  if (!clip || clip === "auto" || position === "static") {
+    return null;
+  }
+  const match = /^rect\(\s*(.+)\s*\)$/i.exec(clip.trim());
+  if (!match) {
+    return null;
+  }
+  const parts = splitCssValueList(match[1]!);
+  if (parts.length !== 4) {
+    return null;
+  }
+  // rect(top, right, bottom, left) — lengths are relative to the border box.
+  const top = resolveCssLength(parts[0]!, parentRect.height);
+  const right = resolveCssLength(parts[1]!, parentRect.width);
+  const bottom = resolveCssLength(parts[2]!, parentRect.height);
+  const left = resolveCssLength(parts[3]!, parentRect.width);
+  if (top == null || right == null || bottom == null || left == null) {
+    return null;
+  }
+  const clipTop = parentRect.top + top;
+  const clipLeft = parentRect.left + left;
+  const clipRight = parentRect.left + right;
+  const clipBottom = parentRect.top + bottom;
+  return {
+    top: clipTop,
+    left: clipLeft,
+    right: clipRight,
+    bottom: clipBottom,
+    width: clipRight - clipLeft,
+    height: clipBottom - clipTop,
+  };
+}
+
+/** Effective paint-clip rectangle from clip-path inset or legacy clip, if any. */
+function ancestorPaintClipRect(
+  style: CSSStyleDeclaration,
+  parentRect: ClientRectLike,
+): ClientRectLike | null {
+  const clipPath = readClipPathValue(style);
+  if (clipPath && clipPath !== "none") {
+    const fromInset = paintClipRectFromInset(clipPath, parentRect);
+    if (fromInset) {
+      return fromInset;
+    }
+  }
+  return paintClipRectFromLegacyClip(style.clip || "", style.position || "static", parentRect);
+}
+
+/**
  * True when an ancestor clips this element's border box to a near-zero visible area
- * (height:0 / width:0 / tiny overflow:hidden|clip containers, clip-path, legacy clip).
+ * (height:0 / width:0 / tiny overflow:hidden|clip containers, clip-path inset, legacy clip).
  * Matches identifier-first and honeypot patterns where getClientRects() stays non-zero.
  */
 export function isClippedByAncestor(
@@ -90,27 +299,21 @@ export function isClippedByAncestor(
     if (styleFullyClipsPaint(style)) {
       return true;
     }
-    if (ancestorOverflowClips(style)) {
-      const pr = parent.getBoundingClientRect();
-      // Zero / near-zero clipper: children have no visible painted area.
-      if (pr.width < 1 || pr.height < 1) {
-        return true;
-      }
-      // Fully outside the clipping box.
-      if (
-        rect.bottom <= pr.top ||
-        rect.top >= pr.bottom ||
-        rect.right <= pr.left ||
-        rect.left >= pr.right
-      ) {
-        return true;
-      }
-      // Intersection collapses to less than 1×1 CSS pixel.
-      const overlapW = Math.min(rect.right, pr.right) - Math.max(rect.left, pr.left);
-      const overlapH = Math.min(rect.bottom, pr.bottom) - Math.max(rect.top, pr.top);
-      if (overlapW < 1 || overlapH < 1) {
-        return true;
-      }
+    const pr = parent.getBoundingClientRect();
+    const parentRect: ClientRectLike = {
+      top: pr.top,
+      right: pr.right,
+      bottom: pr.bottom,
+      left: pr.left,
+      width: pr.width,
+      height: pr.height,
+    };
+    if (ancestorOverflowClips(style) && overlapBelowFillThreshold(rect, parentRect)) {
+      return true;
+    }
+    const paintClip = ancestorPaintClipRect(style, parentRect);
+    if (paintClip && overlapBelowFillThreshold(rect, paintClip)) {
+      return true;
     }
     parent = parent.parentElement;
   }
