@@ -1701,6 +1701,8 @@
   "auth.email.errorEmailSend": "Kon de e-mail met de code niet verzenden. Controleer de e-mailinstellingen van de server (EMAIL_PROVIDER, SMTP) of de API-logboeken.",
   "auth.email.errorServer": "De server heeft een foutmelding geretourneerd. Zorg er tijdens de ontwikkeling voor dat Redis en de database actief zijn en controleer de API-logboeken.",
   "auth.email.errorBadResponse": "De app heeft een niet-JSON-antwoord ontvangen. Controleer of de basis-URL van de API naar de API verwijst, niet naar de webapp.",
+  "auth.demo.alertTitle": "Openbare demo",
+  "auth.demo.alertBody": "Dit is een openbare demo. Voer je echte wachtwoorden niet in en sla ze niet op. Gebruik de demo alleen om de functies te verkennen en te testen.",
   "auth.otp.errorInvalid": "Ongeldig. Probeer het opnieuw.",
   "auth.otp.attemptsLeft": "Resterende pogingen: {n}",
   "auth.otp.resendCountdownAria": "Opnieuw verzenden beschikbaar over {seconds} seconden",

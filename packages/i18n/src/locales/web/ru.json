@@ -1701,6 +1701,8 @@
   "auth.email.errorEmailSend": "Не удалось отправить письмо с кодом. Проверь настройки почты на сервере (EMAIL_PROVIDER, SMTP) или логи API.",
   "auth.email.errorServer": "Сервер вернул ошибку. Если ты в режиме разработки, проверь, что запущены Redis и база, и посмотри логи API.",
   "auth.email.errorBadResponse": "Пришёл ответ не в формате JSON. Проверьте, что базовый URL API указывает на API, а не на веб-приложение.",
+  "auth.demo.alertTitle": "Публичное демо",
+  "auth.demo.alertBody": "Это публичное демо. Не вводите и не сохраняйте свои реальные пароли — используйте только для тестирования функционала.",
   "auth.otp.errorInvalid": "Неверный код. Попробуйте снова.",
   "auth.otp.attemptsLeft": "Осталось попыток: {n}",
   "auth.otp.resendCountdownAria": "Повторная отправка через {seconds} с",
