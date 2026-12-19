@@ -15,10 +15,18 @@ import { consumeCapsuleReturnUrl } from "../../auth/capsuleReturnUrl";
 import { completeExtensionAuthHandoffIfPending } from "../../auth/completeExtensionAuthHandoff";
 import { navigateAfterSession } from "../../auth/redirectAfterLogin";
 import { writeLastLoginMethodHint } from "../../auth/loginMethodStorage";
+import DemoModeAlert from "../../demo/DemoModeAlert";
+import { getPublicDemoConfigSnapshot } from "../../demo/publicDemoConfig";
+import { usePublicDemoConfig } from "../../demo/usePublicDemoConfig";
 import { useLocale } from "../../locale/LocaleContext";
 import { AUTH_EMAIL_PATH, AUTH_OTP_PATH, AUTH_TWO_FACTOR_PATH, ITEMS_PATH } from "../../routes/paths";
 import { SETTINGS_POPUP_ID, buildPopupQueryValue, popupQuerySearch } from "../../routes/popupQuery";
 import { decideTotpEnrollmentOffer } from "./totpEnrollmentOffer";
+
+function initialDemoMasterPassword(): string {
+  const demo = getPublicDemoConfigSnapshot();
+  return demo.status === "enabled" ? demo.config.masterPassword : "";
+}
 
 function loginErrorKey(err: unknown): string {
   if (err instanceof ApiRequestError) {
@@ -44,7 +52,9 @@ export default function AuthMasterPasswordPage() {
     applyAccessTokenResponse,
   } = useAuthVault();
   const email = pendingEmail ?? "";
-  const [masterPassword, setMasterPassword] = useState("");
+  const demo = usePublicDemoConfig();
+  const demoEnabled = demo.status === "enabled";
+  const [masterPassword, setMasterPassword] = useState(initialDemoMasterPassword);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingSession, setPendingSession] = useState<AccessTokenResponseDto | null>(null);
@@ -54,6 +64,12 @@ export default function AuthMasterPasswordPage() {
       navigate(AUTH_EMAIL_PATH, { replace: true });
     }
   }, [email, emailChallengeId, navigate]);
+
+  useEffect(() => {
+    if (demo.status === "enabled") {
+      setMasterPassword(demo.config.masterPassword);
+    }
+  }, [demo]);
 
   async function finishSession(session: AccessTokenResponseDto, openTwoFactor: boolean) {
     applyAccessTokenResponse(session);
@@ -154,6 +170,7 @@ export default function AuthMasterPasswordPage() {
       description={t("auth.masterPassword.descriptionWithEmail")}
       logo={<OkkeyLogoMark className="h-[60px] w-[61px]" />}
     >
+      <DemoModeAlert />
       <form onSubmit={handleSubmit} className="flex w-full flex-col gap-6" noValidate>
         {error ? (
           <Alert variant="error">
@@ -182,7 +199,13 @@ export default function AuthMasterPasswordPage() {
             type="password"
             autoComplete="current-password"
             value={masterPassword}
-            onChange={(event) => setMasterPassword(event.target.value)}
+            onChange={(event) => {
+              if (demoEnabled) {
+                return;
+              }
+              setMasterPassword(event.target.value);
+            }}
+            disabled={demoEnabled}
           />
         </div>
         <Button
