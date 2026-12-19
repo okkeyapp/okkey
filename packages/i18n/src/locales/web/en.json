@@ -1702,7 +1702,7 @@
   "auth.email.errorServer": "The server returned an error. In development, ensure Redis and the database are running and check API logs.",
   "auth.email.errorBadResponse": "The app received a non-JSON response. Check that the API base URL points at the API, not the web app.",
   "auth.demo.alertTitle": "Public demo",
-  "auth.demo.alertBody": "This is a public demo. Do not enter or save your real passwords. Use it only to explore and test the features.",
+  "auth.demo.alertBody": "Email and master password are already filled in - just click Sign in. This is a public demo; do not enter or save your real passwords.",
   "auth.otp.errorInvalid": "Invalid code. Try again.",
   "auth.otp.attemptsLeft": "Attempts left: {n}",
   "auth.otp.resendCountdownAria": "Resend available in {seconds} seconds",

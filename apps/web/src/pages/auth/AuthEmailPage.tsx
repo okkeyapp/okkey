@@ -167,7 +167,6 @@ export default function AuthEmailPage() {
       description={t("auth.email.description")}
       logo={<OkkeyLogoMark className="h-[60px] w-[61px]" />}
     >
-      <DemoModeAlert />
       <form onSubmit={handleSubmit} className="flex w-full flex-col gap-6" noValidate>
         {error ? (
           <Alert variant="error">
@@ -212,6 +211,7 @@ export default function AuthEmailPage() {
           {t("auth.email.legalAfterLink")}
         </p>
       </form>
+      <DemoModeAlert />
     </AppShellLayout>
   );
 }
