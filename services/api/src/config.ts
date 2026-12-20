@@ -221,11 +221,19 @@ export interface ApiConfig {
   enterpriseLicenseLapsed: boolean;
   /**
    * ISO-8601 license / subscription end instant reported by the plugin.
-   * Used for pre-expiry admin banners on self-hosted and SaaS. Null until the
-   * plugin publishes a date. Not read from the environment; never log the raw
-   * license payload.
+   * On self-hosted this is the Enterprise updates-until date. Used for
+   * pre-expiry admin banners on self-hosted and SaaS. Null until the plugin
+   * publishes a date. Not read from the environment; never log the raw license
+   * payload.
    */
   enterpriseLicenseExpiresAt: string | null;
+  /**
+   * Self-hosted: signed license is present but this Enterprise build was released
+   * after updates-until. Modules stay off (Free / 403), not soft-locked (402).
+   * Default `false` when an older plugin never calls
+   * `setEnterpriseLicenseBuildPastUpdatesUntil`. Not read from the environment.
+   */
+  enterpriseLicenseBuildPastUpdatesUntil: boolean;
   defaultEmailLocale: string;
   /** Base URL for links in transactional email (e.g. https://app.example.com); empty = text-only hints */
   publicAppBaseUrl: string;
@@ -634,6 +642,7 @@ export function loadConfig(): ApiConfig {
     enterpriseLicenseVerified: false,
     enterpriseLicenseLapsed: false,
     enterpriseLicenseExpiresAt: null,
+    enterpriseLicenseBuildPastUpdatesUntil: false,
     updateIsolated: parseBoolean(process.env.OKKEY_UPDATE_ISOLATED, false),
     updateAgentUrl: (process.env.OKKEY_UPDATE_AGENT_URL ?? "").trim(),
     updateAgentToken: (process.env.OKKEY_UPDATE_AGENT_TOKEN ?? "").trim(),

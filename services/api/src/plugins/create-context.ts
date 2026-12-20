@@ -150,6 +150,8 @@ export function buildEnterprisePluginContext(
       if (verified) {
         config.enterpriseLicenseLapsed = false;
         pluginConfig.enterpriseLicenseLapsed = false;
+        config.enterpriseLicenseBuildPastUpdatesUntil = false;
+        pluginConfig.enterpriseLicenseBuildPastUpdatesUntil = false;
       }
     },
     setEnterpriseLicenseLapsed: (lapsed) => {
@@ -163,6 +165,11 @@ export function buildEnterprisePluginContext(
           : null;
       config.enterpriseLicenseExpiresAt = normalized;
       pluginConfig.enterpriseLicenseExpiresAt = normalized;
+    },
+    setEnterpriseLicenseBuildPastUpdatesUntil: (past) => {
+      const next = past === true;
+      config.enterpriseLicenseBuildPastUpdatesUntil = next;
+      pluginConfig.enterpriseLicenseBuildPastUpdatesUntil = next;
     },
     isOutboundMailActive: () => outboundMail.isOutboundMailActive(),
     sendOutboundEmail: (message) => outboundMail.sendOutboundEmail(message),
