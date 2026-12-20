@@ -213,11 +213,18 @@ export type ApiEnterprisePluginContext = {
   setEnterpriseLicenseLapsed(lapsed: boolean): void;
   /**
    * Publish or clear the signed license end instant (ISO-8601).
-   * Used for pre-expiry admin banners. Pass `null` to clear.
-   * Does not log license contents. Independent of verify/lapse flags —
-   * call alongside them when the plugin re-reads the license.
+   * On self-hosted this is the Enterprise updates-until date (pre-expiry banners).
+   * Pass `null` to clear. Does not log license contents. Independent of
+   * verify/lapse flags — call alongside them when the plugin re-reads the license.
    */
   setEnterpriseLicenseExpiresAt(expiresAtIso: string | null): void;
+  /**
+   * Self-hosted: report that this Enterprise build was released after updates-until.
+   * Optional (duck-typed by the plugin). Default `false` when never called.
+   * When `true`, Core keeps modules off (Free / 403), not soft-locked (402).
+   * Confirming a verified license clears this flag.
+   */
+  setEnterpriseLicenseBuildPastUpdatesUntil(past: boolean): void;
   /**
    * Whether Core outbound mail is active (OTP / invites).
    * Uses verified database mail settings when present; otherwise env deliverability.

@@ -1148,6 +1148,9 @@ components:
           enterpriseModulesActive,
           enterpriseLicenseManagementAvailable,
           deploymentMode,
+          enterpriseLicenseLapsed,
+          enterpriseLicenseExpiresAt,
+          enterpriseLicenseBuildPastUpdatesUntil,
           requestId,
         ]
       properties:
@@ -1166,9 +1169,64 @@ components:
           type: string
           enum: [self_hosted, saas]
           description: Effective mode. Hosted only after plugin confirmation.
+        enterpriseLicenseLapsed:
+          type: boolean
+          description: >
+            Soft-lock flag reported by the plugin. Independent of module
+            verification. Default false when unset.
+        enterpriseLicenseExpiresAt:
+          type: string
+          nullable: true
+          description: >
+            ISO-8601 license / updates-until instant when published by the
+            plugin; null when unset. Used for pre-expiry admin banners.
+        enterpriseLicenseBuildPastUpdatesUntil:
+          type: boolean
+          description: >
+            Self-hosted: this Enterprise build was released after updates-until.
+            Modules stay off (Free). Default false when an older plugin never
+            publishes the flag.
         requestId:
           type: string
           description: Correlates with server logs.
+
+    PublicEnterpriseLicenseResponse:
+      type: object
+      description: >
+        Anonymous allowlist from GET /public/enterprise-license (enterprise
+        plugin). Core exposes the same buildPastUpdatesUntil signal on
+        GET /public/features.
+      required:
+        [
+          enterpriseLicenseLapsed,
+          licenseActive,
+          buildPastUpdatesUntil,
+          requestId,
+        ]
+      properties:
+        enterpriseLicenseLapsed:
+          type: boolean
+        licenseActive:
+          type: boolean
+        buildPastUpdatesUntil:
+          type: boolean
+          description: >
+            Signed license present but this build is after updates-until.
+        requestId:
+          type: string
+
+    EnterpriseLicenseReleaseFields:
+      type: object
+      description: >
+        Optional pass-through fields on workspace enterprise-license status
+        when the plugin provides them; otherwise null / false.
+      required: [buildReleasedAt, buildPastUpdatesUntil]
+      properties:
+        buildReleasedAt:
+          type: string
+          nullable: true
+        buildPastUpdatesUntil:
+          type: boolean
 
   parameters:
     HeaderUserId:

@@ -667,9 +667,12 @@ async function main(): Promise<void> {
       enterpriseLicenseManagementAvailable: enterpriseLicenseManagementAvailable(),
       deploymentMode: publicDeploymentMode(),
       // Soft-lock + expiry for client banners / shared-vault read-only UI.
-      // Expiry is null until the enterprise plugin publishes a date.
+      // Expiry is null until the enterprise plugin publishes a date (updates-until).
       enterpriseLicenseLapsed: config.enterpriseLicenseLapsed === true,
       enterpriseLicenseExpiresAt: config.enterpriseLicenseExpiresAt,
+      // Self-hosted: build released after updates-until → Free mode (not soft-lock).
+      enterpriseLicenseBuildPastUpdatesUntil:
+        config.enterpriseLicenseBuildPastUpdatesUntil === true,
       requestId: ctx.requestId,
     });
   });
