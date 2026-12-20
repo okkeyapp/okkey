@@ -89,6 +89,17 @@ export {
 } from "./plan-features.js";
 
 export type {
+  EnterpriseLicenseReleaseFields,
+  PublicEnterpriseLicenseKey,
+  PublicEnterpriseLicenseResponse,
+} from "./enterprise-license.js";
+export {
+  PUBLIC_ENTERPRISE_LICENSE_KEYS,
+  buildPublicEnterpriseLicenseResponse,
+  normalizeEnterpriseLicenseReleaseFields,
+} from "./enterprise-license.js";
+
+export type {
   AccountRecoveryEntitlements,
   AccountRecoveryWorkspaceLike,
   TrustedDeviceGateItem,

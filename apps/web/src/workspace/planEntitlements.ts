@@ -52,9 +52,15 @@ let backendEnterpriseLicenseLapsed: boolean | null = null;
 
 /**
  * License end instant (ISO-8601) from GET /public/features.
- * `null` = not probed / unset.
+ * On self-hosted this is updates-until. `null` = not probed / unset.
  */
 let backendEnterpriseLicenseExpiresAt: string | null = null;
+
+/**
+ * Self-hosted: build released after updates-until (Free mode).
+ * `null` = not probed yet (treat as false).
+ */
+let backendEnterpriseLicenseBuildPastUpdatesUntil: boolean | null = null;
 
 /** Bumped on every probe-cache mutation so React can subscribe via useSyncExternalStore. */
 let planEntitlementsRevision = 0;
@@ -131,6 +137,15 @@ export function setBackendEnterpriseLicenseExpiresAt(expiresAtIso: string | null
   notifyPlanEntitlementsListeners();
 }
 
+/** Apply API build-past-updates-until flag (self-hosted Free-after-new-build). */
+export function setBackendEnterpriseLicenseBuildPastUpdatesUntil(past: boolean): void {
+  if (backendEnterpriseLicenseBuildPastUpdatesUntil === past) {
+    return;
+  }
+  backendEnterpriseLicenseBuildPastUpdatesUntil = past;
+  notifyPlanEntitlementsListeners();
+}
+
 /** Test helper — reset probe cache between vitest cases. */
 export function resetBackendEnterpriseModulesActiveForTests(): void {
   backendEnterpriseModulesActive = null;
@@ -138,6 +153,7 @@ export function resetBackendEnterpriseModulesActiveForTests(): void {
   backendDeploymentMode = null;
   backendEnterpriseLicenseLapsed = null;
   backendEnterpriseLicenseExpiresAt = null;
+  backendEnterpriseLicenseBuildPastUpdatesUntil = null;
   notifyPlanEntitlementsListeners();
 }
 
@@ -196,14 +212,27 @@ export function webEnterpriseLicenseExpiresAt(): string | null {
 }
 
 /**
+ * True when the API reported this Enterprise build is after updates-until.
+ * Self-hosted only; SaaS ignores the flag.
+ */
+export function webEnterpriseLicenseBuildPastUpdatesUntil(): boolean {
+  return (
+    webDeploymentMode() === "self_hosted" &&
+    backendEnterpriseLicenseBuildPastUpdatesUntil === true
+  );
+}
+
+/**
  * Pre-expiry banner threshold for admins (30 / 7 / 1), or null.
- * Uses UTC calendar-day math against the server-provided end date.
- * Shown for both self-hosted and SaaS when an end date is published.
+ * Uses UTC calendar-day math against the server-provided end date
+ * (updates-until on self-hosted). Shown for both self-hosted and SaaS when an
+ * end date is published. Hidden after lapse or when the running build is past
+ * updates-until.
  */
 export function webLicenseExpiryBannerThreshold(
   nowMs: number = Date.now(),
 ): LicenseExpiryBannerThreshold | null {
-  if (webEnterpriseLicenseLapsed()) {
+  if (webEnterpriseLicenseLapsed() || webEnterpriseLicenseBuildPastUpdatesUntil()) {
     return null;
   }
   return resolveLicenseExpiryBannerThreshold(

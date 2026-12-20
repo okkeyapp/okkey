@@ -13,6 +13,8 @@ export type PluginConfig = {
   enterpriseLicenseLapsed: boolean;
   /** ISO-8601 end instant when known; null when unset. */
   enterpriseLicenseExpiresAt: string | null;
+  /** True when this Enterprise build is after updates-until (Free mode). */
+  enterpriseLicenseBuildPastUpdatesUntil: boolean;
   publicAppBaseUrl: string;
   defaultEmailLocale: string;
   trustedProxyHops: number;
@@ -28,6 +30,7 @@ export function buildPluginConfig(config: ApiConfig): PluginConfig {
     enterpriseLicenseVerified: config.enterpriseLicenseVerified,
     enterpriseLicenseLapsed: config.enterpriseLicenseLapsed,
     enterpriseLicenseExpiresAt: config.enterpriseLicenseExpiresAt,
+    enterpriseLicenseBuildPastUpdatesUntil: config.enterpriseLicenseBuildPastUpdatesUntil,
     publicAppBaseUrl: config.publicAppBaseUrl,
     defaultEmailLocale: config.defaultEmailLocale,
     trustedProxyHops: config.trustedProxyHops,
