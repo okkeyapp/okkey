@@ -163,7 +163,7 @@ test("PR image scan builds local amd64 tars and reuses the shared Trivy action",
   assert.match(prWorkflow, /Upload Trivy reports/);
   assert.match(
     prWorkflow,
-    /OKKEY_GIT_SHA=\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.event\.merge_group\.head_sha \}\}/,
+    /OKKEY_GIT_SHA=\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.event\.merge_group\.head_sha \|\| github\.sha \}\}/,
   );
   assert.match(
     prWorkflow,

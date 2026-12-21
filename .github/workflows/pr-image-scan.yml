@@ -1,4 +1,4 @@
-# Build Core images and run the Trivy CRITICAL/HIGH gate on pull requests.
+# Build Core images and run the Trivy CRITICAL/HIGH gate on pull requests and pushes.
 #
 # Scope: api / worker / web (amd64 only). arm64 stays covered by
 # publish-images on release/hotfix/tag/dispatch.
@@ -21,6 +21,12 @@ on:
     branches:
       - dev
       - "release/**"
+  push:
+    branches:
+      - dev
+      - "release/**"
+      - main
+  workflow_dispatch:
   merge_group:
 
 # actions:write stays on build-and-scan only (Token-Permissions).
@@ -38,7 +44,8 @@ jobs:
   # the string "false".
   changes:
     name: detect-image-paths
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.server_url == 'https://github.com'
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 5
     outputs:
       images: ${{ steps.filter.outputs.images }}
@@ -53,8 +60,8 @@ jobs:
         uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
         id: filter
         with:
-          base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           filters: |
             images:
               - 'services/api/Dockerfile'
@@ -80,8 +87,8 @@ jobs:
     needs: changes
     # Do not soft-pass when detect-image-paths fails or is cancelled: skipped
     # dependents are treated as passing for required checks.
-    if: always()
-    runs-on: ubuntu-24.04
+    if: always() && (github.event_name != 'pull_request' || github.server_url == 'https://github.com')
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -123,7 +130,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Prefer PR / merge-group head so image contents match the change under test.
-          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
 
       - name: Set up Docker Buildx
         if: needs.changes.result == 'success' && needs.changes.outputs.images != 'false'
@@ -151,7 +158,7 @@ jobs:
             NODE_VERSION=25
             RUST_TOOLCHAIN=1.86.0
             WASM_PACK_VERSION=0.13.1
-            OKKEY_GIT_SHA=${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+            OKKEY_GIT_SHA=${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
 
       - name: Prepare Trivy report paths
         id: reports

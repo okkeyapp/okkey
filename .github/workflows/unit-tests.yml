@@ -41,8 +41,8 @@ jobs:
       RUST_TOOLCHAIN: 1.86.0
       WASM_PACK_VERSION: 0.13.1
       CARGO_NET_RETRY: "10"
-      DATABASE_URL: postgresql://okkey:okkey@127.0.0.1:5432/okkey
-      REDIS_URL: redis://127.0.0.1:6379
+      DATABASE_URL: postgresql://okkey:okkey@${{ github.server_url == 'https://github.com' && '127.0.0.1' || 'postgres' }}:5432/okkey
+      REDIS_URL: redis://${{ github.server_url == 'https://github.com' && '127.0.0.1' || 'redis' }}:6379
       DEPLOY_ENV: dev
       NODE_ENV: test
       JWT_SECRET: test-jwt-secret
@@ -91,6 +91,9 @@ jobs:
 
       - name: Wait for Postgres and Redis ports
         shell: bash
+        env:
+          PG_HOST: ${{ github.server_url == 'https://github.com' && '127.0.0.1' || 'postgres' }}
+          REDIS_HOST: ${{ github.server_url == 'https://github.com' && '127.0.0.1' || 'redis' }}
         run: |
           set -euo pipefail
 
@@ -111,8 +114,8 @@ jobs:
             echo "${name} is reachable at ${host}:${port}"
           }
 
-          wait_for_port 127.0.0.1 5432 postgres 120
-          wait_for_port 127.0.0.1 6379 redis 120
+          wait_for_port "$PG_HOST" 5432 postgres 120
+          wait_for_port "$REDIS_HOST" 6379 redis 120
 
       - name: Run API unit and integration tests
         run: yarn test:api
@@ -177,11 +180,16 @@ jobs:
           yarn --cwd apps/web vite build
           node scripts/check-web-prod-api-base.mjs --require-dist
 
-      - name: Assert web nginx SPA cache headers (TSK-511 / TSK-514)
+      - name: Install nginx (GitHub-hosted runners only)
+        if: github.server_url == 'https://github.com'
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq nginx-light
+
+      - name: Assert web nginx SPA cache headers (TSK-511 / TSK-514)
+        run: |
+          set -euo pipefail
           node scripts/check-web-nginx-cache-headers.mjs --with-nginx
 
       - name: Run extension tests
