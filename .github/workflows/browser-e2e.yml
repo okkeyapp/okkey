@@ -32,7 +32,7 @@ jobs:
     # system libraries are already in the image, so this job must not use apt.
     # The image default user is root; keep it so the mounted workspace is writable.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+      image: ${{ github.server_url == 'https://github.com' && 'mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f' || 'okkey-runner/playwright:v1.64.1-noble' }}
       options: --shm-size=2g
     services:
       postgres:

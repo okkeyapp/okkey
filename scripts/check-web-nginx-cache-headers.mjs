@@ -208,6 +208,8 @@ async function runNginxSmoke() {
   }
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "okkey-web-nginx-"));
+  // Root-run CI containers create the temp dir as 0700; nginx workers drop to `nobody`.
+  fs.chmodSync(tmp, 0o755);
   const htmlDir = path.join(tmp, "html");
   const confDir = path.join(tmp, "conf");
   const logDir = path.join(tmp, "logs");
