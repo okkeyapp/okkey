@@ -1,4 +1,4 @@
-# Build Core images and run the Trivy CRITICAL/HIGH gate on pushes to long-lived branches.
+# Build Core images and run the Trivy CRITICAL/HIGH gate on pull requests and pushes.
 #
 # Scope: api / worker / web (amd64 only). arm64 stays covered by
 # publish-images on release/hotfix/tag/dispatch.
@@ -7,7 +7,7 @@
 # docker tar and scanned with the same Trivy pin / severity / ignore-unfixed /
 # CVE-exception path as publish-images (via .github/actions/trivy-scan-image).
 #
-# Always runs on every push (and merge_group) for the target branches so the
+# Always runs on every PR (and merge_group) into the target branches so the
 # check names can be required without hanging Pending. Image-relevant path
 # detection is inside the workflow: unrelated PRs skip the heavy build+Trivy
 # steps with success only when the filter explicitly reports images=false
@@ -17,6 +17,10 @@
 name: PR image scan
 
 on:
+  pull_request:
+    branches:
+      - dev
+      - "release/**"
   push:
     branches:
       - dev
@@ -40,6 +44,7 @@ jobs:
   # the string "false".
   changes:
     name: detect-image-paths
+    if: github.event_name != 'pull_request' || github.server_url == 'https://github.com'
     runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 5
     outputs:
@@ -55,7 +60,7 @@ jobs:
         uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
         id: filter
         with:
-          base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           filters: |
             images:
@@ -82,7 +87,7 @@ jobs:
     needs: changes
     # Do not soft-pass when detect-image-paths fails or is cancelled: skipped
     # dependents are treated as passing for required checks.
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || github.server_url == 'https://github.com')
     runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 90
     permissions:
