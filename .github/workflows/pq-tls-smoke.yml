@@ -49,6 +49,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install build deps
+        if: github.server_url == 'https://github.com'
         run: |
           # ubuntu-latest (24.04+) no longer ships libpcre3-dev; nginx ≥1.21.5 uses PCRE2.
           sudo apt-get update -qq
