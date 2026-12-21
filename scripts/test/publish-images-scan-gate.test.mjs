@@ -118,7 +118,9 @@ function prJobBlock(name) {
 
 test("PR image scan builds local amd64 tars and reuses the shared Trivy action", () => {
   assert.match(prWorkflow, /name: PR image scan/);
-  assert.match(prWorkflow, /pull_request:/);
+  assert.doesNotMatch(prWorkflow, /^  pull_request:/m);
+  assert.match(prWorkflow, /^  push:/m);
+  assert.match(prWorkflow, /workflow_dispatch:/);
   assert.match(prWorkflow, /merge_group:/);
   assert.match(prWorkflow, /branches:\s*\n\s*- dev\n\s*- "release\/\*\*"/);
   // No trigger-level paths filter: required checks must not stay Pending on
@@ -163,7 +165,7 @@ test("PR image scan builds local amd64 tars and reuses the shared Trivy action",
   assert.match(prWorkflow, /Upload Trivy reports/);
   assert.match(
     prWorkflow,
-    /OKKEY_GIT_SHA=\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.event\.merge_group\.head_sha \}\}/,
+    /OKKEY_GIT_SHA=\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.event\.merge_group\.head_sha \|\| github\.sha \}\}/,
   );
   assert.match(
     prWorkflow,
