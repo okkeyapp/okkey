@@ -16,7 +16,7 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs && cargo test -p okkey-desktop-security --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.11.5",
+    "@tauri-apps/cli": "2.13.1",
     "typescript": "^5.9.3"
   }
 }
