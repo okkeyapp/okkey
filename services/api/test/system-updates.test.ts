@@ -2832,7 +2832,7 @@ test("compose gives the docker socket to the update agent only", () => {
   for (const block of [api, web, worker, agent]) {
     assert.match(
       block,
-      /OKKEY_ENTERPRISE_IMAGE_TAG:-\$\{OKKEY_IMAGE_TAG:-1\.0\.0-beta\.4\}/,
+      /OKKEY_ENTERPRISE_IMAGE_TAG:-\$\{OKKEY_IMAGE_TAG:-1\.0\.0-beta\.5\}/,
     );
   }
 });
