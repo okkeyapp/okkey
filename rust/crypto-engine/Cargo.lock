@@ -626,6 +626,7 @@ dependencies = [
  "ml-kem",
  "proptest",
  "rand 0.8.5",
+ "serde_json",
  "sha2 0.10.9",
  "sha3",
  "wasm-bindgen",

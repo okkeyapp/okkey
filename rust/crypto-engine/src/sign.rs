@@ -1,7 +1,7 @@
 use ed25519_dalek::{SecretKey, Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use ml_dsa::{
-  signature::{rand_core as ml_dsa_rand_core, Verifier as MlDsaVerifier},
-  EncodedVerifyingKey, Keypair as MlDsaKeypair, MlDsa65, Signature as MlDsaSignature,
+  signature::rand_core as ml_dsa_rand_core,
+  EncodedVerifyingKey, ExpandedSigningKey, Keypair as MlDsaKeypair, MlDsa65, Signature as MlDsaSignature,
   SigningKey as MlDsaSigningKey, VerifyingKey as MlDsaVerifyingKey,
 };
 use rand::rngs::OsRng;
@@ -167,16 +167,46 @@ pub fn mldsa65_generate_keypair() -> Result<(Vec<u8>, Vec<u8>), String> {
   Ok((seed.to_vec(), public_key))
 }
 
+fn check_mldsa_context(context: &[u8]) -> Result<(), String> {
+  if context.len() > HYBRID_SIGNATURE_CONTEXT_MAX_LEN {
+    return Err("ml-dsa context too large".to_string());
+  }
+  Ok(())
+}
+
+/// FIPS 204 ML-DSA.Sign (hedged): `rnd` is drawn once from `rng`.
+fn mldsa65_sign_hedged_with_rng<R: ml_dsa_rand_core::TryCryptoRng + ?Sized>(
+  signing_key: &ExpandedSigningKey<MlDsa65>,
+  message: &[u8],
+  context: &[u8],
+  rng: &mut R,
+) -> Result<Vec<u8>, String> {
+  check_mldsa_context(context)?;
+  let signature = signing_key
+    .sign_randomized(message, context, rng)
+    .map_err(|_| "ml-dsa hedged sign failed".to_string())?;
+  encode_mldsa65_signature(signature)
+}
+
+/// FIPS 204 ML-DSA.Sign (deterministic variant, `rnd` = 0^32).
+fn mldsa65_sign_deterministic_expanded(
+  signing_key: &ExpandedSigningKey<MlDsa65>,
+  message: &[u8],
+  context: &[u8],
+) -> Result<Vec<u8>, String> {
+  check_mldsa_context(context)?;
+  let signature = signing_key
+    .sign_deterministic(message, context)
+    .map_err(|_| "ml-dsa deterministic sign failed".to_string())?;
+  encode_mldsa65_signature(signature)
+}
+
 /// Default ML-DSA-65 signing: FIPS 204 hedged (randomized) mode with fresh CSPRNG `rnd`.
 ///
 /// Wire format matches deterministic signatures; verification uses [`mldsa65_verify`].
 pub fn mldsa65_sign(seed: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
   let signing_key = mldsa_signing_key(seed)?;
-  let signature = signing_key
-    .expanded_key()
-    .sign_randomized(message, &[], &mut MlDsaOsRng)
-    .map_err(|_| "ml-dsa hedged sign failed".to_string())?;
-  encode_mldsa65_signature(signature)
+  mldsa65_sign_hedged_with_rng(signing_key.expanded_key(), message, &[], &mut MlDsaOsRng)
 }
 
 /// Optional FIPS 204 deterministic ML-DSA.Sign (`rnd` all zeros), empty context.
@@ -195,14 +225,22 @@ pub fn mldsa65_sign_deterministic_with_context(
   context: &[u8],
 ) -> Result<Vec<u8>, String> {
   let signing_key = mldsa_signing_key(seed)?;
-  let signature = signing_key
-    .expanded_key()
-    .sign_deterministic(message, context)
-    .map_err(|_| "ml-dsa deterministic sign failed".to_string())?;
-  encode_mldsa65_signature(signature)
+  mldsa65_sign_deterministic_expanded(signing_key.expanded_key(), message, context)
 }
 
+/// FIPS 204 ML-DSA.Verify with an empty context string.
 pub fn mldsa65_verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, String> {
+  mldsa65_verify_with_context(public_key, message, signature, &[])
+}
+
+/// FIPS 204 ML-DSA.Verify with an explicit context string (at most 255 bytes).
+pub fn mldsa65_verify_with_context(
+  public_key: &[u8],
+  message: &[u8],
+  signature: &[u8],
+  context: &[u8],
+) -> Result<bool, String> {
+  check_mldsa_context(context)?;
   if public_key.len() != MLDSA65_PUBLIC_KEY_LEN {
     return Err("invalid ml-dsa public key".to_string());
   }
@@ -216,9 +254,7 @@ pub fn mldsa65_verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Re
     Ok(signature) => signature,
     Err(_) => return Ok(false),
   };
-  Ok(
-    MlDsaVerifier::<MlDsaSignature<MlDsa65>>::verify(&verifying_key, message, &parsed).is_ok(),
-  )
+  Ok(verifying_key.verify_with_context(message, context, &parsed))
 }
 
 fn build_hybrid_message_v2(
@@ -315,4 +351,62 @@ pub fn hybrid_verify_v2(
     &digest,
     &signature[ED25519_SIGNATURE_LEN..],
   )
+}
+
+/// Deterministic entrypoints for NIST ACVP vectors. Test builds only: production signing always
+/// starts from a 32-byte seed and draws `rnd` from the OS RNG.
+#[cfg(test)]
+pub(crate) mod acvp {
+  use super::*;
+  use ml_dsa::ExpandedSigningKeyBytes;
+
+  /// Yields a fixed 32-byte `rnd` so the hedged signing path can be replayed against vectors.
+  struct FixedRnd([u8; 32]);
+
+  impl ml_dsa_rand_core::TryRng for FixedRnd {
+    type Error = core::convert::Infallible;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+      unreachable!("ml-dsa draws rnd with fill_bytes")
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+      unreachable!("ml-dsa draws rnd with fill_bytes")
+    }
+
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
+      assert_eq!(dest.len(), self.0.len(), "ml-dsa rnd must be 32 bytes");
+      dest.copy_from_slice(&self.0);
+      Ok(())
+    }
+  }
+
+  impl ml_dsa_rand_core::TryCryptoRng for FixedRnd {}
+
+  #[allow(deprecated)]
+  fn decode_expanded(sk: &[u8]) -> Result<ExpandedSigningKey<MlDsa65>, String> {
+    let bytes = ExpandedSigningKeyBytes::<MlDsa65>::try_from(sk)
+      .map_err(|_| "invalid ml-dsa expanded signing key length".to_string())?;
+    Ok(ExpandedSigningKey::<MlDsa65>::from_expanded(&bytes))
+  }
+
+  /// ML-DSA.KeyGen_internal(xi) -> (pk, sk) through the production seed wrappers.
+  #[allow(deprecated)]
+  pub(crate) fn keygen(xi: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let public_key = mldsa65_public_key(xi)?;
+    let sk = mldsa_signing_key(xi)?.expanded_key().to_expanded();
+    Ok((public_key, sk.as_slice().to_vec()))
+  }
+
+  /// External/pure ML-DSA.Sign from an expanded `sk`. `rnd = None` selects the deterministic variant.
+  pub(crate) fn sign(sk: &[u8], message: &[u8], context: &[u8], rnd: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    let signing_key = decode_expanded(sk)?;
+    match rnd {
+      None => mldsa65_sign_deterministic_expanded(&signing_key, message, context),
+      Some(rnd) => {
+        let rnd: [u8; 32] = rnd.try_into().map_err(|_| "invalid ml-dsa rnd length".to_string())?;
+        mldsa65_sign_hedged_with_rng(&signing_key, message, context, &mut FixedRnd(rnd))
+      }
+    }
+  }
 }
