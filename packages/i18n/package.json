@@ -7,7 +7,7 @@
   "types": "dist/index.d.ts",
   "files": ["dist"],
   "dependencies": {
-    "intl-messageformat": "^10.7.0"
+    "intl-messageformat": "^13.0.0"
   },
   "scripts": {
     "build": "node scripts/gen-locale-bundles.mjs && tsc -p tsconfig.json && node scripts/copy-locale-json.mjs",
