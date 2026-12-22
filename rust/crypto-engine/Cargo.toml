@@ -22,7 +22,7 @@ aes-gcm = { version = "0.10", features = ["std"] }
 ed25519-dalek = { version = "3.0.0", default-features = true }
 curve25519-dalek = { version = "5.1.0", default-features = false, features = ["alloc", "zeroize"] }
 x25519-dalek = { version = "3.0.0", features = ["static_secrets", "zeroize"] }
-base64 = "0.22"
+base64 = "0.23"
 ml-kem = "0.2"
 # 0.1.1 is the newest ml-dsa release whose dependency closure builds on rustc 1.86.
 # `rand_core` enables FIPS 204 hedged (randomized) signing via ExpandedSigningKey::sign_randomized.
