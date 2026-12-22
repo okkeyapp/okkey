@@ -500,6 +500,7 @@ test("workspace members: invite, role change, and remove emit one event each", a
   assert.equal(inviteAudit.events.length, 1);
   assert.equal(inviteAudit.events[0]?.type, "workspace.member.invited");
   assert.equal(inviteAudit.events[0]?.target?.id, invited.created[0]?.invitationId);
+  assert.equal(inviteAudit.events[0]?.workspaceId, WORKSPACE_ID);
   assertSafe(inviteAudit.events[0]!);
 
   const roleAudit = new RecordingAuditEmitter();
@@ -538,6 +539,7 @@ test("workspace members: invite, role change, and remove emit one event each", a
   assert.equal(roleAudit.events.length, 1);
   assert.equal(roleAudit.events[0]?.type, "workspace.member.role_changed");
   assert.equal(roleAudit.events[0]?.target?.id, MEMBER_ID);
+  assert.equal(roleAudit.events[0]?.workspaceId, WORKSPACE_ID);
   assertSafe(roleAudit.events[0]!);
 
   const removeAudit = new RecordingAuditEmitter();
@@ -573,6 +575,7 @@ test("workspace members: invite, role change, and remove emit one event each", a
   assert.equal(removeAudit.events.length, 1);
   assert.equal(removeAudit.events[0]?.type, "workspace.member.removed");
   assert.equal(removeAudit.events[0]?.target?.id, MEMBER_ID);
+  assert.equal(removeAudit.events[0]?.workspaceId, WORKSPACE_ID);
   assertSafe(removeAudit.events[0]!);
 
   for (const type of ["vault.access.granted", "vault.access.revoked"] as const) {

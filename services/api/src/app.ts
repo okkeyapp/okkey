@@ -709,7 +709,7 @@ export function createApiApp(
     app.route(
       "POST",
       "/auth/webauthn/login/verify",
-      createWebAuthnLoginVerifyRoute(deps.webauthnService),
+      createWebAuthnLoginVerifyRoute(deps.webauthnService, config.trustedProxyHops),
     );
   }
   if (deps.sessionService !== undefined && deps.webauthnService) {

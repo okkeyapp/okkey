@@ -748,6 +748,7 @@ export class WorkspaceMembersService {
         buildAuditEvent({
           type: "workspace.member.invited",
           actorId,
+          workspaceId,
           target: { id: row.invitationId, type: "workspace_invitation" },
           result: "success",
         }),
@@ -1251,6 +1252,23 @@ export class WorkspaceMembersService {
     }));
   }
 
+  private emitVaultAccessAudit(
+    type: "vault.access.granted" | "vault.access.revoked",
+    workspaceId: string,
+    actorId: string,
+    vaultId: string,
+  ): void {
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type,
+        actorId,
+        target: { id: vaultId, type: "vault" },
+        workspaceId,
+        result: "success",
+      }),
+    );
+  }
+
   async updateInvitationVaultAccess(
     workspaceId: string,
     actorId: string,
@@ -1302,6 +1320,7 @@ export class WorkspaceMembersService {
           `,
           [invitationId, change.vaultId],
         );
+        this.emitVaultAccessAudit("vault.access.revoked", workspaceId, actorId, change.vaultId);
         continue;
       }
 
@@ -1319,6 +1338,7 @@ export class WorkspaceMembersService {
         `,
         [invitationId, change.vaultId, change.profileId],
       );
+      this.emitVaultAccessAudit("vault.access.granted", workspaceId, actorId, change.vaultId);
     }
   }
 
@@ -1385,6 +1405,7 @@ export class WorkspaceMembersService {
       buildAuditEvent({
         type: "workspace.member.role_changed",
         actorId,
+        workspaceId,
         target: { id: targetUserId, type: "workspace_member" },
         result: "success",
       }),
@@ -1413,6 +1434,7 @@ export class WorkspaceMembersService {
       buildAuditEvent({
         type: "workspace.member.removed",
         actorId,
+        workspaceId,
         target: { id: targetUserId, type: "workspace_member" },
         result: "success",
       }),
@@ -1442,6 +1464,7 @@ export class WorkspaceMembersService {
       buildAuditEvent({
         type: "workspace.member.removed",
         actorId,
+        workspaceId,
         target: { id: targetUserId, type: "workspace_member" },
         result: "success",
       }),

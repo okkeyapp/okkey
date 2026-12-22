@@ -24,6 +24,7 @@ import type {
   WorkspaceRecord,
   WorkspacesRepository,
 } from "../storage/repositories.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 import type { VaultSharingService } from "../vault-sharing/service.ts";
 import {
   assertWorkspacePermission,
@@ -146,6 +147,7 @@ export interface WorkspaceSharedVaultsServiceDeps {
   };
   vaultSharing?: Pick<VaultSharingService, "shareVault" | "revokeVaultAccess">;
   config: PlanEntitlementRuntimeConfig;
+  auditEvents?: AuditEventEmitter;
 }
 
 function parseBlobOrThrow(value: unknown, fieldName: string): EncryptedBlob {
@@ -166,6 +168,7 @@ export class WorkspaceSharedVaultsService {
   private readonly db: WorkspaceSharedVaultsServiceDeps["db"];
   private readonly vaultSharing: WorkspaceSharedVaultsServiceDeps["vaultSharing"];
   private readonly config: PlanEntitlementRuntimeConfig;
+  private readonly auditEvents?: AuditEventEmitter;
 
   constructor(deps: WorkspaceSharedVaultsServiceDeps) {
     this.vaults = deps.vaults;
@@ -173,6 +176,19 @@ export class WorkspaceSharedVaultsService {
     this.db = deps.db;
     this.vaultSharing = deps.vaultSharing;
     this.config = deps.config;
+    this.auditEvents = deps.auditEvents;
+  }
+
+  private emitVaultGranted(workspaceId: string, actorId: string, vaultId: string): void {
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: "vault.access.granted",
+        actorId,
+        target: { id: vaultId, type: "vault" },
+        workspaceId,
+        result: "success",
+      }),
+    );
   }
 
   async listAccessibleWorkspaces(userId: string): Promise<WorkspaceRecord[]> {
@@ -298,7 +314,7 @@ export class WorkspaceSharedVaultsService {
       });
     }
 
-    return this.db.transaction(async (tx) => {
+    const created = await this.db.transaction(async (tx) => {
       // Serialize concurrent creates for this workspace before counting/inserting.
       await tx.query("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", [workspaceId]);
       await this.assertSharedVaultQuota(workspaceId, workspace, tx);
@@ -388,6 +404,8 @@ export class WorkspaceSharedVaultsService {
         updatedAt: inserted.updated_at,
       };
     });
+    this.emitVaultGranted(workspaceId, actorId, created.id);
+    return created;
   }
 
   async updateVault(
@@ -745,6 +763,13 @@ export class WorkspaceSharedVaultsService {
         ],
       );
       await this.upsertVaultProfile(vault.workspaceId, workspace, vaultId, grant.userId, grant.profileId);
+    }
+    if (
+      normalizedGrants.length > 0 ||
+      input.profileUpdates.length > 0 ||
+      (input.invitationUpdates?.length ?? 0) > 0
+    ) {
+      this.emitVaultGranted(vault.workspaceId, actorId, vaultId);
     }
 
     // Revokes: one at a time via sharing service (each rotates).

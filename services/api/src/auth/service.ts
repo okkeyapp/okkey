@@ -145,6 +145,7 @@ export interface EmailStartInput {
   /** Raw `Accept-Language` request header */
   acceptLanguage?: string;
   requestIp: string;
+  client?: string | null;
   /**
    * Raw workspace invite token from `/invite/:token`. When valid for a new user,
    * registration skips the emailed code. Never log this value.
@@ -307,12 +308,16 @@ export class AuthService {
     );
   }
 
-  private async assertInstanceLoginAllowed(userId: string): Promise<void> {
+  private async assertInstanceLoginAllowed(
+    userId: string,
+    context: { ip?: string | null; client?: string | null } = {},
+  ): Promise<void> {
     if (!this.resolveInstanceLoginAllowed) {
       return;
     }
     const allowed = await this.resolveInstanceLoginAllowed(userId);
     if (!allowed) {
+      this.emitLoginFailure({ actorId: userId, ip: context.ip, client: context.client });
       throw new AuthError(
         "ACCOUNT_BLOCKED",
         403,
@@ -355,7 +360,10 @@ export class AuthService {
 
     const existingUser = await this.users.findByEmail(email);
     if (existingUser) {
-      await this.assertInstanceLoginAllowed(existingUser.id);
+      await this.assertInstanceLoginAllowed(existingUser.id, {
+        ip: input.requestIp,
+        client: input.client,
+      });
     }
     if (!existingUser && this.resolveRegistrationAllowed) {
       const allowed = await this.resolveRegistrationAllowed(email);
@@ -577,7 +585,10 @@ export class AuthService {
       throw new AuthError("AUTH_LOGIN_FAILED", 401, "sign-in failed");
     }
 
-    await this.assertInstanceLoginAllowed(lookup.userId);
+    await this.assertInstanceLoginAllowed(lookup.userId, {
+      ip: input.requestIp,
+      client: input.client,
+    });
 
     const pendingTwoFactor = await this.users.isTwoFactorEnabled(lookup.userId);
     const created = await this.createAuthStateForExistingUser({
@@ -694,7 +705,10 @@ export class AuthService {
       };
     }
 
-    await this.assertInstanceLoginAllowed(existingUser.id);
+    await this.assertInstanceLoginAllowed(existingUser.id, {
+      ip: input.requestIp,
+      client: input.client,
+    });
 
     const pendingTwoFactor = await this.users.isTwoFactorEnabled(existingUser.id);
     const authState: AuthStatePayload = {
@@ -821,8 +835,13 @@ export class AuthService {
     email: string;
     userId: string;
     pendingTwoFactor: boolean;
+    requestIp?: string | null;
+    client?: string | null;
   }): Promise<{ authStateId: string; nextStep: "device_check" | "two_factor" }> {
-    await this.assertInstanceLoginAllowed(params.userId);
+    await this.assertInstanceLoginAllowed(params.userId, {
+      ip: params.requestIp,
+      client: params.client,
+    });
     const authState: AuthStatePayload = {
       id: this.generateAuthStateIdFn(),
       email: params.email,

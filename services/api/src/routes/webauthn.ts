@@ -1,6 +1,7 @@
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { AuthError } from "../auth/service.ts";
 import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { sanitizeAuditClient } from "../plugins/audit-events.ts";
 import { requestClientIp } from "../request-ip.ts";
 import {
   WebAuthnError,
@@ -360,7 +361,10 @@ export function createWebAuthnLoginOptionsRoute(
   };
 }
 
-export function createWebAuthnLoginVerifyRoute(webauthnService: WebAuthnService): RouteHandler {
+export function createWebAuthnLoginVerifyRoute(
+  webauthnService: WebAuthnService,
+  trustedProxyHops = 0,
+): RouteHandler {
   return async (ctx) => {
     let body: {
       challengeId?: string;
@@ -384,6 +388,8 @@ export function createWebAuthnLoginVerifyRoute(webauthnService: WebAuthnService)
       const result = await webauthnService.authenticationVerify({
         challengeId: body.challengeId.trim(),
         response: body.response,
+        requestIp: requestClientIp(ctx.req, trustedProxyHops),
+        client: sanitizeAuditClient(getHeader(ctx.req, "user-agent")),
       });
       json(ctx.res, 200, {
         authStateId: result.authStateId,

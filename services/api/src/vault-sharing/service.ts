@@ -370,6 +370,7 @@ export class VaultSharingService {
           type: "vault.access.granted",
           actorId,
           target: { id: vaultId, type: "vault" },
+          workspaceId: acl.workspaceId,
           result: "success",
         }),
       );
@@ -559,6 +560,7 @@ export class VaultSharingService {
             type: "vault.access.revoked",
             actorId,
             target: { id: vaultId, type: "vault" },
+            workspaceId: acl.workspaceId,
             result: "success",
           }),
         );

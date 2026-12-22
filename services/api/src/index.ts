@@ -234,6 +234,7 @@ async function main(): Promise<void> {
     users: storage.repositories.users,
     authService,
     config,
+    auditEvents,
   });
   const passkeyDeviceApprovalService = new PasskeyDeviceApprovalService({
     redis: storage.redis,
@@ -377,6 +378,7 @@ async function main(): Promise<void> {
     db: storage.postgres,
     vaultSharing: vaultSharingService,
     config,
+    auditEvents,
   });
   const workspaceKeyService = new WorkspaceKeyService(new PgWorkspaceKeyStore(storage.postgres), {
     assertMember: async (workspaceId, userId) => {

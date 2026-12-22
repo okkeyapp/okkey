@@ -42,6 +42,13 @@ export type AuditEvent = {
   actorId: string | null;
   /** Primary object of the action when applicable. */
   target: AuditEventTarget | null;
+  /**
+   * Workspace the event belongs to, when workspace-scoped. Optional for backwards
+   * compatibility; omitted (not null) on events without workspace context.
+   * Needed because, for example, on member removal the membership row is already
+   * deleted and `target.id` is the user id.
+   */
+  workspaceId?: string;
   result: AuditEventResult;
   /** Client IP when known from the request path. */
   ip: string | null;
@@ -134,6 +141,7 @@ export function buildAuditEvent(input: {
   type: AuditEventType;
   actorId?: string | null;
   target?: AuditEventTarget | null;
+  workspaceId?: string | null;
   result: AuditEventResult;
   ip?: string | null;
   client?: string | null;
@@ -141,11 +149,16 @@ export function buildAuditEvent(input: {
   now?: () => Date;
 }): AuditEvent {
   const now = input.now ?? (() => new Date());
+  const workspaceId =
+    typeof input.workspaceId === "string" && input.workspaceId.trim()
+      ? input.workspaceId.trim()
+      : undefined;
   return {
     type: input.type,
     timestamp: input.timestamp ?? now().toISOString(),
     actorId: input.actorId ?? null,
     target: input.target ?? null,
+    ...(workspaceId ? { workspaceId } : {}),
     result: input.result,
     ip: typeof input.ip === "string" && input.ip.trim() ? input.ip.trim() : null,
     client: sanitizeAuditClient(input.client),

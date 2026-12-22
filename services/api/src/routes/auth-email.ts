@@ -48,6 +48,7 @@ export function createAuthEmailStartRoute(
         locale: body.locale,
         acceptLanguage: getHeader(ctx.req, "accept-language"),
         requestIp: requestClientIp(ctx.req, trustedProxyHops),
+        client: sanitizeAuditClient(getHeader(ctx.req, "user-agent")),
         ...(inviteToken ? { inviteToken } : {}),
       });
       json(ctx.res, 200, result);

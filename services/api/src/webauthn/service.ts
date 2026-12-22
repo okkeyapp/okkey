@@ -12,6 +12,7 @@ import {
 import { WEBAUTHN_CREDENTIAL_NAME_MAX_LEN } from "@okkey/types";
 import { generateEntityId } from "../entity-id.ts";
 import type { ApiConfig } from "../config.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 import type { AuthService, AuthStatePayload } from "../auth/service.ts";
 import type { UserRecord, UsersRepository } from "../storage/repositories.ts";
 import {
@@ -84,11 +85,14 @@ export interface WebAuthnServiceDeps {
       email: string;
       userId: string;
       pendingTwoFactor: boolean;
+      requestIp?: string | null;
+      client?: string | null;
     }): Promise<{ authStateId: string; nextStep: "device_check" | "two_factor" }>;
   };
   config: ApiConfig;
   now?: () => Date;
   generateId?: () => string;
+  auditEvents?: AuditEventEmitter;
 }
 
 function challengeKey(id: string): string {
@@ -130,6 +134,7 @@ export class WebAuthnService {
   private readonly config: ApiConfig;
   private readonly now: () => Date;
   private readonly generateId: () => string;
+  private readonly auditEvents?: AuditEventEmitter;
 
   constructor(deps: WebAuthnServiceDeps) {
     this.redis = deps.redis;
@@ -138,6 +143,7 @@ export class WebAuthnService {
     this.authService = deps.authService;
     this.config = deps.config;
     this.now = deps.now ?? (() => new Date());
+    this.auditEvents = deps.auditEvents;
     this.generateId = deps.generateId ?? (() => generateEntityId());
   }
 
@@ -382,10 +388,46 @@ export class WebAuthnService {
     return { challengeId, options };
   }
 
+  /**
+   * Emits `auth.login` failure audit events for rejected passkey logins. The success
+   * event is emitted once by session bootstrap, so it is intentionally not emitted here.
+   */
   async authenticationVerify(input: {
     challengeId: string;
     response: AuthenticationResponseJSON;
+    requestIp?: string | null;
+    client?: string | null;
   }): Promise<WebAuthnLoginConfirmResult> {
+    const audit: { actorId: string | null } = { actorId: null };
+    try {
+      return await this.verifyAuthentication(input, audit);
+    } catch (error) {
+      if (error instanceof WebAuthnError) {
+        this.auditEvents?.emit(
+          buildAuditEvent({
+            type: "auth.login",
+            actorId: audit.actorId,
+            target: audit.actorId ? { id: audit.actorId, type: "user" } : null,
+            result: "failure",
+            ip: input.requestIp,
+            client: input.client,
+            now: this.now,
+          }),
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async verifyAuthentication(
+    input: {
+      challengeId: string;
+      response: AuthenticationResponseJSON;
+      requestIp?: string | null;
+      client?: string | null;
+    },
+    audit: { actorId: string | null },
+  ): Promise<WebAuthnLoginConfirmResult> {
     const challenge = await this.loadChallenge(input.challengeId);
     if (challenge.kind !== "authentication") {
       throw new WebAuthnError("WEBAUTHN_CHALLENGE_INVALID", 400, "invalid authentication challenge");
@@ -395,6 +437,7 @@ export class WebAuthnService {
     if (!credential) {
       throw new WebAuthnError("WEBAUTHN_CREDENTIAL_NOT_FOUND", 400, "unknown credential");
     }
+    audit.actorId = credential.userId;
     if (challenge.userId && challenge.userId !== credential.userId) {
       throw new WebAuthnError("WEBAUTHN_CHALLENGE_INVALID", 400, "credential does not match challenge");
     }
@@ -444,6 +487,8 @@ export class WebAuthnService {
       email: user.email,
       userId: user.id,
       pendingTwoFactor,
+      requestIp: input.requestIp,
+      client: input.client,
     });
 
     return {

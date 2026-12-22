@@ -105,6 +105,7 @@ test("integration: share + revoke vault access with key rotation", async (t) => 
   assert.equal(audit.events[0]?.actorId, userA.userId);
   assert.equal(audit.events[0]?.target?.type, "vault");
   assert.equal(audit.events[0]?.target?.id, vaultId);
+  assert.equal(audit.events[0]?.workspaceId, workspaceId);
   assert.equal("password" in (audit.events[0] ?? {}), false);
   assert.equal("encryptedVaultKey" in (audit.events[0] ?? {}), false);
 
@@ -134,6 +135,7 @@ test("integration: share + revoke vault access with key rotation", async (t) => 
   assert.equal(audit.events[1]?.result, "success");
   assert.equal(audit.events[1]?.actorId, userA.userId);
   assert.equal(audit.events[1]?.target?.id, vaultId);
+  assert.equal(audit.events[1]?.workspaceId, workspaceId);
   assert.equal("encryptedPayload" in (audit.events[1] ?? {}), false);
 
   const canReadAfterRevoke = await storage.repositories.vaults.canReadVault(vaultId, userB.userId);
