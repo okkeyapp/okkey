@@ -13,6 +13,7 @@ on:
       - "packages/**"
       - "rust/**"
       - "rust-toolchain.toml"
+      - "apps/desktop/src-tauri/rust-toolchain.toml"
       - "package.json"
       - "yarn.lock"
       - "scripts/**"
@@ -26,6 +27,7 @@ on:
       - "packages/**"
       - "rust/**"
       - "rust-toolchain.toml"
+      - "apps/desktop/src-tauri/rust-toolchain.toml"
       - "package.json"
       - "yarn.lock"
       - "scripts/**"
@@ -79,6 +81,10 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
+
+      - name: Install desktop Rust toolchain
+        # apps/desktop/src-tauri/rust-toolchain.toml selects the desktop shell toolchain.
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' apps/desktop/src-tauri/rust-toolchain.toml)" --profile minimal --component rustfmt --component clippy
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

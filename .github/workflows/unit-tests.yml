@@ -150,6 +150,10 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
 
+      - name: Install desktop Rust toolchain
+        # apps/desktop/src-tauri/rust-toolchain.toml selects the desktop shell toolchain.
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' apps/desktop/src-tauri/rust-toolchain.toml)" --profile minimal --component rustfmt --component clippy
+
       - name: Install wasm-pack
         run: bash scripts/ci/install-wasm-pack.sh
 

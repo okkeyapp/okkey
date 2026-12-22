@@ -13,10 +13,10 @@
     "build": "tauri build --debug --no-bundle",
     "build:release": "tauri build --no-bundle",
     "tauri": "tauri",
-    "test": "node --experimental-strip-types --test test/*.test.mjs && cargo test -p okkey-desktop-security --manifest-path src-tauri/Cargo.toml"
+    "test": "node --experimental-strip-types --test test/*.test.mjs && cd src-tauri && cargo test -p okkey-desktop-security"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "2.11.5",
+    "@tauri-apps/cli": "2.13.1",
     "typescript": "^5.9.3"
   }
 }
