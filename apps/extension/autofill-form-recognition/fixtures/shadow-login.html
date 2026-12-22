@@ -5,17 +5,26 @@
     <h1>Sign in</h1>
     <div id="host"></div>
     <script>
-      const host = document.getElementById("host");
-      const root = host.attachShadow({ mode: "open" });
-      root.innerHTML = `
-        <form id="shadow-login">
-          <label for="su">Username</label>
-          <input id="su" name="username" type="text" autocomplete="username" />
-          <label for="sp">Password</label>
-          <input id="sp" name="password" type="password" autocomplete="current-password" />
-          <button type="submit">Sign in</button>
-        </form>
-      `;
+      (function attachOpenShadowLogin() {
+        const host = document.getElementById("host");
+        if (!host || host.shadowRoot) {
+          return;
+        }
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = `
+          <form id="shadow-login">
+            <label for="su">Username</label>
+            <input id="su" name="username" type="text" autocomplete="username" />
+            <label for="sp">Password</label>
+            <input id="sp" name="password" type="password" autocomplete="current-password" />
+            <button type="submit">Sign in</button>
+          </form>
+        `;
+        // Keep values visible after autofill in fixture/QA pages (no navigation wipe).
+        root.getElementById("shadow-login")?.addEventListener("submit", (event) => {
+          event.preventDefault();
+        });
+      })();
     </script>
   </body>
 </html>

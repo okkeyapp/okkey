@@ -3,6 +3,7 @@ import type { AuthService } from "./auth/service.ts";
 import type { RegistrationService } from "./registration/service.ts";
 import type { ApiConfig } from "./config.ts";
 import { effectiveDeploymentMode } from "./deployment-mode.ts";
+import { isEnterpriseModulesEntitlementActive } from "./plan-entitlements.ts";
 import type { DeviceService } from "./device/service.ts";
 import type { DeviceApprovalStatusService } from "./device/approval-status.ts";
 import {
@@ -114,6 +115,11 @@ import {
   createWorkspaceItemCategoryPreferencesRoute,
 } from "./routes/workspace-item-category-preferences.ts";
 import { createWorkspaceCapsuleDefaultsRoute } from "./routes/workspace-capsule-defaults.ts";
+import {
+  createMonitoringCardSettingsGetRoute,
+  createMonitoringCardSettingsUpdateRoute,
+  MONITORING_CARD_SETTINGS_PATH,
+} from "./monitoring/routes.ts";
 import {
   createWorkspaceItemTemplatesCreateRoute,
   createWorkspaceItemTemplatesDeleteRoute,
@@ -252,6 +258,7 @@ import type { VaultSharingService } from "./vault-sharing/service.ts";
 import type { CapsuleService } from "./capsule/service.ts";
 import type { ItemCategoryPreferencesService } from "./item-category-preferences/service.ts";
 import type { CapsuleDefaultsService } from "./capsule-defaults/service.ts";
+import type { MonitoringService } from "./monitoring/service.ts";
 import type { ItemTemplatesService } from "./item-templates/service.ts";
 import type { WorkspaceSettingsService } from "./workspace-settings/service.ts";
 import type { PlanChangeRequestService } from "./plan-change-request/service.ts";
@@ -337,6 +344,7 @@ export interface AppDeps {
   capsuleService?: CapsuleService;
   itemCategoryPreferencesService?: ItemCategoryPreferencesService;
   capsuleDefaultsService?: CapsuleDefaultsService;
+  monitoringService?: MonitoringService;
   itemTemplatesService?: ItemTemplatesService;
   workspaceSettingsService?: WorkspaceSettingsService;
   planChangeRequestService?: PlanChangeRequestService;
@@ -551,7 +559,7 @@ export function createApiApp(
       currentVersion: config.systemVersion,
       commitSha: config.gitSha,
       releaseTag: config.releaseTag,
-      enterpriseInstalled: config.enterpriseModulesEnabled,
+      enterpriseInstalled: isEnterpriseModulesEntitlementActive(config),
       enterpriseVersion: config.enterpriseVersion,
       enterpriseCommitSha: config.enterpriseGitSha,
       coreFeedUrl: config.updateCoreFeedUrl,
@@ -649,7 +657,7 @@ export function createApiApp(
     app.route(
       "POST",
       "/auth/session/bootstrap",
-      createAuthSessionBootstrapRoute(deps.twoFactorService),
+      createAuthSessionBootstrapRoute(deps.twoFactorService, config.trustedProxyHops),
     );
     app.route(
       "POST",
@@ -830,12 +838,37 @@ export function createApiApp(
     );
   }
   if (deps.sessionService !== undefined && deps.usersRepository) {
-    // Display name/email on device-pending: allow a full (possibly untrusted) session.
-    // Profile writes still require a trusted device.
+    // Trusted bound sessions keep the full profile. Unbound sessions and
+    // pending (or other non-trusted bound) sessions may read display name only —
+    // no email or prefs. Profile writes still require a trusted device.
+    const resolveAccountProfileAccess = async (req: IncomingMessage) => {
+      const session = resolveSessionAllowUnboundDevice
+        ? await resolveSessionAllowUnboundDevice(req)
+        : null;
+      if (!session?.userId) {
+        const headerUser = await resolveUserIdAllowUnboundDevice(req);
+        return headerUser ? { userId: headerUser, access: "full" as const } : null;
+      }
+      const deviceId = session.deviceId?.trim() ?? "";
+      if (!deviceId) {
+        return { userId: session.userId, access: "display_name_only" as const };
+      }
+      if (deps.deviceService?.isSessionDeviceTrusted) {
+        const trusted = await deps.deviceService.isSessionDeviceTrusted(
+          session.userId,
+          deviceId,
+        );
+        if (trusted) {
+          return { userId: session.userId, access: "full" as const };
+        }
+        return { userId: session.userId, access: "display_name_only" as const };
+      }
+      return { userId: session.userId, access: "full" as const };
+    };
     app.route(
       "GET",
       "/account/profile",
-      createAccountProfileRoute(deps.usersRepository, resolveUserIdAllowUnboundDevice),
+      createAccountProfileRoute(deps.usersRepository, resolveAccountProfileAccess),
     );
     app.route(
       "PATCH",
@@ -1241,6 +1274,19 @@ export function createApiApp(
         gateVaultUse(createVaultAccessUpdateRoute(sharedVaults, resolveUserId)),
       );
     }
+  }
+  if (deps.monitoringService) {
+    const monitoringUpdateRoute = createMonitoringCardSettingsUpdateRoute(
+      deps.monitoringService,
+      resolveUserId,
+    );
+    app.route(
+      "GET",
+      MONITORING_CARD_SETTINGS_PATH,
+      createMonitoringCardSettingsGetRoute(deps.monitoringService, resolveUserId),
+    );
+    app.route("PUT", MONITORING_CARD_SETTINGS_PATH, monitoringUpdateRoute);
+    app.route("PATCH", MONITORING_CARD_SETTINGS_PATH, monitoringUpdateRoute);
   }
   if (deps.vaultSharingService) {
     app.route(

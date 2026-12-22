@@ -27,6 +27,7 @@ export type {
 
 export type {
   DeploymentMode,
+  LicenseExpiryBannerThreshold,
   PlanCatalogGroup,
   PlanCustomOverride,
   PlanEntitlementOptions,
@@ -43,6 +44,8 @@ export {
   PLAN_CATALOG_BUSINESS,
   PLAN_CATALOG_PERSONAL,
   ENTERPRISE_MODULE_FEATURES,
+  LICENSE_GROWTH_FEATURES,
+  SAAS_PAID_FEATURES,
   PLAN_FEATURES,
   PLAN_FEATURE_MATRIX,
   PLAN_LICENSE_LAPSED,
@@ -61,12 +64,18 @@ export {
   getPlanQuotaLimits,
   hasPlanFeature,
   isEnterpriseModuleFeature,
+  isLicenseGrowthFeature,
+  isPlanLicenseLapsed,
+  isSaasPaidFeature,
   isSelfHostedEnterpriseLicenseLapsed,
+  licenseExpiryDaysRemaining,
   planFeatureAccess,
   planFeatureReadable,
   planFeatureWriteDecision,
+  resolveLicenseExpiryBannerThreshold,
   resolveWorkspaceStorageLimitBytes,
   resolveWorkspaceStorageLimitMb,
+  utcCalendarDayMs,
   storageWriteExceedsQuota,
   isPlanTier,
   normalizePlanTier,
@@ -78,6 +87,17 @@ export {
   resolvePlanFeatures,
   sanitizePlanFeatureOverrides,
 } from "./plan-features.js";
+
+export type {
+  EnterpriseLicenseReleaseFields,
+  PublicEnterpriseLicenseKey,
+  PublicEnterpriseLicenseResponse,
+} from "./enterprise-license.js";
+export {
+  PUBLIC_ENTERPRISE_LICENSE_KEYS,
+  buildPublicEnterpriseLicenseResponse,
+  normalizeEnterpriseLicenseReleaseFields,
+} from "./enterprise-license.js";
 
 export type {
   AccountRecoveryEntitlements,
@@ -153,9 +173,12 @@ export {
 export {
   OFFLINE_BUNDLE_MAX_APPLY_BODY_BYTES,
   OFFLINE_BUNDLE_MAX_ARCHIVE_BYTES,
+  OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES,
   OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES,
   OFFLINE_BUNDLE_NGINX_CLIENT_MAX_BODY_SIZE_MB,
+  OFFLINE_BUNDLE_NGINX_AIRGAP_CLIENT_MAX_BODY_SIZE_MB,
   isOfflineUploadTooLarge,
+  isOfflineArchiveUploadTooLarge,
 } from "./offline-bundle-limits.js";
 
 export interface Workspace {
@@ -1043,6 +1066,16 @@ export interface TwoFactorStatusResponseDto {
    * or null if never exported (factor B for account security score).
    */
   backupCodesExportedAt: string | null;
+  /**
+   * Whether the client may offer TOTP/2FA enrollment UI for this account.
+   * Default `true`. A server plugin may set this to `false` (UI signal only;
+   * enroll endpoints remain server-enforced). Older servers omit the field —
+   * clients should treat missing as allowed when the response succeeds.
+   * This route requires a trusted bound device; clients should request it only
+   * after bind-session / trusted register and fail closed (hide enrollment UI)
+   * on AUTH_REQUIRED or other status errors.
+   */
+  enrollmentAllowed?: boolean;
 }
 
 /** Account-level recovery entitlements (always includes recovery key). */
@@ -1754,6 +1787,7 @@ export interface VaultMemberRoleUpdateRequestDto {
 
 export * from "./capsules.js";
 export * from "./workspace-capsule-policies.js";
+export * from "./monitoring-card-settings.js";
 
 /** Optional nested metadata (same semantics as `POST /devices/register`). */
 export interface RegisterCompleteMetadataDto {
@@ -1986,10 +2020,14 @@ export interface DeviceApproveRequestDto {
   device_share?: string;
 }
 
-/** `GET /devices/:deviceId/share-delivery` success body. */
+/**
+ * `GET /devices/:deviceId/share-delivery` success body.
+ * Both fields are null while the pending device is still waiting for an approver
+ * (or after the envelope was claimed / expired and cleared).
+ */
 export interface DeviceShareDeliveryResponseDto {
-  share_delivery_envelope: string;
-  expires_at: string;
+  share_delivery_envelope: string | null;
+  expires_at: string | null;
 }
 
 /** `POST /devices/:deviceId/share-delivery/confirm` request body. */
@@ -2110,21 +2148,27 @@ export interface RegisterCompleteResponseDto {
 /** First-sign-in product tour step index (web). */
 export type ProductTourStep = 1 | 2 | 3 | 4;
 
-/** `GET /account/profile` (Bearer) — non-sensitive display fields for UI. */
+/**
+ * `GET /account/profile` (Bearer) — non-sensitive display fields for UI.
+ * Pending (not-yet-approved) sessions receive only `first_name` / `last_name`.
+ */
 export interface AccountProfileResponseDto {
-  email: string;
+  /** Absent for pending name-only responses. */
+  email?: string;
   first_name: string | null;
   last_name: string | null;
-  locale: string | null;
-  billing_region: string | null;
+  /** Absent for pending name-only responses. */
+  locale?: string | null;
+  /** Absent for pending name-only responses. */
+  billing_region?: string | null;
   /** Inactivity timeout before vault locks on device (seconds); server default 900 (15 min). */
-  vault_idle_lock_seconds: number;
+  vault_idle_lock_seconds?: number;
   /** ISO timestamp of last master-password set/change; null if unknown (legacy). */
-  master_password_changed_at: string | null;
+  master_password_changed_at?: string | null;
   /** When true, the first-sign-in product tour will not be shown again. */
-  product_tour_completed: boolean;
+  product_tour_completed?: boolean;
   /** Current product tour step (1–4) while `product_tour_completed` is false. */
-  product_tour_step: ProductTourStep;
+  product_tour_step?: ProductTourStep;
 }
 
 /** `PATCH /account/profile` (Bearer) — non-sensitive account preferences. */

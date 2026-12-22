@@ -155,12 +155,17 @@ test("integration: recovery_pending replaces the pending row for the same finger
   const firstPendingId = String(first.json.device_id);
   assert.notEqual(firstPendingId, trusted.id);
 
-  const boundOther = await storage.repositories.sessions.bindDevice({
-    tokenHash: sessionService.hashAccessToken(other.accessToken),
-    userId,
-    deviceId: firstPendingId,
-  });
-  assert.equal(boundOther, true);
+  // Attach another session outside bindDevice so replace cleanup can be asserted.
+  // bindDevice itself refuses foreign sessions on a scoped pending recovery row.
+  const otherHash = sessionService.hashAccessToken(other.accessToken);
+  await storage.postgres.query(
+    `
+      UPDATE sessions
+      SET device_id = $1::bigint
+      WHERE token_hash = $2 AND user_id = $3::bigint
+    `,
+    [firstPendingId, otherHash, userId],
+  );
 
   const second = await dispatch(
     handler,
@@ -235,7 +240,6 @@ test("integration: recovery_pending replaces the pending row for the same finger
     [userId],
   );
   const callerHash = sessionService.hashAccessToken(caller.accessToken);
-  const otherHash = sessionService.hashAccessToken(other.accessToken);
   assert.equal(
     sessions.some((row) => row.token_hash === otherHash),
     false,
@@ -251,6 +255,140 @@ test("integration: recovery_pending replaces the pending row for the same finger
   assert.equal(pendingList.length, 1);
   assert.equal(pendingList[0]?.device_id, thirdPendingId);
   assert.equal(pendingList[0]?.device_fingerprint, TRUSTED_FINGERPRINT);
+});
+
+test("integration: another session cannot attach to a pending recovery binding", async (t) => {
+  const config = loadConfig();
+  const storage = await createIntegrationStorage(t, config);
+  if (!storage) {
+    return;
+  }
+  await applyMigrations(storage);
+  const email = `pending-session-scope-${testEntityId()}@okkey.local`;
+  const deviceService = new DeviceService({
+    devices: storage.repositories.devices,
+    config,
+    users: storage.repositories.users,
+    log: createLoggerStub(),
+  });
+  const sessionService = new SessionService({
+    sessions: storage.repositories.sessions,
+    config,
+  });
+  const handler = createApiApp(config, createLoggerStub(), {
+    deviceService,
+    sessionService,
+  }).handler();
+
+  t.after(async () => {
+    try {
+      await cleanupUserData(storage, email);
+    } finally {
+      await storage.close();
+    }
+  });
+
+  const { userId } = await registerUser(storage, config, email);
+  const trustedRows = await storage.postgres.query<{ id: string }>(
+    `
+      SELECT id
+      FROM devices
+      WHERE user_id = $1 AND status = 'trusted' AND device_fingerprint = $2
+    `,
+    [userId, TRUSTED_FINGERPRINT],
+  );
+  assert.ok(trustedRows[0]);
+
+  const sessionA = await sessionService.createSession(userId);
+  const sessionB = await sessionService.createSession(userId);
+  const recoveryKey = publicKey("recovery-shared-key");
+
+  const createdByA = await dispatch(
+    handler,
+    "POST",
+    "/devices/register",
+    sessionA.accessToken,
+    registerBody({
+      fingerprint: TRUSTED_FINGERPRINT,
+      publicKey: recoveryKey,
+      recoveryPending: true,
+    }),
+  );
+  assert.equal(createdByA.statusCode, 200);
+  assert.equal(createdByA.json.status, "pending_approval");
+  const pendingId = String(createdByA.json.device_id);
+
+  const owner = await storage.postgres.query<{
+    creating_session_id: string | null;
+    device_id: string | null;
+  }>(
+    `
+      SELECT d.creating_session_id::text AS creating_session_id,
+             s.device_id::text AS device_id
+      FROM devices d
+      JOIN sessions s ON s.token_hash = $1
+      WHERE d.id = $2::bigint
+    `,
+    [sessionService.hashAccessToken(sessionA.accessToken), pendingId],
+  );
+  assert.ok(owner[0]?.creating_session_id);
+  assert.equal(owner[0]?.device_id, pendingId);
+
+  const reusedByB = await dispatch(
+    handler,
+    "POST",
+    "/devices/register",
+    sessionB.accessToken,
+    registerBody({
+      fingerprint: TRUSTED_FINGERPRINT,
+      publicKey: recoveryKey,
+      recoveryPending: true,
+    }),
+  );
+  assert.equal(reusedByB.statusCode, 409);
+  assert.equal(reusedByB.json.error, "DEVICE_PENDING_SESSION_MISMATCH");
+
+  const boundByB = await storage.repositories.sessions.bindDevice({
+    tokenHash: sessionService.hashAccessToken(sessionB.accessToken),
+    userId,
+    deviceId: pendingId,
+  });
+  assert.equal(boundByB, false);
+
+  const afterB = await storage.postgres.query<{
+    id: string;
+    creating_session_id: string | null;
+    device_id: string | null;
+  }>(
+    `
+      SELECT d.id::text AS id,
+             d.creating_session_id::text AS creating_session_id,
+             s.device_id::text AS device_id
+      FROM devices d
+      LEFT JOIN sessions s ON s.token_hash = $1
+      WHERE d.id = $2::bigint AND d.status = 'pending'
+    `,
+    [sessionService.hashAccessToken(sessionB.accessToken), pendingId],
+  );
+  assert.equal(afterB.length, 1);
+  assert.equal(afterB[0]?.id, pendingId);
+  assert.equal(afterB[0]?.creating_session_id, owner[0]?.creating_session_id);
+  assert.equal(afterB[0]?.device_id, null);
+
+  const sameSessionRetry = await dispatch(
+    handler,
+    "POST",
+    "/devices/register",
+    sessionA.accessToken,
+    registerBody({
+      fingerprint: TRUSTED_FINGERPRINT,
+      publicKey: recoveryKey,
+      recoveryPending: true,
+    }),
+  );
+  assert.equal(sameSessionRetry.statusCode, 200);
+  assert.equal(sameSessionRetry.json.status, "pending_approval");
+  assert.equal(String(sameSessionRetry.json.device_id), pendingId);
 });
 
 test("integration: pending device cap returns DEVICE_PENDING_LIMIT", async (t) => {

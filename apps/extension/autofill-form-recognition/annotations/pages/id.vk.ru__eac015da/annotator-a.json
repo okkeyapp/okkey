@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "id.vk.ru__eac015da",
-  "url": "https://id.vk.ru/",
+  "url": "https://id.vk.ru/auth?uuid=ezanqb&response_type=silent_token&v=1.3.0&app_id=7497650&redirect_uri=https%3A%2F%2Fid.vk.ru%2Faccount%3Fflow_service%3Dvkid_landing_%2Fid",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input[type=\"tel\"][name=\"login\"]",
+          "role": "username",
+          "hints": {
+            "type": "tel",
+            "name": "login",
+            "autocomplete": "off",
+            "placeholder": "+7 000 000 00 00",
+            "inputMode": "tel"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

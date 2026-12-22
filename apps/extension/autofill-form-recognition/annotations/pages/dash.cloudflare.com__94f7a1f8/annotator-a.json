@@ -9,7 +9,7 @@
   "forms": [
     {
       "formId": "form-1",
-      "selector": "form",
+      "selector": "form#login-form",
       "fields": [
         {
           "selector": "#email",
@@ -33,18 +33,9 @@
             "ariaLabel": "Password",
             "labelText": "Password Password"
           }
-        },
-        {
-          "selector": "#base-ui-\\:rc\\:",
-          "role": "username",
-          "hints": {
-            "type": "checkbox",
-            "id": "base-ui-:rc:",
-            "labelText": "Save email and login method on this device"
-          }
         }
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

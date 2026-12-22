@@ -70,6 +70,7 @@ export default function AuthWebAuthnPage() {
     setRegistrationAuthStateId,
     setTwoFactorAuthStateId,
     applyAccessTokenResponse,
+    clearLoginMasterPasswordForAutoUnlock,
   } = useAuthVault();
 
   const [pending, setPending] = useState(() => readPendingLoginDiscover());
@@ -96,6 +97,8 @@ export default function AuthWebAuthnPage() {
 
   const finishWithAuthState = useCallback(
     async (authStateId: string, nextStep: "device_check" | "two_factor", used: PrimaryLoginMethod) => {
+      // Passkey / hardware-key login does not carry a master password for auto-unlock.
+      clearLoginMasterPasswordForAutoUnlock();
       if (nextStep === "two_factor") {
         setTwoFactorAuthStateId(authStateId);
         writeLastLoginMethodHint({ email: pending!.email, primary: used });
@@ -119,7 +122,14 @@ export default function AuthWebAuthnPage() {
       const core = createAuthenticatedCoreClient(dto.access_token);
       await navigateAfterSession(core, navigate);
     },
-    [authClient, applyAccessTokenResponse, navigate, pending, setTwoFactorAuthStateId],
+    [
+      authClient,
+      applyAccessTokenResponse,
+      clearLoginMasterPasswordForAutoUnlock,
+      navigate,
+      pending,
+      setTwoFactorAuthStateId,
+    ],
   );
 
   const runWebAuthn = useCallback(async () => {

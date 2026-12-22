@@ -24,6 +24,8 @@ import {
   BDAY_HINT,
   CC_CSC,
   CC_EXP,
+  CC_EXP_MONTH,
+  CC_EXP_YEAR,
   CC_NAME,
   CC_NUMBER,
   CITY,
@@ -118,6 +120,8 @@ export type AutofillFieldKind =
   | "country"
   | "cc-number"
   | "cc-exp"
+  | "cc-exp-month"
+  | "cc-exp-year"
   | "cc-csc"
   | "cc-name"
   | "bank-name"
@@ -222,6 +226,8 @@ const KIND_SET = new Set<string>([
   "country",
   "cc-number",
   "cc-exp",
+  "cc-exp-month",
+  "cc-exp-year",
   "cc-csc",
   "cc-name",
   "bank-name",
@@ -493,6 +499,12 @@ function matchKeywordKind(blob: string): AutofillFieldKind | null {
       return "loyalty-card-number";
     }
     return "cc-number";
+  }
+  if (CC_EXP_MONTH.test(blob)) {
+    return "cc-exp-month";
+  }
+  if (CC_EXP_YEAR.test(blob)) {
+    return "cc-exp-year";
   }
   if (CC_EXP.test(blob)) {
     return "cc-exp";
@@ -1000,6 +1012,13 @@ export function classifyAutofillInput(
   // 4. label / aria
   kind = classifyFromLabelAria(input);
   if (kind) {
+    // Label «User» wins before name=db_user — specialize from name/id when present.
+    if (kind === "username") {
+      const nameBlob = nameIdPlaceholderBlob(input);
+      if (DB_USER.test(nameBlob) || DB_USER.test(attrBlob(input))) {
+        return "db-username";
+      }
+    }
     return refineSpecialtyFormKind(input, kind);
   }
 
@@ -1075,6 +1094,28 @@ function nearbyLabelText(el: HTMLInputElement): string {
  * Same-origin iframes stay out of scope — routed by their own content script.
  * Closed shadow roots are not accessible from a content script and are not pierced.
  */
+function isHtmlInputElement(el: unknown): el is HTMLInputElement {
+  // Prefer tagName — `instanceof` can fail across content-script / page Xray realms (Firefox).
+  if (!el || typeof el !== "object") {
+    return false;
+  }
+  if (el instanceof HTMLInputElement) {
+    return true;
+  }
+  const tag = (el as { tagName?: string }).tagName;
+  return typeof tag === "string" && tag.toUpperCase() === "INPUT";
+}
+
+function isElementNode(el: unknown): el is Element {
+  if (!el || typeof el !== "object") {
+    return false;
+  }
+  if (el instanceof Element) {
+    return true;
+  }
+  return (el as { nodeType?: number }).nodeType === 1;
+}
+
 export function queryAutofillInputs(root: ParentNode): HTMLInputElement[] {
   const found: HTMLInputElement[] = [];
   const visit = (node: ParentNode): void => {
@@ -1083,7 +1124,9 @@ export function queryAutofillInputs(root: ParentNode): HTMLInputElement[] {
         ? Array.from((node as ParentNode).querySelectorAll("input"))
         : [];
     for (const el of list) {
-      if (el instanceof HTMLInputElement) {
+      // Do not require `instanceof Element` — Firefox Xray wrappers from open shadow
+      // querySelectorAll can fail that check while still exposing tagName/value.
+      if (isHtmlInputElement(el)) {
         found.push(el);
       }
     }
@@ -1092,7 +1135,7 @@ export function queryAutofillInputs(root: ParentNode): HTMLInputElement[] {
         ? Array.from((node as ParentNode).querySelectorAll("*"))
         : [];
     for (const host of hosts) {
-      if (!(host instanceof Element)) {
+      if (!isElementNode(host)) {
         continue;
       }
       const shadow = (host as HTMLElement).shadowRoot;
@@ -1130,12 +1173,22 @@ function collectRawInputHints(el: HTMLInputElement): AutofillInputHints {
   }
   const autocompleteAttr = el.getAttribute("autocomplete")?.trim() || undefined;
   const autocompleteIdl = el.autocomplete?.trim() || undefined;
-  const autocomplete =
-    autocompleteAttr && autocompleteAttr !== "on" && autocompleteAttr !== "off"
-      ? autocompleteAttr
-      : autocompleteIdl && autocompleteIdl !== "on" && autocompleteIdl !== "off"
-        ? autocompleteIdl
-        : autocompleteAttr || autocompleteIdl || undefined;
+  // Content script may set autocomplete=off to suppress the browser UI while
+  // preserving the page token on data-okkey-autocomplete for classification/fill.
+  const autocompletePreserved = el.getAttribute("data-okkey-autocomplete")?.trim() || undefined;
+  const pickAutocomplete = (...candidates: Array<string | undefined>): string | undefined => {
+    for (const candidate of candidates) {
+      if (candidate && candidate !== "on" && candidate !== "off") {
+        return candidate;
+      }
+    }
+    return candidates.find((candidate) => Boolean(candidate));
+  };
+  const autocomplete = pickAutocomplete(
+    autocompleteAttr,
+    autocompleteIdl,
+    autocompletePreserved,
+  );
 
   const dataFormType =
     el.getAttribute("data-form-type")?.trim() ||

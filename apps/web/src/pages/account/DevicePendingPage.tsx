@@ -164,29 +164,42 @@ export default function DevicePendingPage() {
   }
 
   const blocked = deviceTrustStatus === "blocked";
-  // Only an actual denial/revocation uses the denied copy. `error` is a failed
-  // lookup or rebind, including a device that is still waiting for approval.
+  // Only an actual denial/revocation uses the denied copy. Network and other
+  // unexpected failures use a separate retryable error screen.
   const denied = deviceTrustStatus === "rejected";
   const checking = deviceTrustStatus === "idle" || deviceTrustStatus === "checking";
   const failed = deviceTrustStatus === "error";
+  const retryableFailure = failed && !deviceNeedsRecovery;
 
   const title = blocked
     ? t("web.devicePending.blockedTitle")
     : denied
       ? t("web.devicePending.rejectedTitle")
-      : t("web.devicePending.title");
+      : retryableFailure
+        ? t("web.devicePending.errorTitle")
+        : t("web.devicePending.title");
   const description = blocked
     ? t("web.devicePending.blockedBody")
     : deviceNeedsRecovery
       ? t("web.devicePending.recoveryRequiredBody")
       : denied
         ? t("web.devicePending.rejectedBody")
-        : deviceShareReapproval
-          ? t("web.devicePending.shareDeliveryReset")
-          : t("web.devicePending.body");
+        : retryableFailure
+          ? t("web.devicePending.errorBody")
+          : deviceShareReapproval
+            ? t("web.devicePending.shareDeliveryReset")
+            : t("web.devicePending.body");
 
-  const mode = checking ? "checking" : blocked ? "blocked" : denied ? "rejected" : "pending";
-  const showRetry = (denied || failed) && !deviceNeedsRecovery;
+  const mode = checking
+    ? "checking"
+    : blocked
+      ? "blocked"
+      : denied
+        ? "rejected"
+        : retryableFailure
+          ? "error"
+          : "pending";
+  const showRetry = (denied || retryableFailure) && !deviceNeedsRecovery;
 
   const approvers: DevicePendingApprover[] = deviceApprovers.map((device) => ({
     ...device,
@@ -238,9 +251,13 @@ export default function DevicePendingPage() {
             ) : showRetry ? (
               <Button type="button" disabled={retrying} onClick={() => void onRetry()}>
                 {retrying ? <Spinner data-icon="inline-start" /> : null}
-                {t("web.devicePending.retry")}
+                {t(
+                  retryableFailure
+                    ? "web.devicePending.errorRetry"
+                    : "web.devicePending.retry",
+                )}
               </Button>
-            ) : denied && deviceNeedsRecovery ? (
+            ) : (denied || failed) && deviceNeedsRecovery ? (
               <Button type="button" asChild>
                 <Link to={ACCOUNT_RESTORE_PATH}>{t("web.devicePending.recoveryRequiredCta")}</Link>
               </Button>

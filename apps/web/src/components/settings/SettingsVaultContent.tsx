@@ -9,7 +9,6 @@ import {
   MultiSelectTrigger,
 } from "@okkey/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import passwordMonitoringModule from "@okkey-enterprise/monitoring";
 
 import { useAuthVault } from "../../auth/AuthVaultContext";
 import {
@@ -19,6 +18,8 @@ import {
   type VaultDevicePrefs,
 } from "../../auth/vaultDevicePrefs";
 import { clearDeviceUnlockSecrets } from "../../auth/vaultDeviceUnlockStore";
+import DemoDisabledControl from "../../demo/DemoDisabledControl";
+import { useDemoModeEnabled } from "../../demo/useDemoModeEnabled";
 import { useLocale } from "../../locale/LocaleContext";
 import ChangeMasterPasswordPopup from "./ChangeMasterPasswordPopup";
 import { SettingsRow } from "./SettingsRows";
@@ -69,6 +70,8 @@ function formatRelativePast(
 
 export default function SettingsVaultContent({ t, workspaceIds }: SettingsVaultContentProps) {
   const { locale } = useLocale();
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const {
     userId,
     masterPasswordChangedAt,
@@ -107,9 +110,7 @@ export default function SettingsVaultContent({ t, workspaceIds }: SettingsVaultC
           label: t("web.settingsPopup.vault.zones.group.sections"),
           zones: [
             { id: "capsules" as const, label: t("web.settingsPopup.vault.zones.capsules") },
-            ...(passwordMonitoringModule.monitoringPath
-              ? [{ id: "monitoring" as const, label: t("web.settingsPopup.vault.zones.monitoring") }]
-              : []),
+            { id: "monitoring" as const, label: t("web.settingsPopup.vault.zones.monitoring") },
             { id: "tools" as const, label: t("web.settingsPopup.vault.zones.tools") },
             {
               id: "workspaceSettings" as const,
@@ -153,9 +154,20 @@ export default function SettingsVaultContent({ t, workspaceIds }: SettingsVaultC
           description={formatRelativePast(changedAt, locale, t)}
           controlClassName="w-auto"
         >
-          <Button type="button" onClick={() => setChangeOpen(true)}>
-            {t("web.settingsPopup.vault.masterPassword.change")}
-          </Button>
+          <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
+            <Button
+              type="button"
+              data-testid="settings-change-master-password"
+              disabled={demoEnabled}
+              onClick={() => {
+                if (!demoEnabled) {
+                  setChangeOpen(true);
+                }
+              }}
+            >
+              {t("web.settingsPopup.vault.masterPassword.change")}
+            </Button>
+          </DemoDisabledControl>
         </SettingsRow>
 
         <SettingsRow

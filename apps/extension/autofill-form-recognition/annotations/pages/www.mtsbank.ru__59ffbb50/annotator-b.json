@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.mtsbank.ru__59ffbb50",
-  "url": "https://online.mtsbank.ru/",
+  "url": "https://login.mts.ru/amserver/NUI/?ForceAuth=true&client_id=lewis-web-mtsid-az&goto=https%3A%2F%2Flogin.mts.ru%2Famserver%2Foauth2%2Frealms%2Froot%2Frealms%2Fusers%2Fauthorize%3FForceAuth%3Dtrue%26client_id%3Dlewis-web-mtsid-az%26nonce%3Dc5894560-7459-4a10-8a64-ee613392a872%26realm%3Dusers%26redirect_uri%3Dhttps%253A%252F%252Fonline.mtsdengi.ru%252Fcallback%26response_type%3Dcode%26scope%3Dopenid%2Bprofile%2Bsso%2Boffline%2Boffline_access%26service%3Dbank%26state%3D9c5da9be-0d11-4ad2-bfc5-c5031c273bbc%26theme%3Dwhite%26tid%3D0b74a2cb-1331-4906-98a7-4b4ca8270ab7%26x-trace-id%3Ddbda31d0cf7413ad1dd4b25985af56e1&iss=https%3A%2F%2Flogin.mts.ru%3A443%2Famserver%2Foauth2%2Frealms%2Froot%2Frealms%2Fusers&nonce=c5894560-7459-4a10-8a64-ee613392a872&realm=users&redirect_uri=https%3A%2F%2Fonline.mtsdengi.ru%2Fcallback&response_type=code&scope=openid+profile+sso+offline+offline_access&service=bank&statetrace=9c5da9be-0d11-4ad2-bfc5-c5031c273bbc&theme=white&tid=0b74a2cb-1331-4906-98a7-4b4ca8270ab7",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  clientAppVersion,
   formatClientLabelFromType,
   formatDeviceChannel,
   formatDeviceClientOs,
   formatDeviceTitle,
   parseBrowserEnvironment,
+  parseClientBrowserEnvironment,
 } from "./browserEnvironment";
 
 describe("parseBrowserEnvironment", () => {
@@ -183,5 +185,21 @@ describe("formatDeviceClientOs / formatDeviceTitle", () => {
         platform: "desktop",
       }),
     ).toBe("Desktop Windows 11");
+  });
+});
+
+describe("parseClientBrowserEnvironment", () => {
+  afterEach(() => {
+    delete window.__OKKEY_RUNTIME__;
+  });
+
+  it("honors runtime Desktop channel for fingerprints and app_version", () => {
+    window.__OKKEY_RUNTIME__ = { channel: "Desktop" };
+    const env = parseClientBrowserEnvironment(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    );
+    expect(env.channel).toBe("Desktop");
+    expect(env.fingerprint.startsWith("desktop_app-")).toBe(true);
+    expect(clientAppVersion()).toBe("desktop");
   });
 });

@@ -137,9 +137,10 @@ test("confirmed hosted: plan_tier decides free vs enterprise", () => {
   assert.equal(effectiveDeploymentMode(config), "saas");
   assert.equal(isEnterpriseModulesEntitlementActive(config), false);
 
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "monitoring"), false);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "monitoring"), true);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "filesInItems"), false);
   assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "capsuleAccessSettings"), false);
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "monitoring"), true);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "filesInItems"), true);
   assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "customWorkspaceRoles"), true);
   assert.equal(workspaceHasPlanFeature(config, { planTier: "TEAM" }, "capsuleAccessSettings"), true);
   assert.equal(workspaceHasPlanFeature(config, { planTier: "PREMIUM" }, "capsuleAccessSettings"), false);
@@ -171,7 +172,8 @@ test("self-hosted with plan_tier=ENTERPRISE and no license keeps modules off", (
   const options = planEntitlementRuntimeFromConfig(config);
   assert.equal(options.enterpriseModulesActive, false);
   assert.equal(resolveEntitlementPlanTier("ENTERPRISE", options), "FREE");
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "monitoring"), false);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "customWorkspaceRoles"), false);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "monitoring"), true);
 });
 
 test("setHostedDeploymentConfirmed revoke falls back to self-hosted at runtime", () => {
@@ -192,8 +194,8 @@ test("setHostedDeploymentConfirmed revoke falls back to self-hosted at runtime",
   setHostedDeploymentConfirmed(true);
   assert.equal(effectiveDeploymentMode(config), "saas");
   assert.equal(config.deploymentMode, "saas");
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "monitoring"), false);
-  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "monitoring"), true);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "FREE" }, "customWorkspaceRoles"), false);
+  assert.equal(workspaceHasPlanFeature(config, { planTier: "ENTERPRISE" }, "customWorkspaceRoles"), true);
 
   setHostedDeploymentConfirmed(false);
   assert.equal(effectiveDeploymentMode(config), "self_hosted");
@@ -213,7 +215,7 @@ test("startup warning for unconfirmed hosted env is neutral and non-fatal", () =
   assert.doesNotMatch(indexSource, /bypass|vulnerab|private repo/i);
 });
 
-test("confirmed hosted ignores self-host lapse soft-lock for plan_tier features", () => {
+test("confirmed hosted soft-locks paid features when subscription lapsed", () => {
   const config = createTestApiConfig({
     deploymentModeRequested: "saas",
     hostedDeploymentConfirmed: true,
@@ -228,9 +230,14 @@ test("confirmed hosted ignores self-host lapse soft-lock for plan_tier features"
     { planTier: "ENTERPRISE" },
     "customWorkspaceRoles",
   );
-  assert.equal(write.allowed, true);
-  assert.notEqual(
-    write.allowed === false ? write.code : null,
-    PLAN_LICENSE_LAPSED,
+  assert.equal(write.allowed, false);
+  if (!write.allowed) {
+    assert.equal(write.code, PLAN_LICENSE_LAPSED);
+    assert.equal(write.status, 402);
+  }
+  // Free-plan features stay writable after SaaS lapse.
+  assert.equal(
+    workspacePlanFeatureWriteDecision(config, { planTier: "ENTERPRISE" }, "capsules").allowed,
+    true,
   );
 });

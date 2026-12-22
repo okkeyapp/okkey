@@ -5,6 +5,7 @@ import { Copy } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import QRCode from "qrcode";
 
+import { useDemoModeEnabled } from "../../demo/useDemoModeEnabled";
 import { SixDigitCodeInput, TOTP_CODE_LENGTH } from "./SixDigitCodeInput";
 
 type TotpEnrollPopupProps = {
@@ -30,6 +31,8 @@ export default function TotpEnrollPopup({
 }: TotpEnrollPopupProps) {
   const formId = useId();
   const otpLabelId = useId();
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const [step, setStep] = useState<EnrollStep>("qr");
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -78,7 +81,7 @@ export default function TotpEnrollPopup({
 
   const submitCode = useCallback(
     async (nextCode: string, fromAuto: boolean) => {
-      if (submitting || nextCode.length !== TOTP_CODE_LENGTH) {
+      if (demoEnabled || submitting || nextCode.length !== TOTP_CODE_LENGTH) {
         return;
       }
       if (fromAuto && autoSubmitUsed) {
@@ -99,7 +102,7 @@ export default function TotpEnrollPopup({
         setSubmitting(false);
       }
     },
-    [autoSubmitUsed, onConfirm, submitting, t],
+    [autoSubmitUsed, demoEnabled, onConfirm, submitting, t],
   );
 
   if (!open) {
@@ -141,7 +144,7 @@ export default function TotpEnrollPopup({
             </Button>
             <Button
               type="button"
-              disabled={!enrollment || loadingEnrollment}
+              disabled={demoEnabled || !enrollment || loadingEnrollment}
               onClick={() => {
                 setError(null);
                 setStep("confirm");
@@ -169,7 +172,7 @@ export default function TotpEnrollPopup({
             <Button
               type="submit"
               form={formId}
-              disabled={submitting || code.length !== TOTP_CODE_LENGTH}
+              disabled={demoEnabled || submitting || code.length !== TOTP_CODE_LENGTH}
             >
               {t("web.settingsPopup.twoFactor.enroll.confirm")}
             </Button>
@@ -182,6 +185,12 @@ export default function TotpEnrollPopup({
           <p className="text-sm leading-5 text-muted-foreground">
             {t("web.settingsPopup.twoFactor.enroll.qrDescription")}
           </p>
+          {demoEnabled ? (
+            <Alert variant="info" data-testid="totp-enroll-demo-hint">
+              <AlertTitle>{t("auth.demo.alertTitle")}</AlertTitle>
+              <AlertDescription>{demoHint}</AlertDescription>
+            </Alert>
+          ) : null}
           {enrollmentError ? (
             <Alert variant="error">
               <AlertTitle>{t("unlock.errorTitle")}</AlertTitle>
@@ -258,7 +267,7 @@ export default function TotpEnrollPopup({
               }}
               digitAriaLabel={(n, total) => t("auth.otp.digitAriaLabel", { n, total })}
               labelledBy={otpLabelId}
-              disabled={submitting}
+              disabled={submitting || demoEnabled}
               resetKey={inputResetKey}
             />
           </div>

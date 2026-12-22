@@ -7,7 +7,11 @@ import type {
 } from "@okkey/types";
 import { permissionAllowsMutate } from "@okkey/types";
 
-import { workspaceHasPlanFeature } from "../../../../workspace/planEntitlements";
+import {
+  webPlanFeatureAccess,
+  workspaceHasPlanFeature,
+} from "../../../../workspace/planEntitlements";
+import { useWebPlanEntitlementsRevision } from "../../../../workspace/useWebPlanEntitlementsRevision";
 import type { WebMessageValues } from "@okkey/i18n";
 import { useMemo } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -24,6 +28,7 @@ import {
   popupQuerySearch,
 } from "../../../../routes/popupQuery";
 
+import LapsedLicenseNote from "../../../../plan/LapsedLicenseNote";
 import SharedVaultsUpsell from "./SharedVaultsUpsell";
 import VaultListRow from "./VaultListRow";
 import VaultsSectionHeader from "./VaultsSectionHeader";
@@ -58,8 +63,11 @@ export default function WorkspaceSettingsVaultsSection({
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  useWebPlanEntitlementsRevision();
 
   const canManageSharedPlan = workspaceHasPlanFeature(workspace, "sharedVaults");
+  const sharedVaultsAccess = webPlanFeatureAccess(workspace, "sharedVaults");
+  const sharedVaultsLapsed = sharedVaultsAccess === "lapsed";
   const sharedVaultsReadOnly = !canManageSharedPlan;
   const canPutPersonal = permissionAllowsMutate(resourcePermissions?.put ?? 0);
 
@@ -83,7 +91,11 @@ export default function WorkspaceSettingsVaultsSection({
           {t("web.workspaceSettings.vaults.shared.subtitle")}
         </p>
       </div>
-      <SharedVaultsUpsell t={t} />
+      {sharedVaultsLapsed ? (
+        <LapsedLicenseNote t={t} variant="growth" />
+      ) : (
+        <SharedVaultsUpsell t={t} />
+      )}
     </section>
   );
 
@@ -132,6 +144,10 @@ export default function WorkspaceSettingsVaultsSection({
             onClick={() => openPopup(buildPopupQueryValue(EDIT_VAULT_POPUP_ID, personalVault.id))}
           />
         </div>
+      ) : null}
+
+      {sharedVaultsLapsed && vaults.some((vault) => !vault.isPersonal) ? (
+        <LapsedLicenseNote t={t} variant="sharedVault" className="text-sm leading-5 text-muted-foreground" />
       ) : null}
 
       <SharedVaultsSection

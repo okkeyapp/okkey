@@ -53,6 +53,7 @@ export default function AuthOtpPage() {
     emailResendAvailableAt,
     emailDeliverable,
     clearEmailLoginFlow,
+    clearLoginMasterPasswordForAutoUnlock,
   } = useAuthVault();
 
   const email = pendingEmail ?? "";
@@ -163,6 +164,8 @@ export default function AuthOtpPage() {
     setAttemptsHint(null);
     try {
       const res = await authClient.confirmEmailCode(emailChallengeId, code);
+      // Email-code login never retains a master password for auto-unlock.
+      clearLoginMasterPasswordForAutoUnlock();
       if (res.nextStep === "registration") {
         setRegistrationAuthStateId(res.authStateId);
         navigate(ACCOUNT_NEW_PATH, { replace: true });
@@ -213,6 +216,7 @@ export default function AuthOtpPage() {
   }, [
     applyAccessTokenResponse,
     authClient,
+    clearLoginMasterPasswordForAutoUnlock,
     digits,
     emailChallengeId,
     navigate,

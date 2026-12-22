@@ -1,6 +1,7 @@
 import { AuthError, type AuthService } from "../auth/service.ts";
 import { EmailTemplateError, toPublicEmailErrorResponse } from "../email/errors.ts";
 import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { sanitizeAuditClient } from "../plugins/audit-events.ts";
 import { requestClientIp } from "../request-ip.ts";
 
 
@@ -119,6 +120,7 @@ export function createAuthEmailConfirmRoute(
         challengeId: body.challengeId,
         code: body.code,
         requestIp: requestClientIp(ctx.req, trustedProxyHops),
+        client: sanitizeAuditClient(getHeader(ctx.req, "user-agent")),
       });
       json(ctx.res, 200, result);
     } catch (error) {

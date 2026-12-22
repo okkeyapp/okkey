@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "login.microsoftonline.com__2bc6011a",
-  "url": "https://login.microsoftonline.com/",
+  "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=4765445b-32c6-49b0-83e6-1d93765276ca&redirect_uri=https%3A%2F%2Fwww.office.com%2Flandingv2&response_type=code%20id_token&scope=openid%20profile%20https%3A%2F%2Fwww.office.com%2Fv2%2FOfficeHome.All&response_mode=form_post&nonce=639321799621557654.ZWMyMWNhNmItZTM3NS00NjgyLTk1OGUtMjFhZTFiNjMzYzhlMWUwOWVmYmEtYzRjMC00ODIxLTk0NjctYjQ0ZTRkYzczZjkw&ui_locales=en-US&mkt=en-US&client-request-id=cd968e01-b870-440c-a56b-50283f7657ed&siwa=1&siwg=1&state=VPknlGxxOwDs5Xp5uqcwyEoyDkVSt7AdlI1pvsvVu57qfoUydrDyW4H9zEA5r43y4tjfMEFYbf9n4wle9imvKC-e2L4w3kQDW4rowNWbcby6mGiyHn15SEB1SGmAxKto3mF4As2lHZ1LFJox3lN0Lzt1kPFAJIXIMR4ZjFIezSL-LwG0jovR-BY4_yzwAbeqDOgJ1_hFRT43SpIxb0QyA8fnQhBhAPJpg9JJNHakS2KoYsR1Mzl_4fgYd_4Yi19ngRHv0N2VTCoICnp_niMF1RwTSISF61ZPHJTt8G0Dpl7lmalFd3o2HpIzxFd8tebhEFHr0_nu8c9T9RmRJjXhBSkcmYwA-m1KMfNLu8DWpGMKHhtl3yxcNX7AlEykS6tyepWfSOoJ_booDaKUKBCeeB_v4cAMk-5kgvEP15DFBL-e8iLWrbYaL5fp86XZY_mY&x-client-SKU=ID_NET8_0&x-client-ver=8.16.0.0&sso_reload=true",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -23,18 +23,9 @@
             "ariaLabel": "Enter your email, phone, or Skype.",
             "maxLength": 113
           }
-        },
-        {
-          "selector": "#i0118",
-          "role": "password",
-          "hints": {
-            "type": "password",
-            "name": "passwd",
-            "id": "i0118"
-          }
         }
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

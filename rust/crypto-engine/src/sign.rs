@@ -1,6 +1,6 @@
 use ed25519_dalek::{SecretKey, Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use ml_dsa::{
-  signature::{Signer as MlDsaSigner, Verifier as MlDsaVerifier},
+  signature::{rand_core as ml_dsa_rand_core, Verifier as MlDsaVerifier},
   EncodedVerifyingKey, Keypair as MlDsaKeypair, MlDsa65, Signature as MlDsaSignature,
   SigningKey as MlDsaSigningKey, VerifyingKey as MlDsaVerifyingKey,
 };
@@ -23,19 +23,20 @@ const HYBRID_SIGNATURE_DOMAIN_TAG_V2: &[u8] = b"okkey-hybrid-signature-v2";
 pub fn generate_keypair() -> (Vec<u8>, Vec<u8>) {
   let mut sk_bytes = [0u8; 32];
   OsRng.fill_bytes(&mut sk_bytes);
-  let secret = SecretKey::from(sk_bytes);
-  let signing_key = SigningKey::from(&secret);
+  let signing_key = SigningKey::from_bytes(&sk_bytes);
   let verify_key = signing_key.verifying_key();
   (signing_key.to_bytes().to_vec(), verify_key.to_bytes().to_vec())
 }
 
 pub fn public_key(seed: &[u8]) -> Result<Vec<u8>, String> {
-  let signing_key = SigningKey::from_bytes(seed.try_into().map_err(|_| "invalid private key")?);
+  let seed: SecretKey = seed.try_into().map_err(|_| "invalid private key")?;
+  let signing_key = SigningKey::from_bytes(&seed);
   Ok(signing_key.verifying_key().to_bytes().to_vec())
 }
 
 pub fn sign(private_key: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
-  let signing_key = SigningKey::from_bytes(private_key.try_into().map_err(|_| "invalid private key")?);
+  let private_key: SecretKey = private_key.try_into().map_err(|_| "invalid private key")?;
+  let signing_key = SigningKey::from_bytes(&private_key);
   let signature: Signature = signing_key.sign(message);
   Ok(signature.to_bytes().to_vec())
 }
@@ -43,7 +44,9 @@ pub fn sign(private_key: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
 pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, String> {
   let verifying_key = VerifyingKey::from_bytes(public_key.try_into().map_err(|_| "invalid public key")?)
     .map_err(|e| e.to_string())?;
-  let signature = Signature::from_bytes(signature.try_into().map_err(|_| "invalid signature")?);
+  let signature_bytes: [u8; ED25519_SIGNATURE_LEN] =
+    signature.try_into().map_err(|_| "invalid signature")?;
+  let signature = Signature::from_bytes(&signature_bytes);
   Ok(verifying_key.verify(message, &signature).is_ok())
 }
 
@@ -118,6 +121,40 @@ fn mldsa_signing_key(seed: &[u8]) -> Result<MlDsaSigningKey<MlDsa65>, String> {
   Ok(MlDsaSigningKey::<MlDsa65>::from_seed(&mldsa_seed(seed)?))
 }
 
+/// Adapts OS CSPRNG (`rand` 0.8 / `getrandom`) to `ml-dsa`'s `rand_core` 0.10 `TryCryptoRng`.
+struct MlDsaOsRng;
+
+impl ml_dsa_rand_core::TryRng for MlDsaOsRng {
+  type Error = core::convert::Infallible;
+
+  fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+    let mut bytes = [0u8; 4];
+    OsRng.fill_bytes(&mut bytes);
+    Ok(u32::from_le_bytes(bytes))
+  }
+
+  fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+    let mut bytes = [0u8; 8];
+    OsRng.fill_bytes(&mut bytes);
+    Ok(u64::from_le_bytes(bytes))
+  }
+
+  fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
+    OsRng.fill_bytes(dest);
+    Ok(())
+  }
+}
+
+impl ml_dsa_rand_core::TryCryptoRng for MlDsaOsRng {}
+
+fn encode_mldsa65_signature(signature: MlDsaSignature<MlDsa65>) -> Result<Vec<u8>, String> {
+  let encoded = signature.encode();
+  if encoded.as_slice().len() != MLDSA65_SIGNATURE_LEN {
+    return Err("unexpected ml-dsa signature length".to_string());
+  }
+  Ok(encoded.as_slice().to_vec())
+}
+
 pub fn mldsa65_public_key(seed: &[u8]) -> Result<Vec<u8>, String> {
   let signing_key = mldsa_signing_key(seed)?;
   Ok(MlDsaKeypair::verifying_key(&signing_key).encode().as_slice().to_vec())
@@ -130,15 +167,39 @@ pub fn mldsa65_generate_keypair() -> Result<(Vec<u8>, Vec<u8>), String> {
   Ok((seed.to_vec(), public_key))
 }
 
+/// Default ML-DSA-65 signing: FIPS 204 hedged (randomized) mode with fresh CSPRNG `rnd`.
+///
+/// Wire format matches deterministic signatures; verification uses [`mldsa65_verify`].
 pub fn mldsa65_sign(seed: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
   let signing_key = mldsa_signing_key(seed)?;
-  let signature = MlDsaSigner::<MlDsaSignature<MlDsa65>>::try_sign(&signing_key, message)
-    .map_err(|err| err.to_string())?;
-  let encoded = signature.encode();
-  if encoded.as_slice().len() != MLDSA65_SIGNATURE_LEN {
-    return Err("unexpected ml-dsa signature length".to_string());
-  }
-  Ok(encoded.as_slice().to_vec())
+  let signature = signing_key
+    .expanded_key()
+    .sign_randomized(message, &[], &mut MlDsaOsRng)
+    .map_err(|_| "ml-dsa hedged sign failed".to_string())?;
+  encode_mldsa65_signature(signature)
+}
+
+/// Optional FIPS 204 deterministic ML-DSA.Sign (`rnd` all zeros), empty context.
+///
+/// Intended for NIST ACVP / test vectors. Production paths should use [`mldsa65_sign`].
+pub fn mldsa65_sign_deterministic(seed: &[u8], message: &[u8]) -> Result<Vec<u8>, String> {
+  mldsa65_sign_deterministic_with_context(seed, message, &[])
+}
+
+/// Optional FIPS 204 deterministic ML-DSA.Sign with an explicit context string.
+///
+/// Context must be at most 255 bytes (FIPS 204). Production paths should use [`mldsa65_sign`].
+pub fn mldsa65_sign_deterministic_with_context(
+  seed: &[u8],
+  message: &[u8],
+  context: &[u8],
+) -> Result<Vec<u8>, String> {
+  let signing_key = mldsa_signing_key(seed)?;
+  let signature = signing_key
+    .expanded_key()
+    .sign_deterministic(message, context)
+    .map_err(|_| "ml-dsa deterministic sign failed".to_string())?;
+  encode_mldsa65_signature(signature)
 }
 
 pub fn mldsa65_verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, String> {

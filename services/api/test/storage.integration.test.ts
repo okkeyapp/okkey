@@ -10,12 +10,14 @@ import { loadConfig } from "../src/config.ts";
 import {
   DevicesRepository,
   EventsRepository,
+  SessionsRepository,
   TrustedDeviceKeyConflictError,
   UsersRepository,
   VaultsRepository,
   WorkspacesRepository,
 } from "../src/storage/repositories.ts";
 import { PostgresDatabase } from "../src/storage/postgres.ts";
+import { applySqlMigrations } from "../src/storage/migrate.ts";
 import { CryptoDowngradeInvariantError, VersionConflictError } from "../src/storage/errors.ts";
 import {
   createIntegrationStorage,
@@ -192,9 +194,17 @@ test("integration: DevicesRepository deduplicates trusted fingerprints without r
   });
 
   await ensureCoreSchema(db);
+  await applySqlMigrations(db, {
+    logger: {
+      info() {},
+      warn() {},
+      error() {},
+    },
+  });
 
   const users = new UsersRepository(db);
   const devices = new DevicesRepository(db);
+  const sessions = new SessionsRepository(db);
 
   const suffix = testEntityId();
   const user = await users.create({
@@ -334,6 +344,11 @@ test("integration: DevicesRepository deduplicates trusted fingerprints without r
   assert.deepEqual(Buffer.from(afterConflict[0]!.device_share), Buffer.from([1, 2, 3]));
 
   const siblingKey = Buffer.from("recovery-pending-public-key").toString("base64");
+  const recoverySession = await sessions.createSession({
+    userId: user.id,
+    tokenHash: `recovery-pending-${suffix}`,
+    expiresAtIso: "2099-01-01T00:00:00.000Z",
+  });
   const sibling = await devices.registerOrUpdate({
     userId: user.id,
     deviceFingerprint: fingerprint,
@@ -349,6 +364,7 @@ test("integration: DevicesRepository deduplicates trusted fingerprints without r
     requestIp: "10.0.0.8",
     now: "2026-01-01T00:04:00.000Z",
     allowPendingAlongsideTrusted: true,
+    creatingSessionId: recoverySession.id,
   });
   assert.equal(sibling.status, "pending");
   assert.equal(sibling.created, true);
@@ -377,6 +393,7 @@ test("integration: DevicesRepository deduplicates trusted fingerprints without r
     requestIp: "10.0.0.8",
     now: "2026-01-01T00:05:00.000Z",
     allowPendingAlongsideTrusted: true,
+    creatingSessionId: recoverySession.id,
   });
   assert.equal(retry.id, sibling.id);
   assert.equal(retry.status, "pending");

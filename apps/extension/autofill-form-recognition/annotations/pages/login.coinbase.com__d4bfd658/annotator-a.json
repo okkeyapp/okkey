@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "login.coinbase.com__d4bfd658",
-  "url": "https://login.coinbase.com/",
+  "url": "https://login.coinbase.com/signin",
   "lang": "EN",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input[type=\"email\"][name=\"email-input\"]",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "email-input",
+            "autocomplete": "username",
+            "placeholder": "Email address",
+            "ariaLabel": "Email"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

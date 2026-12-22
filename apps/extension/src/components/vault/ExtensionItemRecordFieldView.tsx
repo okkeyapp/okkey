@@ -1,6 +1,7 @@
 import type { ExtensionItemListRecord } from "@okkey/vault";
 import {
   ItemRecordFavicon,
+  LostItemLinkFavicon,
   useItemFaviconAttachmentUrl,
   type KeyFormItemFieldRenderProps,
 } from "@okkey/vault-ui";
@@ -124,7 +125,8 @@ export function ExtensionItemRecordFieldView({
     if (!itemId) {
       return null;
     }
-    return records.find((record) => record.id === itemId && !record.deleted) ?? null;
+    // Include soft-deleted (Recently deleted) so the link still opens; purged ids stay lost.
+    return records.find((record) => record.id === itemId) ?? null;
   }, [itemId, records]);
 
   if (!itemId || mode !== "view") {
@@ -197,7 +199,7 @@ export function ExtensionItemRecordFieldView({
         </>
       ) : (
         <>
-          <ItemRecordFavicon categoryId="login" title={itemId} size={FAVICON_SIZE} alt="" />
+          <LostItemLinkFavicon size={FAVICON_SIZE} alt="" />
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="truncate text-sm font-medium leading-5 text-muted-foreground">
               {t("web.items.detail.signInWith.linkLost")}

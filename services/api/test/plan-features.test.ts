@@ -47,8 +47,9 @@ test("hasPlanFeature: FREE baseline", () => {
   assert.equal(hasPlanFeature("FREE", "trustedContacts"), false);
   assert.equal(hasPlanFeature("FREE", "filesInItems"), false);
   assert.equal(hasPlanFeature("FREE", "filesInCapsules"), false);
-  assert.equal(hasPlanFeature("FREE", "monitoring"), false);
+  assert.equal(hasPlanFeature("FREE", "monitoring"), true);
   assert.equal(hasPlanFeature("FREE", "storageQuotas"), true);
+  assert.equal(hasPlanFeature("FREE", "auditLog"), false);
   assert.equal(
     hasPlanFeature("FREE", "storageQuotas", { deploymentMode: "saas" }),
     true,
@@ -68,6 +69,7 @@ test("hasPlanFeature: PREMIUM personal paid", () => {
   assert.equal(hasPlanFeature("PREMIUM", "additionalWorkspaceMembers"), true);
   assert.equal(hasPlanFeature("PREMIUM", "customWorkspaceRoles"), false);
   assert.equal(hasPlanFeature("PREMIUM", "customWorkspaceProfiles"), false);
+  assert.equal(hasPlanFeature("PREMIUM", "auditLog"), false);
 });
 
 test("hasPlanFeature: legacy FAMILY reads as PREMIUM", () => {
@@ -98,6 +100,8 @@ test("hasPlanFeature: TEAM and ENTERPRISE unlock paid gates (regression)", () =>
     assert.equal(hasPlanFeature(tier, "trustedContacts"), true);
     assert.equal(hasPlanFeature(tier, "storageQuotas"), true);
   }
+  assert.equal(hasPlanFeature("TEAM", "auditLog"), false);
+  assert.equal(hasPlanFeature("ENTERPRISE", "auditLog"), true);
 });
 
 test("normalizePlanTier maps known tiers; fail-closed for unknown", () => {
@@ -122,13 +126,20 @@ test("isPlanTier", () => {
 });
 
 test("custom override selectively replaces matrix cells", () => {
-  assert.equal(hasPlanFeature("FREE", "monitoring"), false);
+  assert.equal(hasPlanFeature("FREE", "filesInItems"), false);
+  assert.equal(
+    hasPlanFeature("FREE", "filesInItems", {
+      customOverride: true,
+      featureOverrides: { filesInItems: true },
+    }),
+    true,
+  );
   assert.equal(
     hasPlanFeature("FREE", "monitoring", {
       customOverride: true,
-      featureOverrides: { monitoring: true },
+      featureOverrides: { monitoring: false },
     }),
-    true,
+    false,
   );
   assert.equal(
     hasPlanFeature("ENTERPRISE", "sharedVaults", {
@@ -139,9 +150,9 @@ test("custom override selectively replaces matrix cells", () => {
   );
   // Without customOverride flag, overrides are ignored
   assert.equal(
-    hasPlanFeature("FREE", "monitoring", {
+    hasPlanFeature("FREE", "filesInItems", {
       customOverride: false,
-      featureOverrides: { monitoring: true },
+      featureOverrides: { filesInItems: true },
     }),
     false,
   );
@@ -242,7 +253,14 @@ test("self_hosted entitlements ignore plan_tier: modules off → FREE; modules o
       deploymentMode: "self_hosted",
       enterpriseModulesActive: false,
     }),
-    false,
+    true,
+  );
+  assert.equal(
+    planFeatureAccess("FREE", "monitoring", {
+      deploymentMode: "self_hosted",
+      enterpriseModulesActive: false,
+    }),
+    "granted",
   );
   assert.equal(
     hasPlanFeature("FREE", "storageQuotas", {
@@ -290,6 +308,7 @@ test("self_hosted entitlements ignore plan_tier: modules off → FREE; modules o
     "accountRecovery",
     "trustedContacts",
     "monitoring",
+    "auditLog",
   ] as const) {
     assert.equal(planFeatureAccess("FREE", feature, modulesOn), "granted", feature);
     assert.equal(planFeatureAccess("ENTERPRISE", feature, modulesOn), "granted", feature);
@@ -582,6 +601,13 @@ test("saas entitlements still use plan_tier", () => {
       deploymentMode: "saas",
       enterpriseModulesActive: true,
     }),
+    true,
+  );
+  assert.equal(
+    hasPlanFeature("FREE", "filesInItems", {
+      deploymentMode: "saas",
+      enterpriseModulesActive: true,
+    }),
     false,
   );
   assert.equal(
@@ -590,7 +616,15 @@ test("saas entitlements still use plan_tier", () => {
       enterpriseModulesActive: true,
       enterpriseLicenseLapsed: true,
     }),
-    "unavailable",
+    "granted",
+  );
+  assert.equal(
+    planFeatureAccess("FREE", "filesInItems", {
+      deploymentMode: "saas",
+      enterpriseModulesActive: true,
+      enterpriseLicenseLapsed: true,
+    }),
+    "lapsed",
   );
   assert.equal(
     hasPlanFeature("ENTERPRISE", "customWorkspaceRoles", {
@@ -611,9 +645,10 @@ test("self_hosted license lapse is a license signal, not plan_tier", () => {
     assert.equal(isSelfHostedEnterpriseLicenseLapsed(lapsed), true);
     assert.equal(resolveEntitlementPlanTier(planTier, lapsed), "FREE");
     assert.equal(planFeatureAccess(planTier, "customWorkspaceRoles", lapsed), "lapsed");
-    assert.equal(planFeatureAccess(planTier, "monitoring", lapsed), "lapsed");
-    assert.equal(planFeatureReadable(planTier, "monitoring", lapsed), true);
-    assert.equal(planFeatureAccess(planTier, "sharedVaults", lapsed), "granted");
+    assert.equal(planFeatureAccess(planTier, "monitoring", lapsed), "granted");
+    assert.equal(planFeatureReadable(planTier, "customWorkspaceRoles", lapsed), true);
+    assert.equal(planFeatureAccess(planTier, "sharedVaults", lapsed), "lapsed");
+    assert.equal(planFeatureAccess(planTier, "additionalWorkspaceMembers", lapsed), "lapsed");
     assert.equal(hasPlanFeature(planTier, "customWorkspaceRoles", lapsed), false);
     const write = planFeatureWriteDecision(planTier, "accountRecovery", lapsed);
     assert.equal(write.allowed, false);
@@ -625,10 +660,10 @@ test("self_hosted license lapse is a license signal, not plan_tier", () => {
     assert.equal(getPlanQuotaLimits(planTier, lapsed).maxSharedVaults, 1);
   }
   assert.equal(
-    planFeatureAccess("ENTERPRISE", "monitoring", {
+    planFeatureAccess("ENTERPRISE", "customWorkspaceRoles", {
       ...lapsed,
       customOverride: true,
-      featureOverrides: { monitoring: true },
+      featureOverrides: { customWorkspaceRoles: true },
     }),
     "granted",
   );

@@ -51,7 +51,7 @@ import { UploadIcon } from "../../components/workspace/settings/workspaceSetting
 import { useAuthVault } from "../../auth/AuthVaultContext";
 import { assertWorkspaceLogoImage, commitWorkspaceLogoReplacement } from "../../workspace/logoImage";
 import { bytesToBase64 } from "../../auth/base64";
-import { parseBrowserEnvironment } from "../../auth/browserEnvironment";
+import { clientAppVersion, parseClientBrowserEnvironment } from "../../auth/browserEnvironment";
 import { getOrCreateDeviceFingerprint } from "../../auth/deviceFingerprint";
 import { ensureDeviceSigningPublicKey } from "../../auth/deviceSigningKey";
 import { finalizePendingVaultBundle } from "../../auth/localVaultBundle";
@@ -663,7 +663,7 @@ export default function SetupWizardPage() {
       }
       const personalWorkspaceName = workspaceName.trim() || t("auth.registration.personalWorkspaceName");
       const personalVaultName = t("web.workspaceSettings.vaults.personal.title");
-      const browserEnv = parseBrowserEnvironment(navigator.userAgent ?? "");
+      const browserEnv = parseClientBrowserEnvironment(navigator.userAgent ?? "");
       const body: RegisterCompleteRequestDto = {
         auth_state_id: registrationAuthStateId,
         user_public_key: wire.user_public_key,
@@ -687,7 +687,7 @@ export default function SetupWizardPage() {
         platform: browserEnv.platform,
         os_name: browserEnv.osName,
         os_version: browserEnv.osVersion,
-        app_version: "web",
+        app_version: clientAppVersion(),
         client_type: browserEnv.clientType,
         user_agent: browserEnv.userAgent,
         metadata: { crypto_capable: true },

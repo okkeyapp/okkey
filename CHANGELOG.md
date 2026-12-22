@@ -1,17 +1,121 @@
 # Changelog
 
-All notable changes are generated from the same source as GitHub Release notes
-(`scripts/generate-release-notes.mjs` + `docs/release-notes.template.md`).
-Do not edit AUTO blocks by hand; edit outside markers or re-run after human review.
+All notable changes come from the approved English release notes in
+`docs/releases/v<version>.md` (same source as GitHub Release text). Draft with
+`scripts/generate-release-notes.mjs`, review the file, then sync with
+`--changelog`. Do not edit `AUTO:BEGIN` / `AUTO:END` blocks by hand.
 
 To draft notes for the next tag:
 
 ```bash
-node scripts/generate-release-notes.mjs --from v1.0.0-beta.3 --version 1.0.0-beta.4
+node scripts/generate-release-notes.mjs --from v1.0.0-beta.4 --version 1.0.0-beta.5
+node scripts/generate-release-notes.mjs --version 1.0.0-beta.5 --changelog
 ```
 
-This writes `docs/releases/v1.0.0-beta.4.md` and updates the AUTO block for that version.
-Do **not** publish a GitHub Release or push a git tag from this script.
+The first command writes `docs/releases/v1.0.0-beta.5.md` only. The second inserts
+Highlights through Under the hood into this file. Do **not** publish a GitHub
+Release or push a git tag from this script.
+
+<!-- AUTO:BEGIN:v1.0.0-beta.5 -->
+<a id="v1.0.0-beta.5"></a>
+
+## v1.0.0-beta.5
+
+Okkey 1.0.0-beta.5 follows [v1.0.0-beta.4](https://github.com/okkeyapp/okkey/releases/tag/v1.0.0-beta.4). This beta adds managed browser policy and self-hosted distribution for the browser extension, better autofill on multi-step login pages, and more reliable offline and isolated self-host updates. It also fixes CVE-2026-136270 (libc6) in the `api` and `worker` images. Back up before you upgrade.
+
+### Highlights
+
+- **Managed policy and self-hosted extension distribution.** Administrators can preset the Okkey server URL through browser policy and install the extension from their own server (#538, #542).
+- **Better autofill.** Form and field classification and fixes for multi-step, single-page and iframe login flows (#400, #539).
+- **Self-host updates.** The standard Compose file passes the license key to `api` and `update-agent` (#501), the full offline release archive can be uploaded (#533), and offline apply works for digest-pinned enterprise images (#537).
+- **Security fix.** The `api` and `worker` images ship libc6 2.36-9+deb12u15, which fixes CVE-2026-136270 (#543).
+
+### Features
+
+**Web**
+- TSK-85 desktop login, unlock and vault read ([#507](https://github.com/okkeyapp/okkey/pull/507))
+
+**API / self-host**
+- TSK-275 read-only shared vaults and lapse banners ([#471](https://github.com/okkeyapp/okkey/pull/471))
+- TSK-486 resolve enterprise registry token before image pull ([#496](https://github.com/okkeyapp/okkey/pull/496))
+- TSK-517 audit event contract for plugins ([#514](https://github.com/okkeyapp/okkey/pull/514))
+- TSK-491 add onDevicePendingApproval plugin hook ([#517](https://github.com/okkeyapp/okkey/pull/517))
+- TSK-543 require clientShare for plugin device auto-approval ([#519](https://github.com/okkeyapp/okkey/pull/519))
+
+**Extension**
+- TSK-19 autofill form/field classification ladder ([#400](https://github.com/okkeyapp/okkey/pull/400))
+- TSK-120 managed policy and self-hosted distribution for the extension ([#538](https://github.com/okkeyapp/okkey/pull/538))
+- TSK-121 autofill polish for complex login flows ([#539](https://github.com/okkeyapp/okkey/pull/539))
+
+**Other**
+- TSK-111 rewrite release notes template and generator ([#488](https://github.com/okkeyapp/okkey/pull/488))
+- TSK-84 add Tauri desktop shell ([#502](https://github.com/okkeyapp/okkey/pull/502))
+- TSK-499 desktop server URL, CORS and origin ([#506](https://github.com/okkeyapp/okkey/pull/506))
+- TSK-81 add migration fields to release notes ([#515](https://github.com/okkeyapp/okkey/pull/515))
+
+### Fixes
+
+**Web**
+- TSK-511 serve SPA with no-cache and immutable assets ([#509](https://github.com/okkeyapp/okkey/pull/509))
+- TSK-514 avoid caching 404s for hashed web assets ([#513](https://github.com/okkeyapp/okkey/pull/513))
+- TSK-482 refresh plan entitlements after license upload ([#525](https://github.com/okkeyapp/okkey/pull/525))
+- TSK-480 clean markdown from multiline rich editor ([#529](https://github.com/okkeyapp/okkey/pull/529))
+- TSK-616 bind device before authenticator enrollment offer ([#534](https://github.com/okkeyapp/okkey/pull/534))
+- remount web routes when plan entitlements change ([#535](https://github.com/okkeyapp/okkey/pull/535))
+- TSK-620 refresh plan-gated settings after license upload ([#536](https://github.com/okkeyapp/okkey/pull/536))
+
+**API / self-host**
+- attach registry pull credentials only to the allowed registry host ([#499](https://github.com/okkeyapp/okkey/pull/499))
+- TSK-471 run capsule open queries on the transaction client ([#503](https://github.com/okkeyapp/okkey/pull/503))
+- report LICENSE_KEY_MISSING when enterprise feed key is unset ([#504](https://github.com/okkeyapp/okkey/pull/504))
+- TSK-265 harden replaceContainer rollback reliability ([#508](https://github.com/okkeyapp/okkey/pull/508))
+- TSK-81 compute broken-probe migration number ([#518](https://github.com/okkeyapp/okkey/pull/518))
+- TSK-541 refuse to start on a newer database schema ([#521](https://github.com/okkeyapp/okkey/pull/521))
+- TSK-542 skip authenticator offer when 2FA enrollment is disabled ([#522](https://github.com/okkeyapp/okkey/pull/522))
+- tighten unbound device lookup and trusted re-login bind ([#526](https://github.com/okkeyapp/okkey/pull/526))
+- TSK-56 scope pending recovery binding to its session ([#527](https://github.com/okkeyapp/okkey/pull/527))
+- TSK-483 resume setup after leaving on recovery key step ([#530](https://github.com/okkeyapp/okkey/pull/530))
+- TSK-505 update agent stage logs and concise job errors ([#531](https://github.com/okkeyapp/okkey/pull/531))
+- TSK-507 isolated update agent skips registry token and pins same-repo digest ([#532](https://github.com/okkeyapp/okkey/pull/532))
+- TSK-506 accept full offline release archive upload ([#533](https://github.com/okkeyapp/okkey/pull/533))
+- TSK-619 isolated apply of digest-pinned enterprise images ([#537](https://github.com/okkeyapp/okkey/pull/537))
+
+**Deploy / images / CI**
+- TSK-498 upload desktop Linux CI binary artifact ([#512](https://github.com/okkeyapp/okkey/pull/512))
+
+**Extension**
+- TSK-625 read managed policy reliably on first popup open ([#542](https://github.com/okkeyapp/okkey/pull/542), cherry-pick [#551](https://github.com/okkeyapp/okkey/pull/551))
+
+**Other**
+- TSK-553 escape formula-like values in CSV export ([#547](https://github.com/okkeyapp/okkey/pull/547))
+- TSK-504 pass license key to api and update-agent ([#501](https://github.com/okkeyapp/okkey/pull/501))
+- TSK-499 keep desktop API URL across webview reload ([#511](https://github.com/okkeyapp/okkey/pull/511))
+- TSK-479 neutral icon for lost item link ([#528](https://github.com/okkeyapp/okkey/pull/528))
+
+### Security
+
+- The `api` and `worker` images upgrade libc6 to 2.36-9+deb12u15, which fixes CVE-2026-136270 ([#543](https://github.com/okkeyapp/okkey/pull/543)).
+
+### Under the hood
+
+**Web**
+- cover recovery enroll retry, unlock PIN, personal vault ACL ([#523](https://github.com/okkeyapp/okkey/pull/523))
+
+**API / self-host**
+- cover shared vault read under lapsed enterprise license ([#510](https://github.com/okkeyapp/okkey/pull/510))
+
+**Deploy / images / CI**
+- add temporary libc6 exception for distroless base images ([#500](https://github.com/okkeyapp/okkey/pull/500))
+- TSK-498 build desktop app in CI ([#505](https://github.com/okkeyapp/okkey/pull/505))
+
+**Docs**
+- link the extension in Chrome Web Store ([#524](https://github.com/okkeyapp/okkey/pull/524))
+
+**Other**
+- TSK-81 schema upgrade from previous release ([#469](https://github.com/okkeyapp/okkey/pull/469))
+- TSK-19: dual A/B labeling + live corpus baseline ([#468](https://github.com/okkeyapp/okkey/pull/468))
+- TSK-478: Ignore GHA cache export errors and retry digest push ([#520](https://github.com/okkeyapp/okkey/pull/520))
+<!-- AUTO:END:v1.0.0-beta.5 -->
 
 <a id="v1.0.0-beta.4"></a>
 

@@ -25,6 +25,10 @@ export const AUTOFILL_MSG = {
    * @deprecated No-op. Destination pointer/key used to mark interacted and killed restore.
    */
   pendingSaveMarkInteracted: "okkey.autofill.pendingSave.markInteracted",
+  /** Multi-step login: stage chosen credential for same-origin next step. */
+  pendingFillSet: "okkey.autofill.pendingFill.set",
+  pendingFillGet: "okkey.autofill.pendingFill.get",
+  pendingFillClear: "okkey.autofill.pendingFill.clear",
 } as const;
 
 export type AutofillPendingSavePayload = {
@@ -78,6 +82,11 @@ export type AutofillSuggestion = {
   fillOverrides?: Record<string, string>;
   /** Linked-account ("Sign in with") resolution for login suggestions. */
   linkStatus?: "none" | "ok" | "lost";
+  /**
+   * Multi-step continuation: this item was chosen on a prior same-origin step.
+   * Content script may auto-apply on password/OTP focus after the user gesture.
+   */
+  preferredForMultiStep?: boolean;
 };
 
 export type AutofillQueryResponse =
@@ -174,6 +183,11 @@ export type AutofillFillMessage = {
   itemId: string;
   pageUrl: string;
   fillOverrides?: Record<string, string>;
+  /**
+   * When true (OTP field focus), return TOTP only — omit vault password from the payload
+   * so page scripts never receive it for an OTP-only fill.
+   */
+  otpOnly?: boolean;
 };
 
 export type AutofillUnlockMessage = {
@@ -346,6 +360,32 @@ export type AutofillPendingSaveGetResponse =
   | { status: "none" }
   | { status: "ok"; pending: AutofillPendingSavePayload };
 
+export type AutofillPendingFillSetMessage = {
+  type: typeof AUTOFILL_MSG.pendingFillSet;
+  itemId: string;
+  pageUrl: string;
+};
+
+export type AutofillPendingFillGetMessage = {
+  type: typeof AUTOFILL_MSG.pendingFillGet;
+  pageUrl: string;
+};
+
+export type AutofillPendingFillClearMessage = {
+  type: typeof AUTOFILL_MSG.pendingFillClear;
+};
+
+export type AutofillPendingFillPayload = {
+  itemId: string;
+  origin: string;
+  pageUrl: string;
+  createdAt: number;
+};
+
+export type AutofillPendingFillGetResponse =
+  | { status: "none" }
+  | { status: "ok"; pending: AutofillPendingFillPayload };
+
 export type AutofillRuntimeMessage =
   | AutofillQueryMessage
   | AutofillFillMessage
@@ -364,4 +404,7 @@ export type AutofillRuntimeMessage =
   | AutofillPendingSaveGetMessage
   | AutofillPendingSaveClearMessage
   | AutofillPendingSaveDismissMessage
-  | AutofillPendingSaveMarkInteractedMessage;
+  | AutofillPendingSaveMarkInteractedMessage
+  | AutofillPendingFillSetMessage
+  | AutofillPendingFillGetMessage
+  | AutofillPendingFillClearMessage;

@@ -7,5 +7,5 @@
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "notes": "page.evaluate: Execution context was destroyed, most likely because of a navigation"
 }

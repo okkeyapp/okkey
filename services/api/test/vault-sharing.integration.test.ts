@@ -3,12 +3,20 @@ import assert from "node:assert/strict";
 import { testEntityId } from "./test-entity-id.ts";
 import { loadConfig } from "../src/config.ts";
 import { VaultSharingService, VaultSharingServiceError } from "../src/vault-sharing/service.ts";
+import type { AuditEvent, AuditEventEmitter } from "../src/plugins/audit-events.ts";
 import { createIntegrationStorage } from "./integration-env.ts";
 import {
   applyMigrations,
   cleanupUserData,
   registerUser,
 } from "./two-factor-test-helpers.ts";
+
+class RecordingAuditEmitter implements AuditEventEmitter {
+  readonly events: AuditEvent[] = [];
+  emit(event: AuditEvent): void {
+    this.events.push(event);
+  }
+}
 
 function mkBlob(input: string, cryptoVersion = 2) {
   return {
@@ -77,9 +85,11 @@ test("integration: share + revoke vault access with key rotation", async (t) => 
     [testEntityId(), workspaceId, userB.userId],
   );
 
+  const audit = new RecordingAuditEmitter();
   const sharing = new VaultSharingService({
     db: storage.postgres,
     vaults: storage.repositories.vaults,
+    auditEvents: audit,
   });
 
   await sharing.shareVault(vaultId, userA.userId, {
@@ -88,6 +98,15 @@ test("integration: share + revoke vault access with key rotation", async (t) => 
     encryptedPayload: mkBlob("vault-share-event"),
     baseVersion: 0,
   });
+
+  assert.equal(audit.events.length, 1);
+  assert.equal(audit.events[0]?.type, "vault.access.granted");
+  assert.equal(audit.events[0]?.result, "success");
+  assert.equal(audit.events[0]?.actorId, userA.userId);
+  assert.equal(audit.events[0]?.target?.type, "vault");
+  assert.equal(audit.events[0]?.target?.id, vaultId);
+  assert.equal("password" in (audit.events[0] ?? {}), false);
+  assert.equal("encryptedVaultKey" in (audit.events[0] ?? {}), false);
 
   const canReadAfterShare = await storage.repositories.vaults.canReadVault(vaultId, userB.userId);
   assert.equal(canReadAfterShare, true);
@@ -109,6 +128,13 @@ test("integration: share + revoke vault access with key rotation", async (t) => 
     encryptedPayload: mkBlob("vault-key-rotation-event"),
     baseVersion: 1,
   });
+
+  assert.equal(audit.events.length, 2);
+  assert.equal(audit.events[1]?.type, "vault.access.revoked");
+  assert.equal(audit.events[1]?.result, "success");
+  assert.equal(audit.events[1]?.actorId, userA.userId);
+  assert.equal(audit.events[1]?.target?.id, vaultId);
+  assert.equal("encryptedPayload" in (audit.events[1] ?? {}), false);
 
   const canReadAfterRevoke = await storage.repositories.vaults.canReadVault(vaultId, userB.userId);
   assert.equal(canReadAfterRevoke, false);

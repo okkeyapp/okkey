@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "sbis.ru__526c9b1b",
-  "url": "https://sbis.ru/",
+  "url": "https://sso.saby.ru/auth-online/?tab=demo&src=saby.ru/demo&conversion_id=5d0e5000-618d-8e00-f8a3-930043f65900",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

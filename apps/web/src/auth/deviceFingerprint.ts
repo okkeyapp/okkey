@@ -1,4 +1,4 @@
-import { parseBrowserEnvironment } from "./browserEnvironment";
+import { parseClientBrowserEnvironment } from "./browserEnvironment";
 import {
   DEVICE_FINGERPRINT_KEY,
   DEVICE_PRIVATE_KEY_KEY,
@@ -21,10 +21,13 @@ export class DeviceFingerprintCryptoUnavailableError extends Error {
  * and never includes IP or geo. A new profile appends a random install id so it is not
  * the same device as another profile on the same machine.
  * A profile that already registered the unsuffixed id keeps it.
+ *
+ * Desktop webview injects `__OKKEY_RUNTIME__.channel = "Desktop"` (or Vite
+ * `VITE_OKKEY_DEVICE_CHANNEL`) so fingerprints use the `desktop_app-…` prefix.
  */
 export function getOrCreateDeviceFingerprint(): string {
   const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "";
-  const coarse = parseBrowserEnvironment(userAgent).fingerprint;
+  const coarse = parseClientBrowserEnvironment(userAgent).fingerprint;
 
   if (typeof window === "undefined") {
     return coarse;

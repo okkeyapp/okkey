@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "login.microsoftonline.com__2bc6011a",
-  "url": "https://login.microsoftonline.com/",
+  "url": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=4765445b-32c6-49b0-83e6-1d93765276ca&redirect_uri=https%3A%2F%2Fwww.office.com%2Flandingv2&response_type=code%20id_token&scope=openid%20profile%20https%3A%2F%2Fwww.office.com%2Fv2%2FOfficeHome.All&response_mode=form_post&nonce=639319241981649847.MzE5MmM3MzAtMmZlOC00MmNmLTgzNzItZGIzNDhjOGU3YmM4OWMwOWQ3NzItM2FmMC00ZGExLThmZTEtNzBlMTlmZGMyYTk5&ui_locales=en-US&mkt=en-US&client-request-id=a90fa189-e640-4ad5-a550-6df1dbb3e5f6&siwa=1&siwg=1&state=z0fSv8XSTBeJg3Ru9QsOr7aIei50hFibNsLtGflKN5mV_mEDzxh2PsYGMBTxgWrH9ABrTRos8E_gx0Xtk-vrHS7ERMw8VPj5PfE3qPsSmESk4WytxjDMyMfx9-N27utu-ZFoaAcctGhQEMQWhPEBL1czfoGbPxHmO0tZHrgQLkHEBvltRRhGWCzeCkAPlcInX9jBYkh3S64tRyWSly2HClxPOxJjGPykvz3ZsvAr-ZqbpZj5tQ-15QQVU8Y6Y0N326nR3p-FNbRzOGCvG_C1FG1JKSzoSZV7AQeqjIb3fFROe6tYrqsdtObM3YgjsRuFBNBEZmLS97IKfXlRbQ0_NdONsi3ZZqN7tkCObqda_VsghKSgd3Daqt0HjSOg-o4_fLr_SnwO91mRtpJ0oyiD9ADfLpD35vOjFmjuMRQUOt5QPABFsVHEWAR08Pd_Byr2&x-client-SKU=ID_NET8_0&x-client-ver=8.16.0.0&sso_reload=true",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#i0281",
+      "fields": [
+        {
+          "selector": "#i0116",
+          "role": "username",
+          "hints": {
+            "labelText": "Email, phone, or Skype (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

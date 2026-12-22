@@ -1,28 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "timeweb.com__4a865b4e",
-  "url": "https://timeweb.com/",
+  "url": "https://timeweb.com/ru/blog/authors/timeweb/articles/kak-vybrat-luchshiy-khosting-dlya-internet-magazina/",
   "lang": "RU",
   "annotator": "A",
-  "status": "annotated",
+  "status": "uncapturable",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "input[type=\"email\"][name=\"email\"]",
-          "role": "username",
-          "hints": {
-            "type": "email",
-            "name": "email",
-            "placeholder": "E-mail",
-            "ariaLabel": "E-mail"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "forms": [],
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

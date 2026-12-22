@@ -4,12 +4,17 @@ import {
   ENTERPRISE_COMPOSE_SERVICES,
   ENTERPRISE_IMAGE_SERVICES,
   type OfflinePackagePayload,
+  type RegistryAccessHint,
   type RegistryPullCredentials,
 } from "../system-updates/package-format.ts";
 import { coreSatisfiesMinimum } from "../system-updates/versions.ts";
 import {
+  assertIsolatedImagePresent,
   imageRepository,
+  mentionsRestoreOutcome,
+  replaceFailureMessage,
   setEnvValue,
+  stripRestoreOutcome,
   type ServiceContainer,
   type UpdateApplyEngine,
 } from "./apply.ts";
@@ -22,6 +27,8 @@ import {
   type CosignRunner,
   type VerifiedImageDigests,
 } from "./cosign-verify.ts";
+import { LICENSE_KEY_ENV, resolveEnterprisePullCredentials } from "./license-registry-token.ts";
+import { createUpdateAgentLogger, type UpdateAgentLogger } from "./log.ts";
 import { credentialSecrets, scrubSecrets } from "./registry-auth.ts";
 
 type EnterpriseTarget = {
@@ -55,6 +62,13 @@ export async function applyVerifiedEnterprisePackage(input: {
   isolated: boolean;
   coreVersionHint: string;
   registryCredentials?: RegistryPullCredentials;
+  /** Non-secret feed hint; exchanged for a pull token via OKKEY_LICENSE_KEY. */
+  registryAccess?: RegistryAccessHint;
+  /**
+   * When set (from feed registryAccess), pull credentials are attached only
+   * for images on this registry host.
+   */
+  allowedRegistry?: string;
   /** Test hook: override cosign CLI. */
   runCosign?: CosignRunner;
   /** Test hook: supply already-verified digest refs (skips cosign). */
@@ -66,7 +80,19 @@ export async function applyVerifiedEnterprisePackage(input: {
   /** Optional air-gap zip bytes to stage cosign material from (TSK-317). */
   bundleZip?: Buffer;
   processEnv?: NodeJS.ProcessEnv;
+  logger?: UpdateAgentLogger;
+  /**
+   * Verify signatures, local image binding, and running services, then return
+   * without mutating containers or the env file.
+   */
+  preflightOnly?: boolean;
+  /**
+   * When set (bundle preflight before core is swapped), use this version for the
+   * minCoreVersion gate instead of the still-running core.
+   */
+  assumedCoreVersion?: string;
 }): Promise<void> {
+  const log = input.logger ?? createUpdateAgentLogger();
   if (input.payload.component !== "enterprise") {
     throw new SystemUpdateError(400, "PACKAGE_INVALID", "Package is not an enterprise update");
   }
@@ -81,7 +107,8 @@ export async function applyVerifiedEnterprisePackage(input: {
     }
   }
 
-  const coreVersion = await resolveRunningCoreVersion(input);
+  const assumed = input.assumedCoreVersion?.trim() ?? "";
+  const coreVersion = assumed || (await resolveRunningCoreVersion(input));
   if (!coreSatisfiesMinimum(coreVersion, minimum)) {
     const running = coreVersion || "unknown";
     throw new SystemUpdateError(
@@ -109,20 +136,41 @@ export async function applyVerifiedEnterprisePackage(input: {
     targets.push({ packageService, composeService, container, image });
   }
 
-  const secrets = credentialSecrets(input.registryCredentials);
+  const processEnv = input.processEnv ?? process.env;
+  // Resolve after early guards so CORE_UPDATE_REQUIRED / missing services win first.
+  // When the feed carries registryAccess, a missing OKKEY_LICENSE_KEY fails closed
+  // with LICENSE_KEY_MISSING before any pull or .env rewrite.
+  // Isolated/air-gap applies never exchange a license key for registry credentials
+  // or touch the network (TSK-507): local images + offline cosign only.
+  const registryCredentials = input.isolated
+    ? undefined
+    : await resolveEnterprisePullCredentials({
+        existing: input.registryCredentials,
+        access: input.registryAccess,
+        env: processEnv,
+      });
+  const secrets = [
+    ...credentialSecrets(registryCredentials),
+    ...licenseKeySecrets(processEnv),
+  ];
   const previousEnv = await input.engine.readEnvFile(input.envFilePath);
 
+  log.log("download", "starting enterprise image download or local check", {
+    component: "enterprise",
+    version: input.payload.version,
+    isolated: input.isolated,
+  });
   for (const target of targets) {
     if (input.isolated) {
-      if (!(await input.engine.imageExists(target.image))) {
-        throw new SystemUpdateError(
-          400,
-          "APPLY_FAILED",
-          `Image ${target.image} is not present locally, and isolated mode will not download it`,
-        );
-      }
+      await assertIsolatedImagePresent(input.engine, target.image);
     } else {
-      await input.engine.pullImage(target.image, input.registryCredentials);
+      await input.engine.pullImage(target.image, registryCredentials, {
+        allowedRegistry:
+          input.allowedRegistry?.trim() ||
+          input.registryAccess?.registry ||
+          registryCredentials?.server ||
+          undefined,
+      });
     }
   }
 
@@ -138,6 +186,9 @@ export async function applyVerifiedEnterprisePackage(input: {
         })
       : { material: undefined, cleanup: async () => {} };
   try {
+    log.log("signature_verify", "verifying image signatures with cosign", {
+      component: "enterprise",
+    });
     const digests =
       input.verifiedDigests ??
       (await verifyPackageImageSignatures({
@@ -146,11 +197,19 @@ export async function applyVerifiedEnterprisePackage(input: {
         envFileContents: previousEnv,
         engine: input.engine,
         runCosign: input.runCosign,
-        registryCredentials: input.registryCredentials,
+        registryCredentials,
         isolated: input.isolated,
         offlineMaterial: prepared.material,
-        processEnv: input.processEnv,
+        processEnv,
       }));
+    log.log("signature_verify", "image signature verification succeeded", {
+      component: "enterprise",
+      images: Object.keys(digests).length,
+    });
+
+    if (input.preflightOnly) {
+      return;
+    }
 
     let envWritten = false;
     const replaced: Array<{ rollback: () => Promise<void>; commit: () => Promise<void> }> = [];
@@ -161,8 +220,12 @@ export async function applyVerifiedEnterprisePackage(input: {
       for (const target of targets) {
         next = setEnvValue(next, COMPOSE_IMAGE_ENV_KEYS[target.composeService], imageRepository(target.image));
       }
+      // Never persist the license key or registry pull secrets into /okkey/.env.
       if (secrets.some((secret) => secret.length >= 6 && next.includes(secret))) {
         throw new SystemUpdateError(500, "APPLY_FAILED", "Refusing to store registry credentials");
+      }
+      if (envGainedLicenseKey(previousEnv, next)) {
+        throw new SystemUpdateError(500, "APPLY_FAILED", "Refusing to store OKKEY_LICENSE_KEY");
       }
       await input.engine.writeEnvFile(input.envFilePath, next);
       envWritten = true;
@@ -188,39 +251,97 @@ export async function applyVerifiedEnterprisePackage(input: {
           // The new containers are already running. A parked container can be removed later.
         }
       }
+      log.log("success", "enterprise package apply succeeded", {
+        component: "enterprise",
+        version: input.payload.version,
+      });
     } catch (error) {
+      const rollbackLeftovers: string[] = [];
+      if (replaced.length > 0) {
+        log.log("rollback_start", "rolling back replaced enterprise services", {
+          count: replaced.length,
+        });
+      }
       for (const item of [...replaced].reverse()) {
         try {
           await item.rollback();
-        } catch {
+        } catch (rollbackError) {
           // Keep going so a later service can still return to the previous image.
+          rollbackLeftovers.push(replaceFailureMessage(rollbackError));
         }
       }
+      let envRestored = !envWritten;
       if (envWritten) {
         try {
           await input.engine.writeEnvFile(input.envFilePath, previousEnv);
+          envRestored = true;
         } catch {
           throw new SystemUpdateError(
             500,
             "APPLY_FAILED",
-            "Apply failed and the previous enterprise image tags could not be restored",
+            scrubSecrets(
+              "Apply failed and the previous enterprise image tags could not be restored",
+              secrets,
+            ),
+            "rollback",
           );
         }
       }
+      if (replaced.length > 0 || envWritten) {
+        log.log(
+          "rollback_result",
+          rollbackLeftovers.length === 0 && envRestored
+            ? "enterprise rollback finished"
+            : "enterprise rollback incomplete",
+          { leftovers: rollbackLeftovers.length, envRestored },
+          rollbackLeftovers.length === 0 && envRestored ? "info" : "error",
+        );
+      }
+      const restoreFailed = rollbackLeftovers.length > 0 || !envRestored;
       if (error instanceof SystemUpdateError) {
-        const restored =
-          error.message.includes("restored") || error.message.includes("Nothing was changed")
-            ? error.message
-            : envWritten
-              ? `${error.message}. The previous version was restored`
-              : error.message;
-        throw new SystemUpdateError(error.statusCode, error.code, scrubSecrets(restored, secrets));
+        if (restoreFailed) {
+          throw new SystemUpdateError(
+            error.statusCode,
+            error.code,
+            scrubSecrets(
+              `${stripRestoreOutcome(error.message)}. The previous version could not be restored (${rollbackLeftovers.join("; ") || "enterprise image tags"})`,
+              secrets,
+            ),
+            error.stage ?? "rollback",
+          );
+        }
+        if (mentionsRestoreOutcome(error.message)) {
+          throw new SystemUpdateError(
+            error.statusCode,
+            error.code,
+            scrubSecrets(error.message, secrets),
+            error.stage,
+          );
+        }
+        const suffix = envWritten ? ". The previous version was restored." : "";
+        throw new SystemUpdateError(
+          error.statusCode,
+          error.code,
+          scrubSecrets(`${error.message}${suffix}`, secrets),
+          error.stage,
+        );
       }
       const message = error instanceof Error ? error.message : "apply failed";
+      if (restoreFailed) {
+        throw new SystemUpdateError(
+          500,
+          "APPLY_FAILED",
+          scrubSecrets(
+            `Apply failed (${message}). The previous version could not be restored (${rollbackLeftovers.join("; ") || "enterprise image tags"})`,
+            secrets,
+          ),
+          "rollback",
+        );
+      }
       const restored = envWritten
         ? `Apply failed (${message}). The previous version was restored`
         : `Apply failed (${message})`;
-      throw new SystemUpdateError(500, "APPLY_FAILED", scrubSecrets(restored, secrets));
+      throw new SystemUpdateError(500, "APPLY_FAILED", scrubSecrets(restored, secrets), "failure");
     }
   } finally {
     await prepared.cleanup();
@@ -258,4 +379,16 @@ function readEnvValue(contents: string, key: string): string {
     }
   }
   return "";
+}
+
+function licenseKeySecrets(env: NodeJS.ProcessEnv): string[] {
+  const key = (env[LICENSE_KEY_ENV] ?? "").trim();
+  return key.length >= 6 ? [key] : [];
+}
+
+/** True when apply would newly introduce OKKEY_LICENSE_KEY into the install .env. */
+function envGainedLicenseKey(previous: string, next: string): boolean {
+  const before = readEnvValue(previous, LICENSE_KEY_ENV);
+  const after = readEnvValue(next, LICENSE_KEY_ENV);
+  return after !== "" && before === "";
 }

@@ -92,13 +92,9 @@ on:
         required: false
         default: ""
 
+# Write scopes stay on the jobs that need them (Token-Permissions).
 permissions:
   contents: read
-  packages: write
-  actions: write # GHA cache for buildx
-  id-token: write # provenance attestations + cosign keyless OIDC
-  attestations: write
-  pull-requests: read
 
 # Parallel matrix images share GHCR/cache; serialize per-ref so runs do not fight.
 # Cancel only a superseded build of a release/* or hotfix/* branch.
@@ -141,7 +137,7 @@ jobs:
       image_web: ${{ steps.prep.outputs.image_web }}
     steps:
       - name: Checkout (tag resolver)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           sparse-checkout: |
             scripts/resolve-publish-image-tags.mjs
@@ -242,6 +238,12 @@ jobs:
     if: needs.prep.outputs.want_amd64 == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      actions: write # GHA cache for buildx
+      id-token: write # provenance attestations
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -263,17 +265,17 @@ jobs:
             cache_scope: web
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # PR: build the head commit so image contents match :pr-N-<sha> tags
           # (github.sha on pull_request is the ephemeral merge commit).
           ref: ${{ needs.prep.outputs.revision }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -293,7 +295,8 @@ jobs:
 
       - name: Build and push by digest
         id: build
-        uses: docker/build-push-action@v6
+        continue-on-error: true
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: ${{ matrix.file }}
@@ -323,7 +326,8 @@ jobs:
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.cache_scope }}-linux-amd64
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-amd64
+          # ignore-error: cache export flakes (e.g. BlobNotFound) must not fail after push.
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-amd64,ignore-error=true
           build-args: |
             NODE_VERSION=25
             RUST_TOOLCHAIN=1.86.0
@@ -332,12 +336,69 @@ jobs:
             OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}
           outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
 
+      - name: Build and push by digest (retry)
+        id: build-retry
+        if: steps.build.outcome == 'failure'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          labels: |
+            org.opencontainers.image.title=okkey-${{ matrix.image }}
+            org.opencontainers.image.description=Okkey Core ${{ matrix.image }} image
+            org.opencontainers.image.vendor=okkeyapp
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prep.outputs.revision }}
+            org.opencontainers.image.version=${{ needs.prep.outputs.image_version }}
+            org.opencontainers.image.created=${{ needs.prep.outputs.image_created }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+          annotations: |
+            index,manifest:org.opencontainers.image.title=okkey-${{ matrix.image }}
+            index,manifest:org.opencontainers.image.description=Okkey Core ${{ matrix.image }} image
+            index,manifest:org.opencontainers.image.vendor=okkeyapp
+            index,manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            index,manifest:org.opencontainers.image.revision=${{ needs.prep.outputs.revision }}
+            index,manifest:org.opencontainers.image.version=${{ needs.prep.outputs.image_version }}
+            index,manifest:org.opencontainers.image.created=${{ needs.prep.outputs.image_created }}
+            index,manifest:org.opencontainers.image.licenses=AGPL-3.0-or-later
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}-linux-amd64
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-amd64,ignore-error=true
+          build-args: |
+            NODE_VERSION=25
+            RUST_TOOLCHAIN=1.86.0
+            WASM_PACK_VERSION=0.13.1
+            OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}
+          outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Resolve build digest
+        id: build-result
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.build.outcome }}" == "success" ]]; then
+            digest="${{ steps.build.outputs.digest }}"
+          elif [[ "${{ steps.build-retry.outcome }}" == "success" ]]; then
+            digest="${{ steps.build-retry.outputs.digest }}"
+          else
+            echo "Build and push by digest failed on first attempt and retry" >&2
+            exit 1
+          fi
+          if [[ -z "${digest}" ]]; then
+            echo "missing image digest from successful build step" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
       - name: Assert OKKEY_GIT_SHA is baked into api/worker image
         if: matrix.image == 'api' || matrix.image == 'worker'
         shell: bash
         env:
           IMAGE: ${{ steps.img.outputs.name }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build-result.outputs.digest }}
           EXPECTED_SHA: ${{ needs.prep.outputs.revision }}
         run: |
           set -euo pipefail
@@ -357,11 +418,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
+          digest="${{ steps.build-result.outputs.digest }}"
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: digests-${{ matrix.image }}-linux-amd64
           path: /tmp/digests/*
@@ -374,6 +435,12 @@ jobs:
     if: needs.prep.outputs.want_arm64 == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      actions: write # GHA cache for buildx
+      id-token: write # provenance attestations
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -395,15 +462,15 @@ jobs:
             cache_scope: web
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.prep.outputs.revision }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -423,7 +490,8 @@ jobs:
 
       - name: Build and push by digest
         id: build
-        uses: docker/build-push-action@v6
+        continue-on-error: true
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: ${{ matrix.file }}
@@ -453,7 +521,8 @@ jobs:
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.cache_scope }}-linux-arm64
-          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-arm64
+          # ignore-error: cache export flakes (e.g. BlobNotFound) must not fail after push.
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-arm64,ignore-error=true
           build-args: |
             NODE_VERSION=25
             RUST_TOOLCHAIN=1.86.0
@@ -462,12 +531,69 @@ jobs:
             OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}
           outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
 
+      - name: Build and push by digest (retry)
+        id: build-retry
+        if: steps.build.outcome == 'failure'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/arm64
+          labels: |
+            org.opencontainers.image.title=okkey-${{ matrix.image }}
+            org.opencontainers.image.description=Okkey Core ${{ matrix.image }} image
+            org.opencontainers.image.vendor=okkeyapp
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prep.outputs.revision }}
+            org.opencontainers.image.version=${{ needs.prep.outputs.image_version }}
+            org.opencontainers.image.created=${{ needs.prep.outputs.image_created }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+          annotations: |
+            index,manifest:org.opencontainers.image.title=okkey-${{ matrix.image }}
+            index,manifest:org.opencontainers.image.description=Okkey Core ${{ matrix.image }} image
+            index,manifest:org.opencontainers.image.vendor=okkeyapp
+            index,manifest:org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            index,manifest:org.opencontainers.image.revision=${{ needs.prep.outputs.revision }}
+            index,manifest:org.opencontainers.image.version=${{ needs.prep.outputs.image_version }}
+            index,manifest:org.opencontainers.image.created=${{ needs.prep.outputs.image_created }}
+            index,manifest:org.opencontainers.image.licenses=AGPL-3.0-or-later
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}-linux-arm64
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}-linux-arm64,ignore-error=true
+          build-args: |
+            NODE_VERSION=25
+            RUST_TOOLCHAIN=1.86.0
+            WASM_PACK_VERSION=0.13.1
+            OKKEY_GIT_SHA=${{ needs.prep.outputs.revision }}
+          outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Resolve build digest
+        id: build-result
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.build.outcome }}" == "success" ]]; then
+            digest="${{ steps.build.outputs.digest }}"
+          elif [[ "${{ steps.build-retry.outcome }}" == "success" ]]; then
+            digest="${{ steps.build-retry.outputs.digest }}"
+          else
+            echo "Build and push by digest failed on first attempt and retry" >&2
+            exit 1
+          fi
+          if [[ -z "${digest}" ]]; then
+            echo "missing image digest from successful build step" >&2
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
       - name: Assert OKKEY_GIT_SHA is baked into api/worker image
         if: matrix.image == 'api' || matrix.image == 'worker'
         shell: bash
         env:
           IMAGE: ${{ steps.img.outputs.name }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build-result.outputs.digest }}
           EXPECTED_SHA: ${{ needs.prep.outputs.revision }}
         run: |
           set -euo pipefail
@@ -487,11 +613,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
+          digest="${{ steps.build-result.outputs.digest }}"
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: digests-${{ matrix.image }}-linux-arm64
           path: /tmp/digests/*
@@ -507,6 +633,9 @@ jobs:
     if: needs.build-amd64.result == 'success' && needs.prep.outputs.want_amd64 == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -586,6 +715,9 @@ jobs:
     if: needs.build-arm64.result == 'success' && needs.prep.outputs.want_arm64 == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -672,6 +804,10 @@ jobs:
       (needs.scan-amd64.result == 'success' || needs.scan-arm64.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # cosign keyless OIDC
     strategy:
       fail-fast: false
       matrix:
@@ -710,17 +846,17 @@ jobs:
           esac
 
       - name: Download digests
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: /tmp/digests
           pattern: digests-${{ matrix.image }}-*
           merge-multiple: true
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -829,7 +965,7 @@ jobs:
 
       - name: Install cosign
         if: github.event_name != 'pull_request'
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@3454372f43399081ed03b604cb2d021dabca52bb # v3.8.2
 
       # Keyless GitHub OIDC only — no COSIGN_KEY / password path.
       # Same step for v* tag pushes and workflow_dispatch (:dev). A failed
@@ -866,6 +1002,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write # cosign sign-blob keyless OIDC for release asset bundles
     steps:
       # Fail before checkout, image lookups, or any Release API call.
       # An empty or whitespace secret must not produce feed.json or a package.
@@ -881,13 +1018,13 @@ jobs:
           fi
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
 
@@ -927,6 +1064,32 @@ jobs:
             --out "${OUT}"
           echo "core_update_dir=${OUT}" >> "$GITHUB_ENV"
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@3454372f43399081ed03b604cb2d021dabca52bb # v3.8.2
+
+      # Keyless OIDC blob signature for the release package. Keeps the existing
+      # ed25519 package document signature; this adds a Sigstore bundle asset.
+      - name: Sign core package blob (cosign)
+        env:
+          COSIGN_YES: "true"
+          IMAGE_VERSION: ${{ needs.prep.outputs.image_version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="${core_update_dir}"
+          PKG="${OUT}/okkey-${IMAGE_VERSION}.okpkg"
+          BUNDLE="${OUT}/okkey-${IMAGE_VERSION}.okpkg.sigstore.json"
+          if [[ ! -f "${PKG}" ]]; then
+            echo "core package is missing before blob signing" >&2
+            exit 1
+          fi
+          cosign sign-blob --yes --bundle "${BUNDLE}" "${PKG}"
+          if [[ ! -f "${BUNDLE}" ]]; then
+            echo "cosign did not write ${BUNDLE}" >&2
+            exit 1
+          fi
+          echo "Wrote Sigstore bundle ${BUNDLE}"
+
       - name: Upload feed.json and the core package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -948,7 +1111,8 @@ jobs:
           fi
           FEED="${OUT}/feed.json"
           PKG="${OUT}/okkey-${IMAGE_VERSION}.okpkg"
-          if [[ ! -f "${FEED}" || ! -f "${PKG}" ]]; then
+          BUNDLE="${OUT}/okkey-${IMAGE_VERSION}.okpkg.sigstore.json"
+          if [[ ! -f "${FEED}" || ! -f "${PKG}" || ! -f "${BUNDLE}" ]]; then
             echo "core update assets are missing" >&2
             exit 1
           fi
@@ -973,7 +1137,7 @@ jobs:
               sys.exit(1)
           PY
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" "${FEED}" "${PKG}" --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release upload "${RELEASE_TAG}" "${FEED}" "${PKG}" "${BUNDLE}" --clobber --repo "${GITHUB_REPOSITORY}"
             # Clear pre-release before make_latest. GitHub rejects latest on a pre-release.
             RELEASE_ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq .id)"
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -F prerelease=false
@@ -986,7 +1150,7 @@ jobs:
               --title "Okkey ${IMAGE_VERSION}" \
               --notes-file "${OUT}/release-notes.md" \
               --latest="${latest}" \
-              "${FEED}" "${PKG}"
+              "${FEED}" "${PKG}" "${BUNDLE}"
           fi
 
   # Reminder only — do not delete on close. TTL GC runs on schedule (14d after closed_at).
@@ -1015,6 +1179,9 @@ jobs:
        github.event.inputs.run_gc_only == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -1208,10 +1375,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
 
@@ -1232,7 +1399,7 @@ jobs:
             --out dist/okkey-offline.okbundle
 
       - name: Upload offline bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: okkey-offline-bundle
           path: dist/okkey-offline.okbundle

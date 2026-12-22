@@ -4,25 +4,8 @@
   "url": "https://meduza.io/",
   "lang": "RU",
   "annotator": "A",
-  "status": "annotated",
+  "status": "uncapturable",
   "pageKind": "login",
-  "forms": [
-    {
-      "formId": "form-1",
-      "selector": "form",
-      "fields": [
-        {
-          "selector": "#footer-email",
-          "role": "username",
-          "hints": {
-            "type": "email",
-            "id": "footer-email",
-            "placeholder": "Ваш имейл",
-            "labelText": "Ваш имейл"
-          }
-        }
-      ]
-    }
-  ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "forms": [],
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

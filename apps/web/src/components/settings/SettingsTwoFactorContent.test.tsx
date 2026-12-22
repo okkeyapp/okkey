@@ -1,6 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetPublicDemoConfigCache,
+  setPublicDemoConfigForTests,
+} from "../../demo/publicDemoConfig";
+
 const authMocks = vi.hoisted(() => ({
   getTwoFactorStatus: vi.fn(),
   startTotpEnrollment: vi.fn(),
@@ -59,6 +64,8 @@ const t = (key: string, values?: Record<string, string | number>) => {
 describe("SettingsTwoFactorContent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetPublicDemoConfigCache();
+    setPublicDemoConfigForTests({ status: "disabled" });
     clearSettingsPopupCache();
     authMocks.getTwoFactorStatus.mockResolvedValue({
       enabled: false,
@@ -96,6 +103,21 @@ describe("SettingsTwoFactorContent", () => {
       screen.getAllByText("web.settingsPopup.twoFactor.enroll.qrTitle").length,
     ).toBeGreaterThan(0);
     expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("disables the authenticator switch when public demo mode is enabled", async () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-pass" },
+    });
+
+    render(<SettingsTwoFactorContent t={t} />);
+
+    const toggle = await screen.findByTestId("settings-totp-switch");
+    expect(toggle).toBeDisabled();
+    fireEvent.click(toggle);
+    expect(authMocks.startTotpEnrollment).not.toHaveBeenCalled();
+    expect(screen.getByTestId("demo-disabled-control")).toBeInTheDocument();
   });
 
   it("hides copy and pdf when enabled without session codes", async () => {

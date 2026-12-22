@@ -1,4 +1,4 @@
-import type { CoreApiClient } from "@okkey/api";
+import { ApiRequestError, type CoreApiClient } from "@okkey/api";
 import {
   classifySplitKeyShareBWire,
   deviceBindWrapSign,
@@ -77,6 +77,16 @@ function bytesToBase64(bytes: Uint8Array): string {
     binary += String.fromCharCode(bytes[i]!);
   }
   return btoa(binary);
+}
+
+/** device_id from DEVICE_FINGERPRINT_ALREADY_TRUSTED — no other metadata. */
+function deviceIdFromTrustedFingerprintConflict(error: ApiRequestError): string | null {
+  const details = error.body.details;
+  if (!details || typeof details !== "object") {
+    return null;
+  }
+  const id = details.device_id;
+  return typeof id === "string" && id.trim() !== "" ? id.trim() : null;
 }
 
 function base64ToBytes(value: string): Uint8Array {
@@ -494,13 +504,6 @@ export async function resolveExtensionDeviceTrust(
       userId: options?.userId,
       existingShareB64: options?.deviceShareB64,
     });
-    if (registered.status === "trusted") {
-      return {
-        status: "trusted",
-        deviceId: registered.device_id,
-        approverDevices: listed.devices,
-      };
-    }
     if (registered.status === "blocked") {
       await clearExtensionDeviceSigningKey();
       return {
@@ -510,6 +513,63 @@ export async function resolveExtensionDeviceTrust(
         blockedUntil: registered.blocked_until ?? null,
       };
     }
+    if (registered.status === "trusted") {
+      const shareB64 = options?.deviceShareB64?.trim() ?? "";
+      const userId = options?.userId?.trim() ?? "";
+      try {
+        if (!(await hasExtensionDeviceSigningKey())) {
+          if (!shareB64 || !userId) {
+            return {
+              status: "error",
+              deviceId: registered.device_id,
+              approverDevices: listed.devices,
+              needsRecovery: true,
+              errorMessage: "DEVICE_REBIND_REQUIRES_RECOVERY",
+            };
+          }
+          await bindExtensionDeviceWithWrapProof(core, registered.device_id, userId, shareB64);
+        } else {
+          await bindExtensionDeviceWithProof(core, registered.device_id);
+        }
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        return {
+          status: "error",
+          deviceId: registered.device_id,
+          approverDevices: listed.devices,
+          needsRecovery: errorMessage === "DEVICE_REBIND_REQUIRES_RECOVERY" ? true : undefined,
+          errorMessage,
+        };
+      }
+      await writeDeviceId(registered.device_id);
+      await clearDeviceDeferred();
+      const afterTrusted = await core.listDevices(fingerprint).catch(() => listed);
+      return {
+        status: "trusted",
+        deviceId: registered.device_id,
+        approverDevices: afterTrusted.devices,
+      };
+    }
+    // Pending: register binds unbound sessions when needed; bind proof covers
+    // the case where the row already existed without an auto-bind.
+    if (!(await hasExtensionDeviceSigningKey())) {
+      const shareB64 = options?.deviceShareB64?.trim() ?? "";
+      const userId = options?.userId?.trim() ?? "";
+      if (shareB64 && userId) {
+        try {
+          await bindExtensionDeviceWithWrapProof(core, registered.device_id, userId, shareB64);
+        } catch {
+          /* register may already have bound this pending row */
+        }
+      }
+    } else {
+      try {
+        await bindExtensionDeviceWithProof(core, registered.device_id);
+      } catch {
+        /* register may already have bound this pending row */
+      }
+    }
+    await writeDeviceId(registered.device_id);
     const after = await core.listDevices(fingerprint).catch(() => listed);
     return {
       status: "pending",
@@ -517,11 +577,52 @@ export async function resolveExtensionDeviceTrust(
       approverDevices: after.devices,
     };
   } catch (error: unknown) {
+    if (
+      error instanceof ApiRequestError &&
+      error.body.error === "DEVICE_FINGERPRINT_ALREADY_TRUSTED"
+    ) {
+      const conflictId = deviceIdFromTrustedFingerprintConflict(error);
+      const shareB64 = options?.deviceShareB64?.trim() ?? "";
+      const userId = options?.userId?.trim() ?? "";
+      if (conflictId && shareB64 && userId) {
+        try {
+          await clearExtensionDeviceSigningKey();
+          await bindExtensionDeviceWithWrapProof(core, conflictId, userId, shareB64);
+          await writeDeviceId(conflictId);
+          await clearDeviceDeferred();
+          const after = await core.listDevices(fingerprint).catch(() => listed);
+          return {
+            status: "trusted",
+            deviceId: conflictId,
+            approverDevices: after.devices,
+          };
+        } catch (bindError: unknown) {
+          const errorMessage =
+            bindError instanceof Error ? bindError.message : String(bindError);
+          return {
+            status: "error",
+            deviceId: conflictId,
+            approverDevices: listed.devices,
+            needsRecovery:
+              errorMessage === "DEVICE_REBIND_REQUIRES_RECOVERY" ? true : undefined,
+            errorMessage,
+          };
+        }
+      }
+      return {
+        status: "error",
+        deviceId: conflictId,
+        approverDevices: listed.devices,
+        needsRecovery: true,
+        errorMessage: "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
+      };
+    }
     return {
       status: "error",
       deviceId: null,
       approverDevices: listed.devices,
       errorMessage: error instanceof Error ? error.message : String(error),
+      serverUnreachable: isServerUnreachableError(error),
     };
   }
 }
@@ -725,11 +826,18 @@ export async function pollExtensionDeviceTrust(
   }
   if (rejectedId) {
     await clearExtensionDeviceSigningKey();
+    return {
+      status: "rejected",
+      deviceId: rejectedId,
+      approverDevices: listed.devices,
+    };
   }
 
+  // Empty list without a known pending/deferred row is not a denial.
   return {
-    status: "rejected",
-    deviceId: rejectedId,
+    status: "error",
+    deviceId: null,
     approverDevices: listed.devices,
+    errorMessage: "DEVICE_TRUST_STATUS_UNKNOWN",
   };
 }

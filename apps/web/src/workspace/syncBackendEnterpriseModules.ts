@@ -1,6 +1,9 @@
 import { getApiBaseUrl } from "../api/client";
 import {
   setBackendDeploymentMode,
+  setBackendEnterpriseLicenseBuildPastUpdatesUntil,
+  setBackendEnterpriseLicenseExpiresAt,
+  setBackendEnterpriseLicenseLapsed,
   setBackendEnterpriseLicenseManagementAvailable,
   setBackendEnterpriseModulesActive,
 } from "./planEntitlements";
@@ -10,6 +13,9 @@ type PublicFeaturesResponse = {
   enterpriseModulesActive?: unknown;
   enterpriseLicenseManagementAvailable?: unknown;
   deploymentMode?: unknown;
+  enterpriseLicenseLapsed?: unknown;
+  enterpriseLicenseExpiresAt?: unknown;
+  enterpriseLicenseBuildPastUpdatesUntil?: unknown;
 };
 
 /**
@@ -18,6 +24,7 @@ type PublicFeaturesResponse = {
  * Fail-open on network errors for modules (keep Vite flag) — only downgrade on an explicit `false`.
  * License-management availability stays fail-closed until the API reports `true`.
  * Hosted mode stays self-hosted until the API reports `saas`.
+ * Soft-lock / expiry stay unset until the API reports them explicitly.
  */
 export async function syncBackendEnterpriseModules(): Promise<void> {
   try {
@@ -37,6 +44,17 @@ export async function syncBackendEnterpriseModules(): Promise<void> {
     }
     if (body.deploymentMode === "saas" || body.deploymentMode === "self_hosted") {
       setBackendDeploymentMode(body.deploymentMode as DeploymentMode);
+    }
+    if (typeof body.enterpriseLicenseLapsed === "boolean") {
+      setBackendEnterpriseLicenseLapsed(body.enterpriseLicenseLapsed);
+    }
+    if (body.enterpriseLicenseExpiresAt === null) {
+      setBackendEnterpriseLicenseExpiresAt(null);
+    } else if (typeof body.enterpriseLicenseExpiresAt === "string") {
+      setBackendEnterpriseLicenseExpiresAt(body.enterpriseLicenseExpiresAt);
+    }
+    if (typeof body.enterpriseLicenseBuildPastUpdatesUntil === "boolean") {
+      setBackendEnterpriseLicenseBuildPastUpdatesUntil(body.enterpriseLicenseBuildPastUpdatesUntil);
     }
   } catch {
     // API unreachable during boot — keep Vite-only module entitlements;

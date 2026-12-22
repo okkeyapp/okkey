@@ -32,11 +32,11 @@ jobs:
     # system libraries are already in the image, so this job must not use apt.
     # The image default user is root; keep it so the mounted workspace is writable.
     container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
       options: --shm-size=2g
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_DB: okkey
           POSTGRES_USER: okkey
@@ -49,7 +49,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       redis:
-        image: redis:7
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
         ports:
           - 6379:6379
         options: >-
@@ -58,7 +58,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       mailpit:
-        image: axllent/mailpit:v1.22.3
+        image: axllent/mailpit:v1.22.3@sha256:f7f7c31de4de59540ad6515a0ca057a77525bca2069b6e747d873ca66c10fe08
         ports:
           - 1025:1025
           - 8025:8025
@@ -102,10 +102,10 @@ jobs:
       PORT: "4000"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
 
@@ -116,7 +116,7 @@ jobs:
         run: npm install -g yarn@1.22.22
 
       - name: Cache Yarn
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
           cache: yarn
@@ -137,27 +137,21 @@ jobs:
           ZIG_VERSION=0.17.1
           ASSET="zig-${ARCH}-linux-${ZIG_VERSION}.tar.xz"
           SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
-          # The image has no xz. busybox is a static binary that can unpack xz tarballs.
-          BUSYBOX_SHA256=6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348
-          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
-            --retry 10 --retry-delay 2 --retry-all-errors \
-            --output /tmp/busybox \
-            "https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox"
-          echo "${BUSYBOX_SHA256}  /tmp/busybox" | sha256sum -c -
-          chmod 0755 /tmp/busybox
+          # The Playwright image has no system xz/tar -J. Unpack with Python's
+          # stdlib lzma instead of downloading a third-party busybox binary.
           curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
             --retry 10 --retry-delay 2 --retry-all-errors \
             --output "/tmp/${ASSET}" \
             "https://ziglang.org/download/${ZIG_VERSION}/${ASSET}"
           echo "${SHA256}  /tmp/${ASSET}" | sha256sum -c -
-          /tmp/busybox tar -xJf "/tmp/${ASSET}" -C /opt
+          python3 -c "import tarfile; tarfile.open('/tmp/${ASSET}', 'r:xz').extractall('/opt')"
           ln -sfn "/opt/zig-${ARCH}-linux-${ZIG_VERSION}/zig" /usr/local/bin/zig
           printf '%s\n' '#!/bin/sh' 'exec zig cc "$@"' > /usr/local/bin/cc
           printf '%s\n' '#!/bin/sh' 'exec zig ar "$@"' > /usr/local/bin/ar
           chmod 0755 /usr/local/bin/cc /usr/local/bin/ar
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
@@ -215,7 +209,7 @@ jobs:
           nohup yarn dev:api:serve > /tmp/okkey-api.log 2>&1 &
           echo $! > /tmp/okkey-api.pid
           for i in $(seq 1 90); do
-            if curl -sf http://127.0.0.1:4000/health >/dev/null; then
+            if curl -sf http://127.0.0.1:4000/ready >/dev/null; then
               echo "API is up"
               exit 0
             fi
@@ -247,7 +241,7 @@ jobs:
 
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-report
           path: |

@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "portal.azure.com__2703da9f",
-  "url": "https://portal.azure.com/",
+  "url": "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=c44b4083-3bb0-49c1-b47d-974e53cbdf3c&scope=https%3A%2F%2Fmanagement.core.windows.net%2F%2F.default%20openid%20profile%20offline_access&redirect_uri=https%3A%2F%2Fportal.azure.com%2Fauth%2Flogin%2F&client-request-id=01a23d7a-d26c-7c0c-a841-30bb1219ddd7&response_mode=fragment&client_info=1&clidata=1&nonce=01a23d7a-d26d-7adb-ae78-a54416a71eef&state=eyJpZCI6IjAxYTIzZDdhLWQyNmQtNzE4NC1iMzU4LTBhNDExNDQ2MTg4MiIsIm1ldGEiOnsiaW50ZXJhY3Rpb25UeXBlIjoicmVkaXJlY3QifX0%3D&claims=%7B%22id_token%22%3A%7B%22signin_state%22%3A%7B%22essential%22%3Afalse%7D%2C%22login_hint%22%3A%7B%22essential%22%3Afalse%7D%7D%7D&x-client-SKU=msal.js.browser&x-client-VER=5.18.0&response_type=code&code_challenge=bfWtubU9mtm_fZfkWBip2U9-vDNT1KsC-hfq-8liikc&code_challenge_method=S256&site_id=501430&instance_aware=true&sso_reload=true",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form#i0281",
+      "fields": [
+        {
+          "selector": "#i0116",
+          "role": "username",
+          "hints": {
+            "labelText": "Email, phone, or Skype"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

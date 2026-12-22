@@ -4,6 +4,7 @@ import type { ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
 import { loginVerifierMatches } from "../crypto/login-verifier.ts";
 import { isOutboundEmailDeliverable, type EmailTemplateService } from "../email/service.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 import { incrementFixedWindow } from "../storage/fixed-window-counter.ts";
 import type { UserRecord, UsersRepository } from "../storage/repositories.ts";
 
@@ -126,6 +127,8 @@ export interface AuthServiceDeps {
   generateId?: () => string;
   /** Intermediate auth_state_id (defaults to 128-bit CSPRNG hex). */
   generateAuthStateId?: () => string;
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
 }
 
 export interface EmailStartInput {
@@ -177,6 +180,8 @@ export interface EmailConfirmInput {
   challengeId: string;
   code: string;
   requestIp: string;
+  /** Truncated User-Agent for audit metadata only. */
+  client?: string | null;
 }
 
 export interface EmailConfirmResult {
@@ -190,6 +195,8 @@ export interface MasterPasswordLoginInput {
   /** 32-byte login key. Not the master password and not password share C. */
   loginKey: Uint8Array;
   requestIp: string;
+  /** Truncated User-Agent for audit metadata only. */
+  client?: string | null;
 }
 
 /**
@@ -255,6 +262,7 @@ export class AuthService {
   private readonly generateCode: () => string;
   private readonly generateId: () => string;
   private readonly generateAuthStateIdFn: () => string;
+  private readonly auditEvents?: AuditEventEmitter;
 
   constructor(deps: AuthServiceDeps) {
     this.redis = deps.redis;
@@ -270,6 +278,25 @@ export class AuthService {
     this.generateCode = deps.generateCode ?? createCode;
     this.generateId = deps.generateId ?? generateEntityId;
     this.generateAuthStateIdFn = deps.generateAuthStateId ?? generateAuthStateId;
+    this.auditEvents = deps.auditEvents;
+  }
+
+  private emitLoginFailure(input: {
+    actorId?: string | null;
+    ip?: string | null;
+    client?: string | null;
+  }): void {
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: "auth.login",
+        actorId: input.actorId ?? null,
+        target: input.actorId ? { id: input.actorId, type: "user" } : null,
+        result: "failure",
+        ip: input.ip,
+        client: input.client,
+        now: this.now,
+      }),
+    );
   }
 
   private async assertInstanceLoginAllowed(userId: string): Promise<void> {
@@ -534,6 +561,11 @@ export class AuthService {
       enrolled ? lookup!.verifier : null,
     );
     if (!lookup || !enrolled || !matches) {
+      this.emitLoginFailure({
+        actorId: lookup?.userId ?? null,
+        ip: input.requestIp,
+        client: input.client,
+      });
       throw new AuthError("AUTH_LOGIN_FAILED", 401, "sign-in failed");
     }
 
@@ -570,11 +602,22 @@ export class AuthService {
     );
 
     const challenge = await this.loadChallenge(input.challengeId);
+    const auditActorId = (await this.users.findByEmail(challenge.email))?.id ?? null;
     if (!/^\d{6}$/.test(input.code)) {
+      this.emitLoginFailure({
+        actorId: auditActorId,
+        ip: input.requestIp,
+        client: input.client,
+      });
       throw new AuthError("AUTH_CODE_INVALID", 400, "invalid code");
     }
 
     if (challenge.attemptsLeft <= 0) {
+      this.emitLoginFailure({
+        actorId: auditActorId,
+        ip: input.requestIp,
+        client: input.client,
+      });
       throw new AuthError(
         "AUTH_CODE_ATTEMPTS_EXCEEDED",
         429,
@@ -592,6 +635,11 @@ export class AuthService {
       const ttlBad = ttlSecondsUntil(updated.expiresAt, this.now());
       await this.redis.setWithTtl(challengeKey(challenge.id), JSON.stringify(updated), ttlBad);
       await this.redis.setWithTtl(emailActiveChallengeKey(challenge.email), challenge.id, ttlBad);
+      this.emitLoginFailure({
+        actorId: auditActorId,
+        ip: input.requestIp,
+        client: input.client,
+      });
       if (attemptsLeft <= 0) {
         await this.redis.del(challengeKey(challenge.id));
         await this.redis.del(emailActiveChallengeKey(challenge.email));

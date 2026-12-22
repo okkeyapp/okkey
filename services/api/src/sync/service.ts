@@ -49,7 +49,10 @@ import {
   PlanQuotaExceededError,
   type WorkspaceStorageQuotaService,
 } from "../storage-quota/service.ts";
-import { evaluateSharedVaultItemCreateGate } from "./shared-vault-item-create-gate.ts";
+import {
+  evaluateSharedVaultItemWriteGate,
+  type SharedVaultItemMutation,
+} from "./shared-vault-item-write-gate.ts";
 
 const SYNC_EVENT_TYPES = new Set([
   "ITEM_CREATE",
@@ -603,8 +606,16 @@ export class SyncService {
     if (!SYNC_EVENT_TYPES.has(input.eventType)) {
       throw new SyncServiceError("SYNC_INVALID_EVENT_TYPE", 400, "invalid eventType");
     }
-    if (input.eventType === "ITEM_CREATE") {
-      await this.assertSharedVaultItemCreateAllowed(vault);
+    if (
+      input.eventType === "ITEM_CREATE" ||
+      input.eventType === "ITEM_UPDATE" ||
+      input.eventType === "ITEM_DELETE" ||
+      input.eventType === "ITEM_PURGE"
+    ) {
+      await this.assertSharedVaultItemMutationAllowed(vault, input.eventType, {
+        itemSoftDeleted: input.itemSoftDeleted,
+        referencedItemId: input.referencedItemId,
+      });
     }
     if (!Number.isInteger(input.baseVersion) || input.baseVersion < 0) {
       throw new SyncServiceError(
@@ -937,19 +948,22 @@ export class SyncService {
   }
 
   /**
-   * When `sharedVaults` is off, existing shared vaults stay readable/editable,
-   * but new items / move-into shared must be denied.
+   * Shared-vault item CREATE / UPDATE / DELETE / PURGE:
+   * - license / SaaS subscription lapse → CREATE and any UPDATE 402;
+   *   ITEM_DELETE (Recently deleted) and PURGE stay allowed
+   * - `sharedVaults` off → CREATE (incl. move-into) denied with 403; UPDATE/DELETE/PURGE stay allowed
+   * Unit fixtures without a workspaces repo keep UPDATE/DELETE ungated when not lapsed.
    */
-  private async assertSharedVaultItemCreateAllowed(vault: VaultRecord): Promise<void> {
+  private async assertSharedVaultItemMutationAllowed(
+    vault: VaultRecord,
+    eventType: SharedVaultItemMutation,
+    options?: {
+      itemSoftDeleted?: boolean | null;
+      referencedItemId?: string | null;
+    },
+  ): Promise<void> {
     if (vault.isPersonal) {
       return;
-    }
-    if (!this.workspaces) {
-      throw new SyncServiceError(
-        "PLAN_FEATURE_REQUIRED",
-        403,
-        "shared vaults are not available on this plan",
-      );
     }
     const planConfig: PlanEntitlementRuntimeConfig = {
       deploymentMode: this.config.deploymentMode,
@@ -961,11 +975,41 @@ export class SyncService {
         ? { enterpriseLicenseLapsed: true }
         : {}),
     };
+
+    // Lapse soft-lock (create/update) does not need a workspace row — config flag is enough.
+    // ITEM_DELETE / PURGE stay allowed after lapse; CREATE still needs the feature gate when not lapsed.
+    if (planConfig.enterpriseLicenseLapsed === true) {
+      const decision = evaluateSharedVaultItemWriteGate({
+        vault,
+        workspace: null,
+        config: planConfig,
+        eventType,
+        itemSoftDeleted: options?.itemSoftDeleted,
+      });
+      if (!decision.ok) {
+        throw new SyncServiceError(decision.code, decision.statusCode, decision.message);
+      }
+      return;
+    }
+
+    if (eventType !== "ITEM_CREATE") {
+      return;
+    }
+
+    if (!this.workspaces) {
+      throw new SyncServiceError(
+        "PLAN_FEATURE_REQUIRED",
+        403,
+        "shared vaults are not available on this plan",
+      );
+    }
     const workspace = await this.workspaces.findById(vault.workspaceId);
-    const decision = evaluateSharedVaultItemCreateGate({
+    const decision = evaluateSharedVaultItemWriteGate({
       vault,
       workspace,
       config: planConfig,
+      eventType,
+      itemSoftDeleted: options?.itemSoftDeleted,
     });
     if (!decision.ok) {
       throw new SyncServiceError(decision.code, decision.statusCode, decision.message);

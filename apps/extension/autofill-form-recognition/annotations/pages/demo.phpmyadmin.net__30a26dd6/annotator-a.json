@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "demo.phpmyadmin.net__30a26dd6",
-  "url": "https://demo.phpmyadmin.net/master-config/",
+  "url": "https://demo.phpmyadmin.net/master-config/public/",
   "lang": "EN",
   "annotator": "A",
   "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Captured but no visible fillable inputs after settle (modal/SPA/anti-bot likely)."
 }

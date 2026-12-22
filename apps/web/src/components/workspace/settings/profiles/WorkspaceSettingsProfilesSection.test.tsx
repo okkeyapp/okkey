@@ -3,10 +3,16 @@ import type { ComponentType, ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { act } from "@testing-library/react";
+
 import { LocaleProvider } from "../../../../locale/LocaleContext";
 import WorkspaceSettingsProfilesSection from "./WorkspaceSettingsProfilesSection";
 import type { PlanTier, WorkspaceProfileListItemDto, WorkspaceResourcePermissionDto } from "@okkey/types";
-import { setBackendDeploymentMode } from "../../../../workspace/planEntitlements";
+import {
+  resetBackendEnterpriseModulesActiveForTests,
+  setBackendDeploymentMode,
+  setBackendEnterpriseModulesActive,
+} from "../../../../workspace/planEntitlements";
 
 const enterpriseModuleMock = vi.hoisted(() => ({
   EnterpriseProfilesSection: null as ComponentType<unknown> | null,
@@ -32,6 +38,7 @@ vi.mock("../../../../auth/SectionReauthContext", () => ({
 }));
 
 beforeEach(() => {
+  resetBackendEnterpriseModulesActiveForTests();
   coreMock.listWorkspaceProfiles.mockReset();
   coreMock.listWorkspaceProfiles.mockImplementation(async () => ({ profiles: builtInProfiles }));
   coreMock.deleteWorkspaceProfile.mockClear();
@@ -296,6 +303,40 @@ describe("WorkspaceSettingsProfilesSection", () => {
       expect(screen.getByText("Enterprise profiles editable")).toBeInTheDocument();
     });
     expect(screen.queryByText("Change your plan")).not.toBeInTheDocument();
+  });
+
+  it("self-hosted: license probe flip unlocks custom profiles without reload", async () => {
+    vi.stubEnv("VITE_DEPLOYMENT_MODE", "self_hosted");
+    setBackendDeploymentMode("self_hosted");
+    vi.stubEnv("VITE_ENTERPRISE_MODULES_ACTIVE", "true");
+    setBackendEnterpriseModulesActive(false);
+    function EnterpriseStub({
+      readOnly,
+      emptyFallback,
+    }: {
+      readOnly?: boolean;
+      emptyFallback?: ReactNode;
+    }) {
+      return (
+        <>
+          <p>{readOnly ? "Enterprise profiles read-only" : "Enterprise profiles editable"}</p>
+          {readOnly ? emptyFallback : null}
+        </>
+      );
+    }
+    enterpriseModuleMock.EnterpriseProfilesSection = EnterpriseStub as ComponentType<unknown>;
+    enterpriseModuleMock.BuiltInProfileCardPopup = null;
+    renderProfilesSection("FREE");
+
+    expect(screen.getByText("Enterprise profiles read-only")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Change your plan" })).toHaveAttribute("href", "/settings/plan");
+
+    await act(async () => {
+      setBackendEnterpriseModulesActive(true);
+    });
+
+    expect(screen.getByText("Enterprise profiles editable")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Change your plan" })).not.toBeInTheDocument();
   });
 
   it("FREE + stub: custom profile from API appears and delete callable", async () => {

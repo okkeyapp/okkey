@@ -20,6 +20,16 @@ describe("getApiBaseUrl runtime override", () => {
     expect(getApiBaseUrl()).toBe("https://runtime.example.com");
   });
 
+  it("reads apiBaseUrl from a non-writable desktop-style __OKKEY_RUNTIME__", () => {
+    Object.defineProperty(window, "__OKKEY_RUNTIME__", {
+      value: { apiBaseUrl: "https://desktop.example.com" },
+      writable: false,
+      configurable: true,
+      enumerable: true,
+    });
+    expect(getApiBaseUrl()).toBe("https://desktop.example.com");
+  });
+
   it("treats explicit empty runtime apiBaseUrl as same-origin (does not fall through to Vite)", () => {
     window.__OKKEY_RUNTIME__ = { apiBaseUrl: "" };
     // Even if Vite env were localhost, runtime empty must win as same-origin.

@@ -13,9 +13,15 @@ import {
 import { deriveAes256KeyFromSessionSecret, openSecret, sealSecret } from "../crypto/server-aes.ts";
 import { wipeSecretBytes } from "../crypto/secret-lifecycle.ts";
 import { base32Encode, verifyTotpCode } from "../crypto/totp-rfc6238.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
+import {
+  evaluateTwoFactorEnrollmentAllowed,
+  type TwoFactorEnrollmentPolicyPluginHook,
+} from "../plugins/two-factor-enrollment.ts";
 import type { SessionService } from "../session/service.ts";
 import { incrementFixedWindow } from "../storage/fixed-window-counter.ts";
 import type { TwoFactorRepository, UsersRepository } from "../storage/repositories.ts";
+import type { Logger } from "../logger.ts";
 
 export class TwoFactorError extends Error {
   readonly code: string;
@@ -59,6 +65,14 @@ export interface TwoFactorServiceDeps {
     | "sendTwoFactorBackupCodesRegeneratedBestEffort"
   >;
   now?: () => Date;
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
+  /**
+   * Plugins that may disallow TOTP/2FA enrollment for UI (status.enrollmentAllowed).
+   * Same list as other enterprise hooks; empty/absent → enrollmentAllowed stays true.
+   */
+  enrollmentPolicyPlugins?: readonly TwoFactorEnrollmentPolicyPluginHook[];
+  log?: Pick<Logger, "warn">;
 }
 
 function enrollRedisKey(enrollmentId: string): string {
@@ -93,6 +107,9 @@ export class TwoFactorService {
     | "sendTwoFactorBackupCodesRegeneratedBestEffort"
   >;
   private readonly now: () => Date;
+  private readonly auditEvents?: AuditEventEmitter;
+  private readonly enrollmentPolicyPlugins: readonly TwoFactorEnrollmentPolicyPluginHook[];
+  private readonly log?: Pick<Logger, "warn">;
 
   constructor(deps: TwoFactorServiceDeps) {
     this.redis = deps.redis;
@@ -104,6 +121,29 @@ export class TwoFactorService {
     this.resolvePublicAppBaseUrl = deps.resolvePublicAppBaseUrl;
     this.emailTemplates = deps.emailTemplates;
     this.now = deps.now ?? (() => new Date());
+    this.auditEvents = deps.auditEvents;
+    this.enrollmentPolicyPlugins = deps.enrollmentPolicyPlugins ?? [];
+    this.log = deps.log;
+  }
+
+  private emitAudit(input: {
+    type: "auth.login" | "auth.two_factor";
+    actorId: string | null;
+    result: "success" | "failure";
+    ip?: string | null;
+    client?: string | null;
+  }): void {
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: input.type,
+        actorId: input.actorId,
+        target: input.actorId ? { id: input.actorId, type: "user" } : null,
+        result: input.result,
+        ip: input.ip,
+        client: input.client,
+        now: this.now,
+      }),
+    );
   }
 
   private appBaseUrl(): Promise<string> {
@@ -169,6 +209,8 @@ export class TwoFactorService {
 
   async bootstrapSessionAfterEmail(params: {
     authStateId: string;
+    requestIp?: string | null;
+    client?: string | null;
   }): Promise<{
     accessToken: string;
     expiresAt: string;
@@ -192,6 +234,13 @@ export class TwoFactorService {
     }
     const session = await this.sessionService.createSession(state.userId);
     await this.authService.removeAuthState(state.id);
+    this.emitAudit({
+      type: "auth.login",
+      actorId: state.userId,
+      result: "success",
+      ip: params.requestIp,
+      client: params.client,
+    });
     return {
       accessToken: session.accessToken,
       expiresAt: session.expiresAt,
@@ -204,6 +253,7 @@ export class TwoFactorService {
     authStateId: string;
     code: string;
     requestIp: string;
+    client?: string | null;
   }): Promise<{
     accessToken: string;
     expiresAt: string;
@@ -280,6 +330,13 @@ export class TwoFactorService {
 
     if (!totpOk && !backupOk) {
       await this.registerFailedVerifyAttempt(state.id);
+      this.emitAudit({
+        type: "auth.two_factor",
+        actorId: userId,
+        result: "failure",
+        ip: params.requestIp,
+        client: params.client,
+      });
       const norm = normalizeBackupCodeInput(trimmed);
       if (norm.length >= 8 && !/^\d{6}$/.test(trimmed)) {
         throw new TwoFactorError("TWO_FACTOR_BACKUP_INVALID", 400, "invalid backup code");
@@ -290,6 +347,13 @@ export class TwoFactorService {
     await this.clearVerifyAttempts(state.id);
     const session = await this.sessionService.createSession(userId);
     await this.authService.removeAuthState(state.id);
+    this.emitAudit({
+      type: "auth.login",
+      actorId: userId,
+      result: "success",
+      ip: params.requestIp,
+      client: params.client,
+    });
     return {
       accessToken: session.accessToken,
       expiresAt: session.expiresAt,
@@ -303,7 +367,16 @@ export class TwoFactorService {
     backupCodesRemaining: number;
     backupCodesGeneratedAt: string | null;
     backupCodesExportedAt: string | null;
+    /** UI signal: false when a plugin disallows TOTP/2FA enrollment. Default true. */
+    enrollmentAllowed: boolean;
   }> {
+    const enrollmentAllowed = await evaluateTwoFactorEnrollmentAllowed(
+      { userId },
+      {
+        plugins: this.enrollmentPolicyPlugins,
+        logger: this.log,
+      },
+    );
     const enabled = await this.users.isTwoFactorEnabled(userId);
     if (!enabled) {
       return {
@@ -311,6 +384,7 @@ export class TwoFactorService {
         backupCodesRemaining: 0,
         backupCodesGeneratedAt: null,
         backupCodesExportedAt: null,
+        enrollmentAllowed,
       };
     }
     const [backupCodesRemaining, generatedAt, exportedAt] = await Promise.all([
@@ -323,6 +397,7 @@ export class TwoFactorService {
       backupCodesRemaining,
       backupCodesGeneratedAt: generatedAt ? generatedAt.toISOString() : null,
       backupCodesExportedAt: exportedAt ? exportedAt.toISOString() : null,
+      enrollmentAllowed,
     };
   }
 
@@ -331,6 +406,7 @@ export class TwoFactorService {
     backupCodesRemaining: number;
     backupCodesGeneratedAt: string | null;
     backupCodesExportedAt: string | null;
+    enrollmentAllowed: boolean;
   }> {
     if (!(await this.users.isTwoFactorEnabled(userId))) {
       throw new TwoFactorError("TWO_FACTOR_NOT_ENABLED", 400, "two-factor not enabled");

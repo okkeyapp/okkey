@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.skyscanner.com__4291065d",
-  "url": "https://www.skyscanner.net/login",
+  "url": "https://www.skyscanner.net/sttc/px/captcha-v2/index.html?url=L2xvZ2luPw==&uuid=6732b449-ef5f-11f1-9600-acec0c2208d1&vid=",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

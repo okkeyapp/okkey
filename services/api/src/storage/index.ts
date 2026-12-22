@@ -56,7 +56,13 @@ export async function createStorageLayer(
   config: ApiConfig,
   logger: Logger,
 ): Promise<StorageLayer> {
-  const postgres = await PostgresDatabase.connect(config.databaseUrl);
+  const postgres = await PostgresDatabase.connect(config.databaseUrl, {
+    connectionTimeoutMillis: config.pgPoolConnectionTimeoutMillis,
+    idleInTransactionSessionTimeoutMs: config.pgIdleInTransactionSessionTimeoutMs,
+    statementTimeoutMs: config.pgStatementTimeoutMs,
+    keepAlive: config.pgPoolKeepAlive,
+    keepAliveInitialDelayMillis: config.pgPoolKeepAliveInitialDelayMillis,
+  });
   const redis = await RedisCache.connect(config.redisUrl);
   const objectStorage = new LocalObjectStorage();
 

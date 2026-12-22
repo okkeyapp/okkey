@@ -22,7 +22,8 @@ export type PlanFeature =
   | "filesInItems"
   | "filesInCapsules"
   | "monitoring"
-  | "storageQuotas";
+  | "storageQuotas"
+  | "auditLog";
 
 /** Per-feature overrides when {@link PlanCustomOverride.enabled} is true. */
 export type PlanFeatureOverrides = Partial<Record<PlanFeature, boolean>>;
@@ -65,10 +66,9 @@ export type WorkspaceStorageQuotaStatus = WorkspaceStorageQuota & {
 export const PLAN_QUOTA_EXCEEDED = "PLAN_QUOTA_EXCEEDED";
 
 /**
- * HTTP error code when a self-hosted license check reports the installed edition as lapsed.
- * Create and update of those modules are rejected. Read, list, and delete stay allowed.
- * `workspaces.plan_tier` is not an input. No license check is wired yet, so a self-hosted
- * workspace with modules loaded does not return this code.
+ * HTTP error code when a paid plan / license has lapsed (SaaS subscription or self-hosted license).
+ * Create and update of paid features are rejected. Read, list, and delete stay allowed.
+ * Shared-vault item create/update soft-lock the same way; item delete stays allowed.
  */
 export const PLAN_LICENSE_LAPSED = "PLAN_LICENSE_LAPSED";
 
@@ -76,13 +76,13 @@ export const PLAN_LICENSE_LAPSED = "PLAN_LICENSE_LAPSED";
 export const PLAN_LICENSE_LAPSED_STATUS = 402;
 
 export const PLAN_LICENSE_LAPSED_MESSAGE =
-  "this enterprise module requires an active paid plan";
+  "this feature requires an active paid plan";
 
 /**
  * Features that belong to installed enterprise modules.
- * When a future license check marks the edition lapsed they stay readable and deletable,
- * and writes are rejected. Core self-hosted FREE features (shared vaults, files, capsules,
- * member seats) are not in this set. `workspaces.plan_tier` does not select that state.
+ * When a license check marks the edition lapsed they stay readable and deletable,
+ * and writes are rejected. Core FREE features (shared vaults, files on self-host, capsules,
+ * member seats, password monitoring) are not in this set. `workspaces.plan_tier` does not select that state.
  */
 export const ENTERPRISE_MODULE_FEATURES = [
   "capsuleAccessSettings",
@@ -90,13 +90,104 @@ export const ENTERPRISE_MODULE_FEATURES = [
   "customWorkspaceProfiles",
   "accountRecovery",
   "trustedContacts",
-  "monitoring",
+  "auditLog",
+] as const satisfies readonly PlanFeature[];
+
+/**
+ * Core seat / shared-vault growth features that soft-lock on a license / subscription lapse.
+ * Existing shared vaults and members stay readable and deletable; creates, member invites,
+ * and shared-vault item create/update are rejected with {@link PLAN_LICENSE_LAPSED}.
+ * Shared-vault item delete stays allowed. Personal vaults are not gated by this set.
+ */
+export const LICENSE_GROWTH_FEATURES = [
+  "sharedVaults",
+  "additionalWorkspaceMembers",
+] as const satisfies readonly PlanFeature[];
+
+/**
+ * Catalog features that are off on SaaS FREE (paid features).
+ * After a SaaS subscription lapse these stay readable and deletable; create/update soft-lock.
+ * Self-hosted FREE may still grant some via {@link SELF_HOSTED_FREE_EXTRA}.
+ */
+export const SAAS_PAID_FEATURES = [
+  "capsuleAccessSettings",
+  "customWorkspaceRoles",
+  "customWorkspaceProfiles",
+  "paidPlanBadge",
+  "accountRecovery",
+  "trustedContacts",
+  "filesInItems",
+  "filesInCapsules",
+  "auditLog",
 ] as const satisfies readonly PlanFeature[];
 
 const ENTERPRISE_MODULE_FEATURE_SET: ReadonlySet<string> = new Set(ENTERPRISE_MODULE_FEATURES);
+const LICENSE_GROWTH_FEATURE_SET: ReadonlySet<string> = new Set(LICENSE_GROWTH_FEATURES);
+const SAAS_PAID_FEATURE_SET: ReadonlySet<string> = new Set(SAAS_PAID_FEATURES);
 
 export function isEnterpriseModuleFeature(feature: PlanFeature): boolean {
   return ENTERPRISE_MODULE_FEATURE_SET.has(feature);
+}
+
+export function isLicenseGrowthFeature(feature: PlanFeature): boolean {
+  return LICENSE_GROWTH_FEATURE_SET.has(feature);
+}
+
+export function isSaasPaidFeature(feature: PlanFeature): boolean {
+  return SAAS_PAID_FEATURE_SET.has(feature);
+}
+
+/** Pre-expiry admin banner windows (inclusive day thresholds). */
+export type LicenseExpiryBannerThreshold = 30 | 7 | 1;
+
+const MS_PER_UTC_DAY = 24 * 60 * 60 * 1000;
+
+/** UTC calendar date as epoch-ms at 00:00:00.000Z (timezone-safe day math). */
+export function utcCalendarDayMs(epochMs: number): number {
+  const date = new Date(epochMs);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+/**
+ * Whole UTC calendar days from `now` until the license end date.
+ * Positive = not yet expired; `0` = expiry day; negative = already past.
+ * Returns `null` when `expiresAtIso` is missing or unparseable.
+ */
+export function licenseExpiryDaysRemaining(
+  expiresAtIso: string | null | undefined,
+  nowMs: number = Date.now(),
+): number | null {
+  if (typeof expiresAtIso !== "string" || expiresAtIso.trim() === "") {
+    return null;
+  }
+  const expiresMs = Date.parse(expiresAtIso);
+  if (!Number.isFinite(expiresMs)) {
+    return null;
+  }
+  return Math.round((utcCalendarDayMs(expiresMs) - utcCalendarDayMs(nowMs)) / MS_PER_UTC_DAY);
+}
+
+/**
+ * Which pre-expiry banner to show for admins.
+ * Windows: 30…8 → 30, 7…2 → 7, 1 → 1. Outside (31+, 0, past) → null
+ * (0 / past use the existing lapsed note instead).
+ */
+export function resolveLicenseExpiryBannerThreshold(
+  daysRemaining: number | null | undefined,
+): LicenseExpiryBannerThreshold | null {
+  if (daysRemaining == null || !Number.isFinite(daysRemaining)) {
+    return null;
+  }
+  if (daysRemaining > 30 || daysRemaining <= 0) {
+    return null;
+  }
+  if (daysRemaining > 7) {
+    return 30;
+  }
+  if (daysRemaining > 1) {
+    return 7;
+  }
+  return 1;
 }
 
 /** How a plan feature applies: full use, installed-but-unpaid, or absent. */
@@ -151,11 +242,15 @@ export type PlanEntitlementOptions = {
    */
   enterpriseModulesActive?: boolean | null;
   /**
-   * Explicit self-hosted license-lapsed signal. Not derived from `plan_tier`.
-   * Applies when `deploymentMode` is `self_hosted` and the plugin reported a
-   * lapse — independent of {@link enterpriseModulesActive} / verification.
-   * Leave unset by default (fail-closed). When set, create/update of
-   * {@link ENTERPRISE_MODULE_FEATURES} is lapsed and quotas fall back to self-hosted FREE.
+   * Explicit license / subscription-lapsed signal. Not derived from `plan_tier`.
+   * Plugin/billing sets this when a self-hosted license or SaaS subscription has
+   * lapsed — independent of {@link enterpriseModulesActive} / verification.
+   * Leave unset by default (fail-closed). When set:
+   * - create/update of paid features and {@link LICENSE_GROWTH_FEATURES} soft-lock
+   * - read / list / delete stay allowed
+   * - self-hosted quotas fall back to self-hosted FREE; SaaS keeps catalog
+   *   `plan_tier` quotas (no Free-quota 403 for excess seats/vaults — growth
+   *   is rejected with {@link PLAN_LICENSE_LAPSED} instead)
    */
   enterpriseLicenseLapsed?: boolean | null;
 };
@@ -181,6 +276,7 @@ export const PLAN_FEATURES: readonly PlanFeature[] = [
   "filesInCapsules",
   "monitoring",
   "storageQuotas",
+  "auditLog",
 ] as const;
 
 /**
@@ -203,8 +299,9 @@ const FREE_FEATURES = {
   trustedContacts: false,
   filesInItems: false,
   filesInCapsules: false,
-  monitoring: false,
+  monitoring: true,
   storageQuotas: true,
+  auditLog: false,
 } as const satisfies Record<PlanFeature, boolean>;
 
 const PREMIUM_FEATURES = {
@@ -214,7 +311,6 @@ const PREMIUM_FEATURES = {
   trustedContacts: true,
   filesInItems: true,
   filesInCapsules: true,
-  monitoring: true,
   storageQuotas: true,
 } as const satisfies Record<PlanFeature, boolean>;
 
@@ -230,8 +326,10 @@ const BUSINESS_FEATURES = {
  * New catalog tiers or features = matrix cells only; call sites stay on {@link hasPlanFeature}.
  *
  * - FREE: capsules (text and item), shared vaults, additional members (within quota),
- *   and storage quotas on SaaS. No files in items or capsules on SaaS, no monitoring /
- *   recovery / badge, no custom roles, profiles, or capsule access settings.
+ *   password monitoring, and storage quotas on SaaS. No files in items or capsules on SaaS,
+ *   no recovery / badge, no custom roles, profiles, or capsule access settings.
+ *   Monitoring is a Core feature: it is granted on SaaS FREE and self-hosted FREE without
+ *   optional modules or a license, and a license lapse does not soft-lock it.
  * - Self-hosted modules off → FREE matrix plus {@link SELF_HOSTED_FREE_EXTRA}
  *   (`filesInItems`, `filesInCapsules`) and {@link SELF_HOSTED_FREE_QUOTA_OVERRIDES},
  *   with `storageQuotas` forced off, for every stored `plan_tier`.
@@ -240,22 +338,25 @@ const BUSINESS_FEATURES = {
  *   independently of verification; enterprise-module features then use
  *   {@link PlanFeatureAccess} `"lapsed"` (reads allowed, writes soft-locked). Storage ceilings stay
  *   off for every self-hosted tier.
- * - PREMIUM: FREE plus files in items and capsules, monitoring, recovery, trusted contacts,
+ * - PREMIUM: FREE plus files in items and capsules, recovery, trusted contacts,
  *   and the paid badge.
  * - TEAM / ENTERPRISE: PREMIUM plus capsule access settings, custom roles, and custom profiles.
  *   ENTERPRISE member and shared-vault quotas are unlimited; attachment storage numbers stay on the catalog.
+ *   `auditLog` is ENTERPRISE-only (off on FREE / PREMIUM / TEAM). Self-hosted modules on
+ *   resolve to the ENTERPRISE matrix when a verified license is present.
  */
 export const PLAN_FEATURE_MATRIX: Record<PlanTier, Record<PlanFeature, boolean>> = {
   FREE: { ...FREE_FEATURES },
   PREMIUM: { ...PREMIUM_FEATURES },
   TEAM: { ...BUSINESS_FEATURES },
-  ENTERPRISE: { ...BUSINESS_FEATURES },
+  ENTERPRISE: { ...BUSINESS_FEATURES, auditLog: true },
 };
 
 /**
  * Features kept on self-hosted FREE (modules off), while SaaS FREE stays on the catalog matrix.
  * Item attachments and capsule files stay PREMIUM+ on SaaS only.
  * Capsule text and item types stay available on every tier, including SaaS FREE.
+ * Password monitoring is already on in the FREE matrix, so it needs no entry here.
  */
 export const SELF_HOSTED_FREE_EXTRA: Readonly<Partial<Record<PlanFeature, boolean>>> = {
   filesInItems: true,
@@ -377,11 +478,21 @@ export function sanitizePlanFeatureOverrides(
 }
 
 /**
- * Self-hosted install whose plugin reported a license lapse (soft-lock).
+ * True when the plugin/billing reported a license or subscription lapse (soft-lock).
  * Independent of {@link PlanEntitlementOptions.enterpriseModulesActive}: an expired
  * license may clear verification while still setting the lapse flag so reads stay
  * allowed and writes return {@link PLAN_LICENSE_LAPSED}.
- * `workspaces.plan_tier` is not read. SaaS ignores this flag. Default unset → not lapsed.
+ * Applies on both self-hosted and confirmed SaaS. Default unset → not lapsed.
+ */
+export function isPlanLicenseLapsed(
+  options?: Pick<PlanEntitlementOptions, "enterpriseLicenseLapsed">,
+): boolean {
+  return options?.enterpriseLicenseLapsed === true;
+}
+
+/**
+ * Self-hosted install whose plugin reported a license lapse (soft-lock).
+ * Prefer {@link isPlanLicenseLapsed} for gates that also apply on SaaS.
  */
 export function isSelfHostedEnterpriseLicenseLapsed(
   options?: Pick<
@@ -389,9 +500,7 @@ export function isSelfHostedEnterpriseLicenseLapsed(
     "deploymentMode" | "enterpriseModulesActive" | "enterpriseLicenseLapsed"
   >,
 ): boolean {
-  return (
-    options?.deploymentMode === "self_hosted" && options.enterpriseLicenseLapsed === true
-  );
+  return options?.deploymentMode === "self_hosted" && isPlanLicenseLapsed(options);
 }
 
 /**
@@ -400,7 +509,9 @@ export function isSelfHostedEnterpriseLicenseLapsed(
  * Self-hosted modules on → ENTERPRISE, for every stored `plan_tier`.
  * Self-hosted `enterpriseLicenseLapsed` → FREE (license signal, not `plan_tier`;
  * independent of whether modules are currently verified/active).
- * SaaS / omitted mode: workspace `plan_tier` (legacy FAMILY reads as PREMIUM).
+ * SaaS / omitted mode: workspace `plan_tier` (legacy FAMILY reads as PREMIUM),
+ * including when a subscription has lapsed — quotas stay on that tier so excess
+ * seats/vaults are not rejected with Free {@link PLAN_QUOTA_EXCEEDED}.
  */
 export function resolveEntitlementPlanTier(
   workspacePlanTier: string | null | undefined,
@@ -434,9 +545,9 @@ function featureGrantedOnTier(
 }
 
 /**
- * Granted, lapsed (installed enterprise module, license check lapsed), or unavailable.
- * Custom overrides win over both the catalog and the lapsed state.
- * Self-hosted lapsed is {@link PlanEntitlementOptions.enterpriseLicenseLapsed}, never `plan_tier`.
+ * Granted, lapsed (paid feature / growth soft-lock after license or subscription lapse),
+ * or unavailable. Custom overrides win over both the catalog and the lapsed state.
+ * Lapse is {@link PlanEntitlementOptions.enterpriseLicenseLapsed}, never `plan_tier`.
  */
 export function planFeatureAccess(
   planTier: string | null | undefined,
@@ -451,12 +562,26 @@ export function planFeatureAccess(
       return overridden ? "granted" : "unavailable";
     }
   }
+  const licenseLapsed = isPlanLicenseLapsed(options);
+  const freeGranted = featureGrantedOnTier("FREE", feature, options?.deploymentMode);
   if (base) {
+    // FREE still grants shared vaults / member seats, but a lapse soft-locks growth
+    // (new vaults, invites, shared-vault item create/update).
+    if (licenseLapsed && isLicenseGrowthFeature(feature)) {
+      return "lapsed";
+    }
+    // Paid features stay readable after lapse; create/update soft-lock even when
+    // catalog `plan_tier` still looks paid (SaaS) or modules were active (self-host).
+    // Skip features the Free plan still grants on this deployment (e.g. self-host files).
+    if (licenseLapsed && isSaasPaidFeature(feature) && !freeGranted) {
+      return "lapsed";
+    }
     return "granted";
   }
   if (
-    isSelfHostedEnterpriseLicenseLapsed(options) &&
-    isEnterpriseModuleFeature(feature) &&
+    licenseLapsed &&
+    (isSaasPaidFeature(feature) || isEnterpriseModuleFeature(feature)) &&
+    !freeGranted &&
     featureGrantedOnTier("ENTERPRISE", feature, options?.deploymentMode)
   ) {
     return "lapsed";
@@ -479,7 +604,7 @@ export function planFeatureReadable(
 
 /**
  * Create and update gate.
- * Lapsed enterprise modules return {@link PLAN_LICENSE_LAPSED} (402).
+ * Lapsed paid features / growth soft-locks return {@link PLAN_LICENSE_LAPSED} (402).
  * Features the plan never included return `PLAN_FEATURE_REQUIRED` (403).
  */
 export function planFeatureWriteDecision(

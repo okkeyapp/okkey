@@ -8,7 +8,14 @@ import {
 } from "@okkey/ui";
 import { useRef, useState, type SVGProps } from "react";
 
-import { applySystemUpdate, fetchSystemUpdateJob, fetchSystemUpdateStatus } from "./api";
+import DemoDisabledControl from "../demo/DemoDisabledControl";
+import { useDemoModeEnabled } from "../demo/useDemoModeEnabled";
+import {
+  applyOfflineArchiveUpload,
+  applySystemUpdate,
+  fetchSystemUpdateJob,
+  fetchSystemUpdateStatus,
+} from "./api";
 import {
   classifyOfflineFile,
   isCombinedArchiveName,
@@ -18,7 +25,7 @@ import {
   type OfflineChoice,
   type OfflinePackageChoice,
 } from "./offline-files";
-import { readOfflineUpload } from "./read-offline-upload";
+import { isOfflineArchiveStreamUpload, readOfflineUpload } from "./read-offline-upload";
 import { planComponentUpdateOrder } from "./update-order";
 import { formatVersionWithCommitShas, SHORT_SHA_LEN } from "./version-label";
 import { waitForRunningCore, type CoreRestartPoll } from "./wait-for-core";
@@ -64,6 +71,7 @@ const ERROR_KEYS = new Set([
   "PACKAGE_DOWNLOAD_FAILED",
   "UPDATE_AGENT_UNAVAILABLE",
   "ENTERPRISE_APPLY_UNAVAILABLE",
+  "LICENSE_KEY_MISSING",
   "CORE_UPDATE_REQUIRED",
   "CORE_RESTART_TIMEOUT",
   "APPLY_FAILED",
@@ -80,6 +88,7 @@ const CHECK_ERROR_KEYS = new Set([
   "FEED_REDIRECT_FORBIDDEN",
   "FEED_TOO_MANY_REDIRECTS",
   "LICENSE_EXPIRED",
+  "LICENSE_KEY_MISSING",
 ]);
 
 export default function SystemUpdateModal({
@@ -102,6 +111,8 @@ export default function SystemUpdateModal({
   /** Tests shorten the restart poll. Production uses the defaults. */
   coreRestart?: CoreRestartPoll;
 }) {
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const [choices, setChoices] = useState<StoredOfflineFile[]>([]);
   const fileIdRef = useRef(0);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -110,10 +121,18 @@ export default function SystemUpdateModal({
   const [offlineError, setOfflineError] = useState("");
   const [restartTarget, setRestartTarget] = useState("");
   const [applySource, setApplySource] = useState<"feed" | "file" | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const busy = phase === "downloading" || phase === "running";
+  const actionsLocked = busy || demoEnabled;
   const progress =
-    phase === "downloading" ? 30 : phase === "succeeded" ? 100 : job?.progress ?? (phase === "running" ? 15 : 0);
+    uploadProgress !== null
+      ? uploadProgress
+      : phase === "downloading"
+        ? 30
+        : phase === "succeeded"
+          ? 100
+          : job?.progress ?? (phase === "running" ? 15 : 0);
   const rows = componentRows(status, updates);
   const feedPlan = planComponentUpdateOrder(updates, status.currentVersion);
   const notice = feedPlan.notice;
@@ -183,7 +202,7 @@ export default function SystemUpdateModal({
   }
 
   async function onFeedUpdate(only?: SystemUpdateComponent) {
-    if (!status.canApply || busy) {
+    if (!status.canApply || busy || demoEnabled) {
       return;
     }
     setErrorCode("");
@@ -223,18 +242,22 @@ export default function SystemUpdateModal({
   }
 
   async function applyOfflineItems(items: readonly StoredOfflineFile[]): Promise<void> {
-    if (!status.canApply || busy) {
+    if (!status.canApply || busy || demoEnabled) {
       return;
     }
     const packages = items
       .map((item) => item.choice)
       .filter((choice): choice is OfflinePackageChoice => choice.kind === "package");
-    const archives = items
-      .map((item) => item.choice)
-      .filter((choice): choice is OfflineArchiveChoice => choice.kind === "archive");
+    const archiveItems = items.filter((item) => item.choice.kind === "archive");
     const applicableArchives =
       status.offlineArchiveSupported === true
-        ? archives.filter((archive) => archive.document && typeof archive.document === "object")
+        ? archiveItems.filter((item) => {
+            const archive = item.choice as OfflineArchiveChoice;
+            return (
+              archive.streamUpload === true ||
+              (archive.document && typeof archive.document === "object" && !isOfflineArchiveStreamUpload(archive.document))
+            );
+          })
         : [];
     const plan = planComponentUpdateOrder(
       packages.map((choice) => ({
@@ -253,6 +276,7 @@ export default function SystemUpdateModal({
     setOfflineError("");
     setApplySource("file");
     setJob(null);
+    setUploadProgress(null);
     try {
       setPhase("running");
       const coreFile = plan.order.find((choice) => choice.component === "okkey");
@@ -269,11 +293,23 @@ export default function SystemUpdateModal({
           return;
         }
       }
-      for (const archive of applicableArchives) {
-        const started = await applySystemUpdate(accessToken, {
-          source: "file",
-          document: archive.document,
-        });
+      for (const item of applicableArchives) {
+        const archive = item.choice as OfflineArchiveChoice;
+        let started: SystemUpdateJob;
+        if (archive.streamUpload || isOfflineArchiveStreamUpload(archive.document)) {
+          setPhase("downloading");
+          setUploadProgress(0);
+          started = await applyOfflineArchiveUpload(accessToken, item.file, (percent) => {
+            setUploadProgress(percent);
+          });
+          setUploadProgress(null);
+          setPhase("running");
+        } else {
+          started = await applySystemUpdate(accessToken, {
+            source: "file",
+            document: archive.document,
+          });
+        }
         const ok = await runJob(started);
         if (!ok) {
           return;
@@ -282,6 +318,7 @@ export default function SystemUpdateModal({
       setPhase("succeeded");
       onApplied();
     } catch (error) {
+      setUploadProgress(null);
       setPhase("failed");
       setErrorCode(readCode(error));
     }
@@ -295,6 +332,9 @@ export default function SystemUpdateModal({
     .filter((archive) => {
       if (status.offlineArchiveSupported !== true) {
         return true;
+      }
+      if (archive.streamUpload || isOfflineArchiveStreamUpload(archive.document)) {
+        return false;
       }
       return !(archive.document && typeof archive.document === "object");
     });
@@ -310,7 +350,7 @@ export default function SystemUpdateModal({
     if (files.length === 0) {
       return;
     }
-    if (busy) {
+    if (busy || demoEnabled) {
       return;
     }
     if (!status.canApply) {
@@ -361,6 +401,9 @@ export default function SystemUpdateModal({
       if (status.offlineArchiveSupported !== true) {
         return true;
       }
+      if (item.choice.streamUpload || isOfflineArchiveStreamUpload(item.choice.document)) {
+        return false;
+      }
       return !(item.choice.document && typeof item.choice.document === "object");
     });
     if (hasPendingArchive) {
@@ -386,7 +429,9 @@ export default function SystemUpdateModal({
             : restartTarget
               ? t("web.systemUpdate.progressRestarting", { version: restartTarget })
               : phase === "downloading"
-                ? t("web.systemUpdate.progressDownloading")
+                ? uploadProgress !== null
+                  ? t("web.systemUpdate.progressUploading", { percent: uploadProgress })
+                  : t("web.systemUpdate.progressDownloading")
                 : phase === "succeeded"
                   ? successText(t, job, updates)
                   : job?.status === "applying"
@@ -420,14 +465,14 @@ export default function SystemUpdateModal({
               variant="outline"
               size="sm"
               className="mt-3"
-              data-testid="system-update-retry-enterprise"
-              disabled={busy}
-              onClick={() => {
-                void onFeedUpdate("enterprise");
-              }}
-            >
-              {t("web.systemUpdate.retryEnterprise")}
-            </Button>
+                  data-testid="system-update-retry-enterprise"
+                  disabled={actionsLocked}
+                  onClick={() => {
+                    void onFeedUpdate("enterprise");
+                  }}
+                >
+                  {t("web.systemUpdate.retryEnterprise")}
+                </Button>
           </AlertDescription>
         </Alert>
       );
@@ -525,19 +570,21 @@ export default function SystemUpdateModal({
                       <p className="mt-1 text-sm text-muted-foreground">{row.update.summary}</p>
                     ) : null}
                     {showRowUpdate ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-3"
-                        data-testid={`system-update-apply-${row.component}`}
-                        disabled={busy || phase === "succeeded" || rowBlocked}
-                        onClick={() => {
-                          void onFeedUpdate(row.component);
-                        }}
-                      >
-                        {t("web.systemUpdate.updateThis", { component: name })}
-                      </Button>
+                      <DemoDisabledControl disabled={demoEnabled} hint={demoHint} className="mt-3">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className={demoEnabled ? undefined : "mt-3"}
+                          data-testid={`system-update-apply-${row.component}`}
+                          disabled={actionsLocked || phase === "succeeded" || rowBlocked}
+                          onClick={() => {
+                            void onFeedUpdate(row.component);
+                          }}
+                        >
+                          {t("web.systemUpdate.updateThis", { component: name })}
+                        </Button>
+                      </DemoDisabledControl>
                     ) : null}
                   </li>
                 );
@@ -571,22 +618,38 @@ export default function SystemUpdateModal({
             <p className="text-sm text-muted-foreground">{t("web.systemUpdate.ownersOnly")}</p>
           ) : null}
 
+          {demoEnabled ? (
+            <p className="text-sm text-muted-foreground" data-testid="system-update-demo-hint">
+              {demoHint}
+            </p>
+          ) : null}
+
           {!status.isolated && feedHasWork ? (
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" disabled={busy} onClick={onIgnore}>
-                {t("web.systemUpdate.ignore")}
-              </Button>
-              {status.canApply ? (
+              <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
                 <Button
                   type="button"
-                  data-testid="system-update-apply-all"
-                  disabled={busy || phase === "succeeded"}
-                  onClick={() => {
-                    void onFeedUpdate();
-                  }}
+                  variant="outline"
+                  data-testid="system-update-ignore"
+                  disabled={actionsLocked}
+                  onClick={onIgnore}
                 >
-                  {t("web.systemUpdate.update")}
+                  {t("web.systemUpdate.ignore")}
                 </Button>
+              </DemoDisabledControl>
+              {status.canApply ? (
+                <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
+                  <Button
+                    type="button"
+                    data-testid="system-update-apply-all"
+                    disabled={actionsLocked || phase === "succeeded"}
+                    onClick={() => {
+                      void onFeedUpdate();
+                    }}
+                  >
+                    {t("web.systemUpdate.update")}
+                  </Button>
+                </DemoDisabledControl>
               ) : null}
             </div>
           ) : null}
@@ -608,7 +671,7 @@ export default function SystemUpdateModal({
             accept={OFFLINE_FILE_ACCEPT}
             multiple
             className="hidden"
-            disabled={busy || !status.canApply}
+            disabled={actionsLocked || !status.canApply}
             onChange={(event) => {
               // FileList is live — copy before clearing value, or the selection becomes empty.
               const files = event.target.files ? Array.from(event.target.files) : [];
@@ -617,16 +680,19 @@ export default function SystemUpdateModal({
             }}
           />
           <div className="mt-3 flex justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-9 gap-1.5 px-3"
-              disabled={busy || !status.canApply}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <UploadIcon />
-              {t("web.systemUpdate.uploadOfflinePackage")}
-            </Button>
+            <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-9 gap-1.5 px-3"
+                data-testid="system-update-upload"
+                disabled={actionsLocked || !status.canApply}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <UploadIcon />
+                {t("web.systemUpdate.uploadOfflinePackage")}
+              </Button>
+            </DemoDisabledControl>
           </div>
           {choices.length > 0 ? (
             <ul className="flex flex-col gap-1" data-testid="system-update-offline-list">
@@ -646,7 +712,7 @@ export default function SystemUpdateModal({
                     type="button"
                     variant="ghost"
                     className="h-7 shrink-0 px-2 text-xs"
-                    disabled={busy}
+                    disabled={actionsLocked}
                     onClick={() => clearOfflineFile(item.id)}
                   >
                     {t("web.tools.import.fileClearLabel")}
@@ -791,12 +857,20 @@ function UploadIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** JSON archives stay as parsed documents. A binary zip is wrapped for the update agent. */
+/** JSON archives stay as parsed documents. Large binary zips use streaming upload. */
 async function choiceForOfflineFile(file: File): Promise<OfflineChoice> {
   if (!isCombinedArchiveName(file.name)) {
     return classifyOfflineFile(file.name, await readFileText(file));
   }
   const document = await readOfflineUpload(file);
+  if (isOfflineArchiveStreamUpload(document)) {
+    return {
+      kind: "archive",
+      fileName: file.name,
+      document: null,
+      streamUpload: true,
+    };
+  }
   return {
     kind: "archive",
     fileName: file.name,

@@ -34,6 +34,8 @@ import {
   webDisplayPlanTier,
   webEnterpriseLicenseManagementAvailable,
 } from "../../../workspace/planEntitlements";
+import { syncBackendEnterpriseModules } from "../../../workspace/syncBackendEnterpriseModules";
+import { useWebPlanEntitlementsRevision } from "../../../workspace/useWebPlanEntitlementsRevision";
 import SelfHostedFreePlanSection from "./plan/SelfHostedFreePlanSection";
 import WorkspaceSettingsMobileHeader from "./WorkspaceSettingsMobileHeader";
 import WorkspaceSettingsSidebar from "./WorkspaceSettingsSidebar";
@@ -84,6 +86,7 @@ export default function WorkspaceSettingsPage({
   const { t } = useLocale();
   const { sectionSlug = "" } = useParams<{ sectionSlug: string }>();
   const [searchParams] = useSearchParams();
+  useWebPlanEntitlementsRevision();
   const requestedSection: WorkspaceSettingsSectionId =
     settingsSectionFromSlug(sectionSlug) ?? DEFAULT_WORKSPACE_SETTINGS_SECTION;
   const allowedSections = allowedSettingsSections(workspacePermissions);
@@ -224,6 +227,7 @@ export default function WorkspaceSettingsPage({
                 workspaceName={workspace?.name}
                 t={t}
                 canRequest={Boolean(sectionPermissions && sectionPermissions.put >= 1)}
+                onEnterpriseLicenseChanged={syncBackendEnterpriseModules}
               />
             ) : (
               <WorkspaceSettingsPlaceholderSection section={activeSection} t={t} />

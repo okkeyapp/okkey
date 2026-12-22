@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "auth0.com__dac89392",
-  "url": "https://manage.auth0.com/",
+  "url": "https://auth0.auth0.com/u/login/identifier?state=hKFo2SAySzBlOW84TUd0QjVxcEVSYXRVTDNfRFZ0bDhuRGNsS6Fur3VuaXZlcnNhbC1sb2dpbqN0aWTZIFJXOHcwRlJ4eHlUaXB6cElQWmVQZFZEbl9pdDZDZnpYo2NpZNkgekVZZnBvRnpVTUV6aWxoa0hpbGNXb05rckZmSjNoQUk",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#username",
+          "role": "username",
+          "hints": {
+            "labelText": "Email address*"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

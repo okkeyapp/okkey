@@ -34,8 +34,10 @@ import {
 import { useClientWebsiteIconSrc } from "../../lib/useFaviconProvider";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { WebLocale } from "@okkey/i18n";
+import { toast } from "sonner";
 
 import { AUTOFILL_MSG } from "../../lib/autofillMessages";
+import { confirmUnfamiliarUrlCopy } from "../../lib/extensionCopyGuardConfirm";
 import { copyTextWithExtensionClipboardPolicy } from "../../lib/extensionClipboard";
 import { readActiveTabUrl } from "../../lib/deepLinks";
 import {
@@ -66,6 +68,7 @@ type ExtensionItemDetailPaneProps = {
   userId: string;
   favorite: boolean;
   canFavorite: boolean;
+  canEdit?: boolean;
   canDelete: boolean;
   canArchive: boolean;
   canChangeFolder?: boolean;
@@ -106,6 +109,7 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
     userId,
     favorite,
     canFavorite,
+    canEdit = true,
     canDelete,
     canArchive,
     canChangeFolder = true,
@@ -249,15 +253,22 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
   }, [firstWebsiteUrl, item.categoryId, item.itemId]);
 
   const handleToggleDelete = useCallback(() => {
-    if (mutationsLocked || !canDelete) {
+    if (mutationsLocked) {
       return;
     }
+    // Restore is an edit; soft-delete stays allowed via canDelete after plan lapse.
     if (deleted) {
+      if (!canEdit) {
+        return;
+      }
       void onToggleDelete(false);
       return;
     }
+    if (!canDelete) {
+      return;
+    }
     setDeleteConfirmOpen(true);
-  }, [canDelete, deleted, mutationsLocked, onToggleDelete]);
+  }, [canDelete, canEdit, deleted, mutationsLocked, onToggleDelete]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -283,11 +294,11 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         }}
         onToggleDelete={handleToggleDelete}
         onCreateCapsule={onCreateCapsule}
-        canEdit={!archived && !deleted}
+        canEdit={canEdit || mutationsLocked}
         canFavorite={!archived && !deleted && (canFavorite || mutationsLocked)}
         canArchive={!deleted && (canArchive || mutationsLocked)}
         canDelete={canDelete || mutationsLocked}
-        canCreateCapsule={!archived && !deleted}
+        canCreateCapsule={canEdit && !archived && !deleted}
         actionsDisabledReason={actionsDisabledReason}
         openInWebLabel={t("extension.vault.openInWeb")}
         onOpenInWeb={onOpenInWeb}
@@ -394,9 +405,16 @@ export function ExtensionItemDetailPane(props: ExtensionItemDetailPaneProps) {
         onCopy={() => {
           const text = copyGuardText;
           setCopyGuardText(null);
-          if (text) {
-            void copyWithPolicy(text);
+          if (!text) {
+            return;
           }
+          void confirmUnfamiliarUrlCopy({
+            text,
+            copy: copyWithPolicy,
+            onSuccess: () => {
+              toast.success(t("extension.vault.copied"));
+            },
+          });
         }}
       />
     </div>

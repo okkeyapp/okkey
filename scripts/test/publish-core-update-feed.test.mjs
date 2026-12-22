@@ -24,6 +24,7 @@ test("version tags publish a signed core feed after images, and betas are not pr
     /github\.event_name == 'push' && github\.ref_type == 'tag' && startsWith\(github\.ref, 'refs\/tags\/v'\)/,
   );
   assert.match(job, /contents: write/);
+  assert.match(job, /id-token: write/);
   assert.match(job, /secrets\.OKKEY_CORE_RELEASE_SIGNING_KEY/);
   assert.match(
     job,
@@ -32,10 +33,21 @@ test("version tags publish a signed core feed after images, and betas are not pr
   assert.match(job, /Refusing to publish an unsigned core package\./);
   const requireAt = job.indexOf("name: Require core release signing key");
   const buildAt = job.indexOf("name: Build and sign the core offline package");
+  const cosignInstallAt = job.indexOf("name: Install cosign");
+  const signBlobAt = job.indexOf("name: Sign core package blob (cosign)");
   const uploadAt = job.indexOf("name: Upload feed.json and the core package");
   const releaseAt = job.indexOf("gh release ");
-  assert.ok(requireAt > 0 && buildAt > requireAt && uploadAt > buildAt && releaseAt > uploadAt);
+  assert.ok(
+    requireAt > 0 &&
+      buildAt > requireAt &&
+      cosignInstallAt > buildAt &&
+      signBlobAt > cosignInstallAt &&
+      uploadAt > signBlobAt &&
+      releaseAt > uploadAt,
+  );
   assert.match(job, /build-core-release-package\.ts/);
+  assert.match(job, /cosign sign-blob --yes --bundle/);
+  assert.match(job, /okkey-\$\{IMAGE_VERSION\}\.okpkg\.sigstore\.json/);
   assert.match(job, /releases\/download\/\$\{RELEASE_TAG\}\/okkey-\$\{IMAGE_VERSION\}\.okpkg/);
   assert.match(job, /feed\.json/);
   assert.match(job, /--clobber/);

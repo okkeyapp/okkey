@@ -29,6 +29,8 @@ import {
   type Vault,
 } from "@okkey/types";
 
+import { webSharedVaultItemsReadOnly } from "../workspace/planEntitlements";
+
 export type WorkspaceVaultProfilesContextValue = {
   ready: boolean;
   error: string | null;
@@ -153,8 +155,13 @@ export function useWorkspaceVaultProfilesState(input: {
     [buildPermitsContext, ready],
   );
 
+  const sharedVaultItemsReadOnly = webSharedVaultItemsReadOnly();
+
   const canPostToVault = useCallback(
     (vaultId: string) => {
+      if (sharedVaultItemsReadOnly && !personalVaultIds.has(vaultId)) {
+        return false;
+      }
       if (!ready) {
         return personalVaultIds.has(vaultId);
       }
@@ -164,33 +171,40 @@ export function useWorkspaceVaultProfilesState(input: {
       }
       return profileAllowsEntriesPost(ctx);
     },
-    [buildPermitsContext, personalVaultIds, ready],
+    [buildPermitsContext, personalVaultIds, ready, sharedVaultItemsReadOnly],
   );
 
   const canPutItem = useCallback(
     (vaultId: string, itemCreatedByUserId?: string | null) => {
+      if (sharedVaultItemsReadOnly && !personalVaultIds.has(vaultId)) {
+        return false;
+      }
       if (!ready) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId, itemCreatedByUserId);
       return ctx ? profileAllowsEntriesPut(ctx) : false;
     },
-    [buildPermitsContext, ready],
+    [buildPermitsContext, personalVaultIds, ready, sharedVaultItemsReadOnly],
   );
 
   const canArchiveItem = useCallback(
     (vaultId: string, itemCreatedByUserId?: string | null) => {
+      if (sharedVaultItemsReadOnly && !personalVaultIds.has(vaultId)) {
+        return false;
+      }
       if (!ready) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId, itemCreatedByUserId);
       return ctx ? profileAllowsEntriesArchive(ctx) : false;
     },
-    [buildPermitsContext, ready],
+    [buildPermitsContext, personalVaultIds, ready, sharedVaultItemsReadOnly],
   );
 
   const canDeleteItem = useCallback(
     (vaultId: string, itemCreatedByUserId?: string | null) => {
+      // After lapse, shared-vault items stay deletable; only create/update soft-lock.
       if (!ready) {
         return true;
       }
@@ -202,13 +216,21 @@ export function useWorkspaceVaultProfilesState(input: {
 
   const canUseFunction = useCallback(
     (vaultId: string, action: ProfileFunctionActionId) => {
+      // After lapse, archive/favorite are ITEM_UPDATE writes and always get 402 on shared vaults.
+      if (
+        sharedVaultItemsReadOnly &&
+        !personalVaultIds.has(vaultId) &&
+        (action === "archive" || action === "favorite")
+      ) {
+        return false;
+      }
       if (!ready) {
         return true;
       }
       const ctx = buildPermitsContext(vaultId);
       return ctx ? profileAllowsFunction(ctx, action) : false;
     },
-    [buildPermitsContext, ready],
+    [buildPermitsContext, personalVaultIds, ready, sharedVaultItemsReadOnly],
   );
 
   const canViewFieldType = useCallback(

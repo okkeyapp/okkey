@@ -123,7 +123,7 @@ test("a valid offline bundle applies core first, then enterprise", async () => {
   }
 });
 
-test("enterprise health failure keeps core and rolls enterprise back", async () => {
+test("enterprise health failure rolls core back and restores previous install", async () => {
   const keys = generateBundleKeys();
   const document = await buildBundleWithCli(
     path.join(workDir, "partial"),
@@ -141,16 +141,11 @@ test("enterprise health failure keeps core and rolls enterprise back", async () 
   try {
     const job = await postJob(baseUrl, document);
     assert.equal(job.status, "failed");
-    assert.equal(job.errorCode, "BUNDLE_PARTIAL");
-    assert.match(job.errorMessage ?? "", /Okkey 1\.2\.0 was applied/);
-    assert.match(job.errorMessage ?? "", /Enterprise 2\.0\.0 was not applied/);
-    assert.deepEqual(job.result, {
-      scope: "partial",
-      coreVersion: CORE_TAG,
-      enterpriseVersion: ENTERPRISE_TAG,
-    });
+    assert.notEqual(job.errorCode, "BUNDLE_PARTIAL");
+    assert.match(job.errorMessage ?? "", /Nothing was applied/i);
+    assert.match(job.errorMessage ?? "", /previous version was restored/i);
     assert.deepEqual(job.components, [
-      { component: "okkey", version: CORE_TAG, applied: true },
+      { component: "okkey", version: CORE_TAG, applied: false },
       { component: "enterprise", version: ENTERPRISE_TAG, applied: false },
     ]);
     assert.deepEqual(replaceOrder.slice(0, 3), [...CORE_SERVICES]);
@@ -159,21 +154,18 @@ test("enterprise health failure keeps core and rolls enterprise back", async () 
     for (const service of CORE_SERVICES) {
       const image = await serviceImage(service);
       assert.ok(
-        imageRefMatches(image, CORE_IMAGE),
-        `expected ${CORE_IMAGE} (or digest pin), got ${image}`,
+        imageRefMatches(image, BASE_IMAGE),
+        `expected ${BASE_IMAGE} (or digest pin), got ${image}`,
       );
       const config = await serviceConfig(service);
       assert.equal(config.workingDir, "/app");
       assert.equal(config.user, "root");
-      assert.ok(config.env.includes("OKKEY_GIT_SHA=core-fixture"));
     }
 
     const env = await readEnvFile(harness.envFilePath);
-    assert.match(env, new RegExp(`OKKEY_IMAGE_TAG=${CORE_TAG}`));
-    // Core cleared the enterprise tag pin; enterprise rollback restored that post-core env.
-    assert.equal(env.includes("OKKEY_ENTERPRISE_IMAGE_TAG="), false);
-    assert.equal(env.includes("OKKEY_ENTERPRISE_VERSION="), false);
-    assert.match(env, /OKKEY_API_IMAGE=/);
+    assert.match(env, /OKKEY_IMAGE_TAG=1\.0\.0/);
+    assert.match(env, /OKKEY_ENTERPRISE_IMAGE_TAG=1\.0\.0/);
+    assert.match(env, /OKKEY_ENTERPRISE_VERSION=1\.0\.0/);
   } finally {
     await stopAgent(server);
   }

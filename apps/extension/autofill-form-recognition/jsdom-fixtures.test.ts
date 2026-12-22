@@ -14,22 +14,62 @@ import {
   collectInputHints,
   queryAutofillInputs,
 } from "../src/lib/autofillFieldClassify.ts";
-import { extractAutofillFieldGroups } from "../src/lib/autofillDomLayers.ts";
+import {
+  extractAutofillFieldGroups,
+  isElementVisiblyFillable,
+  resolveLogicalAutofillInputs,
+} from "../src/lib/autofillDomLayers.ts";
 import {
   findLoginFields,
   fillLoginForm,
   fillAutofillValues,
+  resolveAutofillFillRoot,
   resolveAutofillKindForElement,
   SEGMENTED_OTP_MIN_FIELDS,
   SEGMENTED_OTP_MAX_FIELDS,
 } from "../src/lib/loginFormFields.ts";
 import {
+  categoriesAllowedForFormType,
   isNewPasswordField,
   isCurrentPasswordField,
+  resolveAutofillQueryFormType,
   shouldOpenPasswordGenerator,
   detectFormTypeForInput,
-  categoriesAllowedForFormType,
+  collectAutofillFormSignals,
+  detectAutofillFormType,
 } from "../src/lib/autofillFormDetect.ts";
+
+function stubVisibleRect(
+  el: Element,
+  rect: { width: number; height: number; top: number; left: number; bottom: number; right: number },
+): void {
+  Object.defineProperty(el, "getClientRects", {
+    configurable: true,
+    value: () => [rect],
+  });
+}
+
+function stubOnScreenInput(el: Element, top = 0, left = 0): void {
+  stubVisibleRect(el, {
+    width: 100,
+    height: 20,
+    top,
+    left,
+    bottom: top + 20,
+    right: left + 100,
+  });
+}
+
+function stubOffScreenInput(el: Element): void {
+  stubVisibleRect(el, {
+    width: 100,
+    height: 20,
+    top: 0,
+    left: -9999,
+    bottom: 20,
+    right: -9899,
+  });
+}
 
 function loadHtmlIntoDocument(html: string): void {
   document.open();
@@ -239,7 +279,51 @@ describe("owned complex fixtures", () => {
     expect(shouldOpenPasswordGenerator(formType, "password", confirm)).toBe(true);
   });
 
-  it("open shadow login is discovered and resolves login kinds for overlay/fill", () => {
+  it("change-password: current-password offers and fills saved logins only", () => {
+    loadHtmlIntoDocument(
+      readFileSync(path.join(FIXTURES_DIR, "change-password-roles.html"), "utf8"),
+    );
+    for (const el of Array.from(document.querySelectorAll("input"))) {
+      Object.defineProperty(el, "getClientRects", {
+        value: () => [{ width: 100, height: 20, top: 0, left: 0, bottom: 20, right: 100 }],
+      });
+    }
+    const current = document.querySelector("#current") as HTMLInputElement;
+    const neo = document.querySelector("#neo") as HTMLInputElement;
+    const confirm = document.querySelector("#confirm") as HTMLInputElement;
+    const formType = detectFormTypeForInput(current);
+    expect(formType).toBe("register");
+    // Vault query must remap to login so saved logins are offered (not empty / generator).
+    expect(resolveAutofillQueryFormType(formType, current)).toBe("login");
+    expect(resolveAutofillQueryFormType(formType, neo)).toBe("register");
+    expect(
+      categoriesAllowedForFormType("register", "password", { passwordRole: "current" }),
+    ).toEqual(["login"]);
+    // Selecting a login fills current only — new/confirm stay empty for the generator.
+    fillLoginForm(
+      document,
+      { username: "alice", password: "saved-login-pass" },
+      { forceFill: current, currentPasswordOnly: true },
+    );
+    expect(current.value).toBe("saved-login-pass");
+    expect(neo.value).toBe("");
+    expect(confirm.value).toBe("");
+
+    // Security: even without currentPasswordOnly, vault password must not land in new/confirm.
+    current.value = "";
+    neo.value = "";
+    confirm.value = "";
+    fillLoginForm(document, { username: "alice", password: "saved-login-pass" }, { forceFill: current });
+    expect(current.value).toBe("saved-login-pass");
+    expect(neo.value).toBe("");
+    expect(confirm.value).toBe("");
+  });
+
+  function attachOpenShadowLogin(): {
+    host: HTMLElement;
+    user: HTMLInputElement;
+    pass: HTMLInputElement;
+  } {
     loadHtmlIntoDocument(readFileSync(path.join(FIXTURES_DIR, "shadow-login.html"), "utf8"));
     // Re-run shadow attach for jsdom (inline script may not execute on document.write).
     const host = document.getElementById("host");
@@ -250,29 +334,63 @@ describe("owned complex fixtures", () => {
         <form id="shadow-login">
           <input id="su" name="username" type="text" autocomplete="username" />
           <input id="sp" name="password" type="password" autocomplete="current-password" />
+          <button type="submit">Sign in</button>
         </form>`;
+      root.querySelector("form")?.addEventListener("submit", (event) => event.preventDefault());
     }
     const inputs = queryAutofillInputs(document);
-    expect(inputs.some((el) => el.id === "su")).toBe(true);
-    expect(inputs.some((el) => el.id === "sp")).toBe(true);
     for (const el of inputs) {
       Object.defineProperty(el, "getClientRects", {
         value: () => [{ width: 100, height: 20, top: 0, left: 0, bottom: 20, right: 100 }],
       });
     }
     const fields = findLoginFields(document);
-    expect(fields.username.some((el) => el.id === "su")).toBe(true);
-    expect(fields.password.some((el) => el.id === "sp")).toBe(true);
-    const user = fields.username.find((el) => el.id === "su")!;
-    const pass = fields.password.find((el) => el.id === "sp")!;
+    const user = fields.username.find((el) => el.id === "su");
+    const pass = fields.password.find((el) => el.id === "sp");
+    expect(user).toBeTruthy();
+    expect(pass).toBeTruthy();
+    return { host: host as HTMLElement, user: user!, pass: pass! };
+  }
+
+  it("open shadow login is discovered and resolves login kinds for overlay/fill", () => {
+    const { host, user, pass } = attachOpenShadowLogin();
     expect(resolveAutofillKindForElement(user)).toBe("username");
     expect(resolveAutofillKindForElement(pass)).toBe("password");
     // Shadow nodes are connected but not document.contains — overlay must use isConnected.
     expect(user.isConnected).toBe(true);
     expect(document.contains(user)).toBe(false);
-    fillLoginForm(document, { username: "shadow-user", password: "shadow-pass" });
+    // Fill must resolve the open shadow root (same tree as the detector), not light DOM.
+    const fillRoot = resolveAutofillFillRoot(user, document);
+    expect(fillRoot).toBe(host.shadowRoot);
+    expect(document.querySelector("#su")).toBeNull();
+    expect(document.querySelector("#sp")).toBeNull();
+    const events: string[] = [];
+    for (const el of [user, pass]) {
+      el.addEventListener("input", () => events.push(`${el.id}:input`));
+      el.addEventListener("change", () => events.push(`${el.id}:change`));
+    }
+    fillLoginForm(fillRoot, { username: "shadow-user", password: "shadow-pass" }, {
+      forceFill: user,
+    });
     expect(user.value).toBe("shadow-user");
     expect(pass.value).toBe("shadow-pass");
+    expect(events).toEqual(
+      expect.arrayContaining(["su:input", "su:change", "sp:input", "sp:change"]),
+    );
+  });
+
+  it("open shadow fill writes both fields when starting from document root + forceFill", () => {
+    // Simulates content-script path when ShadowRoot instanceof fails and fill falls back
+    // to document — query must still traverse the open shadow, and forceFill keeps refs.
+    const { user, pass } = attachOpenShadowLogin();
+    expect(document.querySelector("#su")).toBeNull();
+    fillLoginForm(
+      document,
+      { username: "doc-root-user", password: "doc-root-pass" },
+      { forceFill: user, onlyEmpty: true },
+    );
+    expect(user.value).toBe("doc-root-user");
+    expect(pass.value).toBe("doc-root-pass");
   });
 
   it("security: hidden password is not filled; OTP does not receive password", () => {
@@ -461,16 +579,140 @@ describe("owned complex fixtures", () => {
     );
   });
 
-  it("security: foreign-origin fill is refused", async () => {
-    const { assertSameOriginFillAllowed, isForeignOriginFrame } = await import(
+  it("off-screen password trap stays login (shared visibility with fill)", () => {
+    loadHtmlIntoDocument(
+      readFileSync(path.join(FIXTURES_DIR, "offscreen-password-trap.html"), "utf8"),
+    );
+    const user = document.querySelector("#user") as HTMLInputElement;
+    const trap = document.querySelector("#trap") as HTMLInputElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    stubOnScreenInput(user, 0, 0);
+    stubOffScreenInput(trap);
+    stubOnScreenInput(pass, 40, 0);
+
+    expect(isElementVisiblyFillable(trap)).toBe(false);
+    expect(isElementVisiblyFillable(pass)).toBe(true);
+
+    const formType = detectFormTypeForInput(user);
+    expect(formType).toBe("login");
+    expect(categoriesAllowedForFormType(formType, "username")).toEqual(["login"]);
+
+    const signals = collectAutofillFormSignals(document.querySelector("#login") as HTMLFormElement);
+    expect(signals.passwordFields).toHaveLength(1);
+    expect(signals.hasConfirmPassword).toBe(false);
+    expect(detectAutofillFormType(signals)).toBe("login");
+
+    fillLoginForm(
+      document.querySelector("#login") as HTMLFormElement,
+      { username: "alice", password: "saved-login-pass" },
+      { forceFill: user },
+    );
+    expect(user.value).toBe("alice");
+    expect(pass.value).toBe("saved-login-pass");
+    expect(trap.value).toBe("");
+  });
+
+  it("opacity:0 and aria-hidden password traps still classify as login", () => {
+    loadHtmlIntoDocument(`<!DOCTYPE html><html><body>
+      <h1>Sign in</h1>
+      <form id="login">
+        <input id="user" name="username" type="text" autocomplete="username" />
+        <input id="opacity-trap" name="op" type="password" autocomplete="current-password" style="opacity:0" />
+        <input id="aria-trap" name="aria" type="password" autocomplete="current-password" aria-hidden="true" />
+        <input id="pass" name="password" type="password" autocomplete="current-password" />
+        <button type="submit">Sign in</button>
+      </form>
+    </body></html>`);
+    const user = document.querySelector("#user") as HTMLInputElement;
+    const opacityTrap = document.querySelector("#opacity-trap") as HTMLInputElement;
+    const ariaTrap = document.querySelector("#aria-trap") as HTMLInputElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    for (const el of [user, opacityTrap, ariaTrap, pass]) {
+      stubOnScreenInput(el);
+    }
+    // opacity:0 / aria-hidden are rejected even with on-screen geometry.
+    expect(isElementVisiblyFillable(opacityTrap)).toBe(false);
+    expect(isElementVisiblyFillable(ariaTrap)).toBe(false);
+    expect(detectFormTypeForInput(user)).toBe("login");
+    fillLoginForm(document.querySelector("#login") as HTMLFormElement, {
+      username: "bob",
+      password: "pw-bob",
+    }, { forceFill: user });
+    expect(user.value).toBe("bob");
+    expect(pass.value).toBe("pw-bob");
+    expect(opacityTrap.value).toBe("");
+    expect(ariaTrap.value).toBe("");
+  });
+
+  it("nested form: pairs orphan password with username; leaves search empty", () => {
+    loadHtmlIntoDocument(
+      readFileSync(path.join(FIXTURES_DIR, "nested-form-login.html"), "utf8"),
+    );
+    const user = document.querySelector("#user") as HTMLInputElement;
+    const query = document.querySelector("#q") as HTMLInputElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    expect(user.form?.id).toBe("outer");
+    expect(query.form?.id).toBe("outer");
+    expect(pass.form).toBeNull();
+
+    for (const el of [user, query, pass]) {
+      stubOnScreenInput(el);
+    }
+
+    const groups = extractAutofillFieldGroups(document);
+    const outer = groups.find((g) => g.form?.id === "outer");
+    expect(outer).toBeTruthy();
+    expect(outer!.inputs.map((el) => el.id).sort()).toEqual(["pass", "q", "user"]);
+    expect(resolveLogicalAutofillInputs(user).map((el) => el.id).sort()).toEqual([
+      "pass",
+      "q",
+      "user",
+    ]);
+
+    expect(detectFormTypeForInput(user)).toBe("login");
+    expect(categoriesAllowedForFormType("login", "username")).toEqual(["login"]);
+
+    // Fill from the username icon path (form-scoped root + forceFill username).
+    fillLoginForm(user.form as HTMLFormElement, {
+      username: "nested-alice",
+      password: "nested-secret",
+    }, { forceFill: user });
+    expect(user.value).toBe("nested-alice");
+    expect(pass.value).toBe("nested-secret");
+    expect(query.value).toBe("");
+
+    // Reset and fill starting from the orphan password — both fields still pair.
+    user.value = "";
+    pass.value = "";
+    fillLoginForm(document, {
+      username: "nested-bob",
+      password: "nested-pass-2",
+    }, { forceFill: pass });
+    expect(user.value).toBe("nested-bob");
+    expect(pass.value).toBe("nested-pass-2");
+    expect(query.value).toBe("");
+  });
+
+  it("security: foreign-origin fill refused without credential↔frame match", async () => {
+    const { assertFrameFillAllowed, isForeignOriginFrame } = await import(
       "../src/lib/autofillDomLayers.ts"
     );
-    const foreign = {
-      top: { location: { origin: "https://top.example" } },
-      location: { origin: "https://other.example" },
-    } as unknown as Window;
+    const realView = document.defaultView!;
+    const foreign = new Proxy(realView, {
+      get(target, prop, receiver) {
+        if (prop === "top") {
+          return { location: { origin: "https://top.example" } };
+        }
+        if (prop === "location") {
+          return { origin: "https://other.example" };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as unknown as Window;
     expect(isForeignOriginFrame(foreign)).toBe(true);
-    expect(assertSameOriginFillAllowed(foreign)).toBe(false);
+    expect(assertFrameFillAllowed(foreign)).toBe(false);
+    expect(assertFrameFillAllowed(foreign, { credentialMatchedToFrameOrigin: true })).toBe(true);
 
     loadHtmlIntoDocument(`<!DOCTYPE html><html><body>
       <input id="user" type="text" autocomplete="username" />
@@ -481,14 +723,153 @@ describe("owned complex fixtures", () => {
         value: () => [{ width: 100, height: 20, top: 0, left: 0, bottom: 20, right: 100 }],
       });
     }
-    // Patch document.defaultView to look foreign.
+    // Patch document.defaultView to look foreign — always restore afterward.
     Object.defineProperty(document, "defaultView", {
       configurable: true,
       value: foreign,
     });
-    fillLoginForm(document, { username: "alice", password: "secret" });
-    expect((document.querySelector("#user") as HTMLInputElement).value).toBe("");
-    expect((document.querySelector("#pass") as HTMLInputElement).value).toBe("");
+    try {
+      fillLoginForm(document, { username: "alice", password: "secret" });
+      expect((document.querySelector("#user") as HTMLInputElement).value).toBe("");
+      expect((document.querySelector("#pass") as HTMLInputElement).value).toBe("");
+
+      // Allowed only when caller matched credentials to the frame origin (not top).
+      fillLoginForm(
+        document,
+        { username: "alice", password: "secret" },
+        { credentialMatchedToFrameOrigin: true },
+      );
+      expect((document.querySelector("#user") as HTMLInputElement).value).toBe("alice");
+      expect((document.querySelector("#pass") as HTMLInputElement).value).toBe("secret");
+    } finally {
+      Object.defineProperty(document, "defaultView", {
+        configurable: true,
+        value: realView,
+      });
+    }
+  });
+
+  it("multi-step SPA: identifier step then password step (same origin)", () => {
+    // Inline HTML avoids jsdom executing the fixture's SPA script tag.
+    loadHtmlIntoDocument(`<!DOCTYPE html><html><body>
+      <h1>Sign in</h1>
+      <div id="step-root">
+        <form id="step1">
+          <label for="user">Email or username</label>
+          <input id="user" name="username" type="text" autocomplete="username" />
+          <button id="next" type="button">Next</button>
+        </form>
+      </div>
+    </body></html>`);
+    const user = document.querySelector("#user") as HTMLInputElement;
+    stubOnScreenInput(user);
+    expect(detectFormTypeForInput(user)).toBe("login");
+    expect(resolveAutofillKindForElement(user)).toBe("username");
+
+    // Simulate the SPA advancing to the password step (same origin, no reload).
+    const root = document.getElementById("step-root")!;
+    root.innerHTML = `
+      <form id="step2">
+        <h2>Sign in</h2>
+        <input id="email" name="email" type="hidden" autocomplete="username" value="alice@example.com" />
+        <label for="pass">Password</label>
+        <input id="pass" name="password" type="password" autocomplete="current-password" />
+        <button type="submit">Sign in</button>
+      </form>`;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    stubOnScreenInput(pass);
+    expect(resolveAutofillKindForElement(pass)).toBe("password");
+    expect(detectFormTypeForInput(pass)).toBe("login");
+    fillLoginForm(document, { username: "", password: "step2-secret" }, { forceFill: pass });
+    expect(pass.value).toBe("step2-secret");
+  });
+
+  it("same-origin iframe login frame fixture classifies login fields", () => {
+    loadHtmlIntoDocument(readFileSync(path.join(FIXTURES_DIR, "iframe-login-frame.html"), "utf8"));
+    const user = document.querySelector("#user") as HTMLInputElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    stubOnScreenInput(user);
+    stubOnScreenInput(pass);
+    expect(detectFormTypeForInput(user)).toBe("login");
+    fillLoginForm(document, { username: "frame-user", password: "frame-pass" }, { forceFill: user });
+    expect(user.value).toBe("frame-user");
+    expect(pass.value).toBe("frame-pass");
+  });
+
+  it("hidden password traps are not multi-step continue targets", async () => {
+    const { shouldContinueMultiStepFillOnFocus } = await import(
+      "../src/lib/loginFormFields.ts"
+    );
+    loadHtmlIntoDocument(
+      readFileSync(path.join(FIXTURES_DIR, "multi-step-hidden-trap.html"), "utf8"),
+    );
+    const user = document.querySelector("#user") as HTMLInputElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    const traps = [
+      document.querySelector("#trap-opacity"),
+      document.querySelector("#trap-offscreen"),
+      document.querySelector("#trap-zero"),
+      document.querySelector("#trap-aria"),
+      document.querySelector("#trap-clipped"),
+      document.querySelector("#trap-sliver"),
+    ] as HTMLInputElement[];
+    stubOnScreenInput(user);
+    stubOnScreenInput(pass);
+    // Match real trap geometry / opacity / aria for visibility checks.
+    stubOffScreenInput(traps[1]!);
+    Object.defineProperty(traps[2]!, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 }],
+    });
+    // Ancestor height:0 overflow:hidden — child still reports a normal client rect.
+    const clipped = traps[4]!;
+    Object.defineProperty(clipped, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 160, height: 24, top: 40, left: 20, bottom: 64, right: 180 }],
+    });
+    const clipWrap = document.querySelector("#trap-clip-wrap") as HTMLElement;
+    Object.defineProperty(clipWrap, "getBoundingClientRect", {
+      configurable: true,
+      value: () =>
+        ({ width: 200, height: 0, top: 0, left: 0, bottom: 0, right: 200, x: 0, y: 0, toJSON() {} }) as DOMRect,
+    });
+    // Ancestor height:1px overflow:hidden — only a 260×1 sliver of the input is visible.
+    const sliver = traps[5]!;
+    Object.defineProperty(sliver, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 260, height: 24, top: 0, left: 0, bottom: 24, right: 260 }],
+    });
+    const sliverWrap = document.querySelector("#trap-sliver-wrap") as HTMLElement;
+    Object.defineProperty(sliverWrap, "getBoundingClientRect", {
+      configurable: true,
+      value: () =>
+        ({ width: 260, height: 1, top: 0, left: 0, bottom: 1, right: 260, x: 0, y: 0, toJSON() {} }) as DOMRect,
+    });
+    for (const trap of traps) {
+      expect(shouldContinueMultiStepFillOnFocus(trap, { focusTrusted: true })).toBe(false);
+      expect(isElementVisiblyFillable(trap, { allowReadonly: true })).toBe(false);
+    }
+    expect(shouldContinueMultiStepFillOnFocus(pass, { focusTrusted: true })).toBe(true);
+  });
+
+  it("Shopify-like sole new-password login still receives vault password", () => {
+    loadHtmlIntoDocument(`<!DOCTYPE html><html><body>
+      <h1>Sign in</h1>
+      <form id="login">
+        <input id="user" name="username" type="text" autocomplete="username" />
+        <input id="pass" name="password" type="password" autocomplete="new-password" />
+        <a href="/forgot">Forgot password</a>
+        <button type="submit">Sign in</button>
+      </form>
+    </body></html>`);
+    const user = document.querySelector("#user") as HTMLInputElement;
+    const pass = document.querySelector("#pass") as HTMLInputElement;
+    stubOnScreenInput(user);
+    stubOnScreenInput(pass);
+    expect(detectFormTypeForInput(user)).toBe("login");
+    fillLoginForm(document, { username: "shop", password: "vault-pass" }, { forceFill: user });
+    expect(user.value).toBe("shop");
+    expect(pass.value).toBe("vault-pass");
   });
 });
 

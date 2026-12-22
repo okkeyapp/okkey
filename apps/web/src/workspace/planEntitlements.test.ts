@@ -60,7 +60,7 @@ describe("web plan entitlements (self_hosted)", () => {
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "sharedVaults")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "ENTERPRISE" }, "sharedVaults")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "ENTERPRISE" }, "customWorkspaceRoles")).toBe(false);
-    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(false);
+    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(true);
     expect(webDisplayPlanTier({ planTier: "FREE" })).toBe("FREE");
     expect(webDisplayPlanTier({ planTier: "ENTERPRISE" })).toBe("FREE");
     expect(webEnterpriseSurfaceEnabled({ planTier: "ENTERPRISE" }, "accountRecovery")).toBe(false);
@@ -79,7 +79,7 @@ describe("web plan entitlements (self_hosted without modules)", () => {
     setBackendDeploymentMode("self_hosted");
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "sharedVaults")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "customWorkspaceRoles")).toBe(false);
-    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(false);
+    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(true);
     expect(webDisplayPlanTier({ planTier: "FREE" })).toBe("FREE");
   });
 
@@ -99,6 +99,30 @@ describe("web plan entitlements (self_hosted without modules)", () => {
     expect(workspaceHasPlanFeature({ planTier: "ENTERPRISE" }, "filesInCapsules")).toBe(true);
     expect(webDisplayPlanTier({ planTier: "ENTERPRISE" })).toBe("FREE");
     expect(webEnterpriseSurfaceEnabled({ planTier: "ENTERPRISE" }, "trustedContacts")).toBe(false);
+  });
+});
+
+describe("web plan entitlements subscription", () => {
+  it("notifies listeners when modules flip after a license probe update", async () => {
+    vi.stubEnv("VITE_DEPLOYMENT_MODE", "self_hosted");
+    vi.stubEnv("VITE_ENTERPRISE_MODULES_ACTIVE", "true");
+    const {
+      setBackendDeploymentMode,
+      setBackendEnterpriseModulesActive,
+      subscribeWebPlanEntitlements,
+      getWebPlanEntitlementsRevision,
+    } = await import("./planEntitlements");
+    setBackendDeploymentMode("self_hosted");
+    setBackendEnterpriseModulesActive(false);
+    const before = getWebPlanEntitlementsRevision();
+    const listener = vi.fn();
+    const unsubscribe = subscribeWebPlanEntitlements(listener);
+    setBackendEnterpriseModulesActive(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(getWebPlanEntitlementsRevision()).toBeGreaterThan(before);
+    setBackendEnterpriseModulesActive(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
   });
 });
 
@@ -124,7 +148,7 @@ describe("web plan entitlements (confirmed hosted)", () => {
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "filesInItems")).toBe(false);
     expect(workspaceHasPlanFeature({ planTier: "FREE" }, "filesInCapsules")).toBe(false);
     expect(workspaceHasPlanFeature({ planTier: "PREMIUM" }, "filesInCapsules")).toBe(true);
-    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(false);
+    expect(workspaceHasPlanFeature({ planTier: "FREE" }, "monitoring")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "PREMIUM" }, "monitoring")).toBe(true);
     expect(workspaceHasPlanFeature({ planTier: "PREMIUM" }, "capsuleAccessSettings")).toBe(false);
     expect(workspaceHasPlanFeature({ planTier: "TEAM" }, "capsuleAccessSettings")).toBe(true);

@@ -1,0 +1,10 @@
+[[permission]]
+identifier = "allow-server-url"
+description = "Read and write the self-hosted server base URL (desktop local store only)."
+commands.allow = [
+  "get_server_url",
+  "set_server_url",
+  "clear_server_url",
+  "show_server_settings",
+  "continue_with_server_url",
+]

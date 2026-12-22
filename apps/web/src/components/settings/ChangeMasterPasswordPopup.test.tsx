@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MIN_MASTER_PASSWORD_LENGTH } from "@okkey/types";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetPublicDemoConfigCache,
+  setPublicDemoConfigForTests,
+} from "../../demo/publicDemoConfig";
 import ChangeMasterPasswordPopup from "./ChangeMasterPasswordPopup";
 
 const t = (key: string, values?: Record<string, string | number | boolean | Date | null | undefined>) => {
@@ -12,7 +16,12 @@ const t = (key: string, values?: Record<string, string | number | boolean | Date
 };
 
 describe("ChangeMasterPasswordPopup", () => {
+  beforeEach(() => {
+    resetPublicDemoConfigCache();
+  });
+
   it("shows a validation message and blocks submit until the new password has 12 characters", () => {
+    setPublicDemoConfigForTests({ status: "disabled" });
     const onSubmit = vi.fn();
     render(
       <ChangeMasterPasswordPopup open t={t} onClose={() => {}} onSubmit={onSubmit} />,
@@ -48,5 +57,26 @@ describe("ChangeMasterPasswordPopup", () => {
       oldPassword: "old-password",
       newPassword: "123456789012",
     });
+  });
+
+  it("disables the form and blocks submit when public demo mode is enabled", () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-pass" },
+    });
+    const onSubmit = vi.fn();
+    render(
+      <ChangeMasterPasswordPopup open t={t} onClose={() => {}} onSubmit={onSubmit} />,
+    );
+
+    expect(screen.getByTestId("change-master-password-demo-hint")).toHaveTextContent(
+      "web.demo.actionUnavailable",
+    );
+    expect(screen.getByLabelText("web.settingsPopup.vault.changePassword.oldLabel")).toBeDisabled();
+    expect(screen.getByLabelText("web.settingsPopup.vault.changePassword.newLabel")).toBeDisabled();
+    expect(screen.getByLabelText("web.settingsPopup.vault.changePassword.confirmLabel")).toBeDisabled();
+    expect(screen.getByTestId("change-master-password-submit")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("change-master-password-submit"));
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

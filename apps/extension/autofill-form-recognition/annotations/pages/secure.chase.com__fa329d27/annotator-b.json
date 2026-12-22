@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "secure.chase.com__fa329d27",
-  "url": "https://secure.chase.com/",
+  "url": "https://secure.chase.com/web/auth/dashboard#/dashboard/overview",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "unresolved:username",
+          "role": "username",
+          "hints": {
+            "labelText": "Username"
+          }
+        },
+        {
+          "selector": "unresolved:password",
+          "role": "password",
+          "hints": {
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

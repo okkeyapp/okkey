@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.detmir.ru__3cda0ff7",
-  "url": "https://www.detmir.ru/",
+  "url": "https://www.detmir.ru/profile/",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

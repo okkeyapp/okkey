@@ -15,6 +15,11 @@ export {
 } from "./key-form/KeyFormEditor.js";
 
 export {
+  defaultPasswordGeneratorSettings,
+  defaultPasswordGeneratorLength,
+} from "./key-form/keyFormPasswordGeneratorDefaults.js";
+
+export {
   KeyFormPasswordGeneratorPanel,
   renderKeyFormGeneratedPassword,
   type KeyFormPasswordGeneratorPanelProps,
@@ -249,6 +254,8 @@ export {
 } from "./items/itemCategoryIcons.js";
 
 export { default as ItemRecordFavicon, isLoginItemCategory, LazyItemRecordFavicon } from "./items/ItemRecordFavicon.js";
+
+export { default as LostItemLinkFavicon } from "./items/LostItemLinkFavicon.js";
 
 export {
   ItemRecordFaviconField,

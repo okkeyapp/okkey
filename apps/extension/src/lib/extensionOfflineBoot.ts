@@ -80,3 +80,20 @@ export function shouldReloadVaultAfterTrustRecovery(input: {
 }): boolean {
   return input.hasUnlockSecrets && input.nextTrustStatus === "trusted";
 }
+
+/**
+ * Map server trust status to the blocked / rejected popup screens.
+ * Both Chromium and Firefox must keep the account session and show this UI
+ * instead of wiping back to the sign-in form.
+ */
+export function resolveExtensionBlockedOrRejectedScreen(
+  status: string,
+): "blocked" | "rejected" | null {
+  if (status === "blocked") {
+    return "blocked";
+  }
+  if (status === "rejected") {
+    return "rejected";
+  }
+  return null;
+}

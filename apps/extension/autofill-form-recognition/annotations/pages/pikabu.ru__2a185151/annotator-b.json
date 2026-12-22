@@ -4,8 +4,29 @@
   "url": "https://pikabu.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "status": "annotated",
+  "pageKind": "other",
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "unresolved:username",
+          "role": "username",
+          "hints": {
+            "labelText": "Логин (placeholder, sidebar widget \"Войти\")"
+          }
+        },
+        {
+          "selector": "unresolved:password",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль (placeholder)"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

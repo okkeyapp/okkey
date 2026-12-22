@@ -13,6 +13,7 @@ import type {
 } from "../storage/repositories.ts";
 import {
   PendingDeviceLimitError,
+  PendingRecoveryBindingSessionError,
   TrustedDeviceKeyConflictError,
 } from "../storage/repositories.ts";
 import { splitKeyShareBWrapPublicKeys } from "@okkey/crypto";
@@ -32,6 +33,12 @@ import {
   verifyDeviceBindWrapProof,
   type DeviceBindChallengeStore,
 } from "./bind-proof.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
+import {
+  evaluateDevicePendingApprovalHooks,
+  sanitizeDevicePendingApprovalUserAgent,
+  type DevicePendingApprovalPluginHook,
+} from "../plugins/device-pending-approval.ts";
 import type {
   ApprovalStatusDevice,
   DeviceApprovalStatusService,
@@ -85,6 +92,7 @@ export interface DeviceServiceDeps {
         | "clearShareDelivery"
         | "readShareDelivery"
         | "confirmShareDelivery"
+        | "approvePendingWithClientShare"
       >
     >;
   config: Pick<ApiConfig, "deviceApprovalTtlSeconds" | "publicAppBaseUrl">;
@@ -98,6 +106,20 @@ export interface DeviceServiceDeps {
   /** Issues the narrow approval-status credential when a device stays pending. */
   approvalStatus?: Pick<DeviceApprovalStatusService, "issue">;
   bindChallenges?: DeviceBindChallengeStore;
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
+  /**
+   * Enterprise plugins that may auto-approve a pending device registration.
+   * Absent / empty → open-core behaviour (device stays pending).
+   */
+  pendingApprovalPlugins?: readonly DevicePendingApprovalPluginHook[];
+  /** Override hook wait budget (tests). */
+  pendingApprovalTimeoutMs?: number;
+  /**
+   * Resolve organization / instance workspace id for the pending-approval hook.
+   * Return null when none applies.
+   */
+  resolveOrganizationId?: (userId: string) => Promise<string | null>;
   verifyDeviceSignature?: (publicKeyB64: string, message: Uint8Array, signatureB64: string) => boolean;
 }
 
@@ -138,7 +160,8 @@ export interface RegisterDeviceInput {
   /**
    * Unbound recovery session: add a pending device for a new public key when
    * this fingerprint is already trusted. Does not replace the trusted keys.
-   * A previous pending row for the same fingerprint is replaced.
+   * A previous pending row for the same fingerprint is replaced when owned by
+   * this session.
    */
   recoveryPending?: boolean;
   /**
@@ -146,6 +169,11 @@ export interface RegisterDeviceInput {
    * replaced so the route can bind the session to the new row.
    */
   preserveSessionTokenHash?: string;
+  /**
+   * Session that creates or reuses a pending recovery binding.
+   * Required when `recoveryPending` is set.
+   */
+  creatingSessionId?: string;
   /** Base64 X25519 public key for this approval only. Both one-time keys are required together. */
   oneTimeX25519PublicKey?: string;
   /** Base64 ML-KEM-768 encapsulation key for this approval only. */
@@ -237,6 +265,10 @@ export class DeviceService {
     message: Uint8Array,
     signatureB64: string,
   ) => boolean;
+  private readonly auditEvents?: AuditEventEmitter;
+  private readonly pendingApprovalPlugins: readonly DevicePendingApprovalPluginHook[];
+  private readonly pendingApprovalTimeoutMs?: number;
+  private readonly resolveOrganizationId?: (userId: string) => Promise<string | null>;
 
   constructor(deps: DeviceServiceDeps) {
     this.devices = deps.devices;
@@ -251,6 +283,169 @@ export class DeviceService {
     this.bindChallenges =
       deps.bindChallenges ?? new MemoryDeviceBindChallengeStore(() => this.now().getTime());
     this.verifyDeviceSignature = deps.verifyDeviceSignature ?? verifyDeviceBindSignature;
+    this.auditEvents = deps.auditEvents;
+    this.pendingApprovalPlugins = deps.pendingApprovalPlugins ?? [];
+    this.pendingApprovalTimeoutMs = deps.pendingApprovalTimeoutMs;
+    this.resolveOrganizationId = deps.resolveOrganizationId;
+  }
+
+  private emitDeviceAudit(input: {
+    type: "device.approved" | "device.rejected";
+    actorId: string;
+    deviceId: string;
+    result?: "success" | "failure";
+  }): void {
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: input.type,
+        actorId: input.actorId,
+        target: { id: input.deviceId, type: "device" },
+        result: input.result ?? "success",
+        now: this.now,
+      }),
+    );
+  }
+
+  /**
+   * Ask enterprise plugins whether to auto-approve a pending registration.
+   * On `{ approve: true, clientShare }`, trusts the device with the plugin-supplied
+   * hybrid share-B envelope via the same repository path as passkey client-share
+   * approval (audit + trusted status). The registration placeholder is never
+   * promoted to trusted. Fail closed on missing hooks, false, missing/invalid
+   * clientShare, wrong recipient, reuse, errors, or approval write failure.
+   */
+  private async tryPluginPendingApproval(input: {
+    userId: string;
+    deviceId: string;
+    deviceShare: Uint8Array | null | undefined;
+    deviceType: string;
+    deviceName: string;
+    requestIp: string;
+    userAgent: string;
+  }): Promise<boolean> {
+    if (this.pendingApprovalPlugins.length === 0) {
+      return false;
+    }
+    if (!input.deviceShare || input.deviceShare.length === 0) {
+      return false;
+    }
+    if (typeof this.devices.approvePendingWithClientShare !== "function") {
+      return false;
+    }
+
+    let userEmail: string | null = null;
+    if (this.users) {
+      try {
+        const user = await this.users.findById(input.userId);
+        userEmail = user?.email?.trim() ? user.email.trim() : null;
+      } catch (error: unknown) {
+        this.log?.warn("[device] pending-approval user lookup failed", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    let organizationId: string | null = null;
+    if (this.resolveOrganizationId) {
+      try {
+        organizationId = await this.resolveOrganizationId(input.userId);
+      } catch (error: unknown) {
+        this.log?.warn("[device] pending-approval organization lookup failed", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    const wrapKeys = splitKeyShareBWrapPublicKeys(input.deviceShare);
+    const deviceShareWrap = wrapKeys
+      ? {
+          ed25519PublicKeyB64: Buffer.from(wrapKeys.ed25519PublicKey).toString("base64"),
+          mlkemEncapsulationKeyB64: Buffer.from(wrapKeys.mlkemEncapsulationKey).toString(
+            "base64",
+          ),
+        }
+      : null;
+
+    const ip = cleanString(input.requestIp, "");
+    const decision = await evaluateDevicePendingApprovalHooks(
+      {
+        userId: input.userId,
+        userEmail,
+        organizationId,
+        deviceId: input.deviceId,
+        deviceType: input.deviceType,
+        deviceName: input.deviceName,
+        ip: ip || null,
+        userAgent: sanitizeDevicePendingApprovalUserAgent(input.userAgent),
+        deviceShareWrap,
+      },
+      {
+        plugins: this.pendingApprovalPlugins,
+        logger: this.log,
+        timeoutMs: this.pendingApprovalTimeoutMs,
+      },
+    );
+    if (!decision || decision.approve !== true) {
+      return false;
+    }
+
+    const clientShareB64 = decision.clientShare?.trim() ?? "";
+    if (!clientShareB64 || !isValidBase64(clientShareB64)) {
+      this.log?.warn("[device] plugin pending approval missing clientShare", {
+        deviceId: input.deviceId,
+      });
+      return false;
+    }
+
+    const clientShareBytes = Uint8Array.from(Buffer.from(clientShareB64, "base64"));
+    try {
+      assertSplitKeyShareB(clientShareBytes);
+    } catch {
+      this.log?.warn("[device] plugin pending approval clientShare rejected", {
+        deviceId: input.deviceId,
+        reason: "transport",
+      });
+      return false;
+    }
+
+    const storedShares = await this.devices.listDeviceShares(input.userId);
+    const shareProblem = approvalShareRejection(
+      clientShareBytes,
+      input.deviceShare,
+      storedShares,
+    );
+    if (shareProblem) {
+      this.log?.warn("[device] plugin pending approval clientShare rejected", {
+        deviceId: input.deviceId,
+        reason: shareProblem,
+      });
+      return false;
+    }
+
+    const now = this.now();
+    const ttlMs = this.config.deviceApprovalTtlSeconds * 1000;
+    const written = await this.devices.approvePendingWithClientShare({
+      userId: input.userId,
+      deviceId: input.deviceId,
+      deviceShare: clientShareBytes,
+      now: now.toISOString(),
+      pendingCreatedBefore: new Date(now.getTime() - ttlMs).toISOString(),
+      approvalMethod: "plugin",
+    });
+    if (written !== "approved") {
+      this.log?.warn("[device] plugin pending approval write failed", {
+        deviceId: input.deviceId,
+        result: written,
+      });
+      return false;
+    }
+
+    this.emitDeviceAudit({
+      type: "device.approved",
+      actorId: input.userId,
+      deviceId: input.deviceId,
+    });
+    return true;
   }
 
   async registerDevice(
@@ -363,6 +558,8 @@ export class DeviceService {
         now: this.now().toISOString(),
         allowPendingAlongsideTrusted: input.recoveryPending === true,
         preserveSessionTokenHash: input.preserveSessionTokenHash,
+        creatingSessionId:
+          input.recoveryPending === true ? input.creatingSessionId?.trim() : undefined,
       });
 
       if (record.status === "blocked") {
@@ -382,6 +579,22 @@ export class DeviceService {
 
       if (result.status === "pending_approval") {
         await this.saveOneTimeKeysIfPresent(userId, result.deviceId, input);
+        const autoApproved = await this.tryPluginPendingApproval({
+          userId,
+          deviceId: result.deviceId,
+          deviceShare: record.deviceShare,
+          deviceType: cleanString(input.clientType, "unknown"),
+          deviceName: cleanString(input.deviceName, "Unknown device"),
+          requestIp,
+          userAgent: cleanString(input.userAgent, "unknown"),
+        });
+        if (autoApproved) {
+          return {
+            deviceId: result.deviceId,
+            status: "trusted",
+            created: result.created,
+          };
+        }
       }
 
       if (result.status === "pending_approval" && this.approvalStatus) {
@@ -411,6 +624,16 @@ export class DeviceService {
           "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
           409,
           "trusted device keys cannot be replaced",
+          // device_id only — clients prove possession via bind-challenge before
+          // any other device metadata is visible on an unbound session.
+          { device_id: error.deviceId },
+        );
+      }
+      if (error instanceof PendingRecoveryBindingSessionError) {
+        throw new DeviceServiceError(
+          "DEVICE_PENDING_SESSION_MISMATCH",
+          409,
+          "pending recovery binding belongs to another session",
         );
       }
       if (error instanceof PendingDeviceLimitError) {
@@ -694,10 +917,15 @@ export class DeviceService {
     return approved;
   }
 
+  /**
+   * Pending devices poll this while waiting for an approver envelope.
+   * Returns `null` when nothing is ready yet (or after claim/expiry cleanup)
+   * so the HTTP route can answer 200 instead of a poll-noise 404.
+   */
   async readShareDelivery(
     userId: string,
     deviceId: string,
-  ): Promise<{ envelope: Uint8Array; expiresAt: string }> {
+  ): Promise<{ envelope: Uint8Array; expiresAt: string } | null> {
     const nowIso = this.now().toISOString();
     await this.devices.deleteExpiredShareDeliveries?.(userId, nowIso);
     const row = await this.devices.readShareDelivery?.({
@@ -705,14 +933,7 @@ export class DeviceService {
       deviceId,
       now: nowIso,
     });
-    if (!row) {
-      throw new DeviceServiceError(
-        "DEVICE_SHARE_DELIVERY_NOT_FOUND",
-        404,
-        "share delivery envelope is not available",
-      );
-    }
-    return row;
+    return row ?? null;
   }
 
   async confirmShareDelivery(
@@ -741,6 +962,11 @@ export class DeviceService {
       now: nowIso,
     });
     if (result === "confirmed") {
+      this.emitDeviceAudit({
+        type: "device.approved",
+        actorId: userId,
+        deviceId,
+      });
       return { deviceId, status: "trusted" };
     }
     if (result === "expired") {
@@ -841,12 +1067,14 @@ export class DeviceService {
   }
 
   private assertShareDeliveryEnvelope(envelope: Uint8Array): void {
-    // hybrid_envelope_v1 fixed header (1148) plus the AEAD tag (16).
+    // hybrid envelope fixed header (1148) plus the AEAD tag (16).
+    // KDF id 1 = legacy SHA-256; KDF id 2 = SHA3-256 transcript.
     const minimum = 1148 + 16;
+    const kdfId = envelope[1];
     if (
       envelope.length < minimum ||
       envelope[0] !== 1 ||
-      envelope[1] !== 1 ||
+      (kdfId !== 1 && kdfId !== 2) ||
       envelope[2] !== 1
     ) {
       throw new DeviceServiceError(
@@ -958,7 +1186,19 @@ export class DeviceService {
       rejectReason: input.reason ? cleanString(input.reason, "rejected by user") : undefined,
     });
 
-    return this.mapApprovalResult(input.action, result);
+    const mapped = this.mapApprovalResult(input.action, result);
+    if (
+      result.kind !== "already_trusted" &&
+      result.kind !== "already_revoked" &&
+      (mapped.status === "trusted" || mapped.status === "revoked")
+    ) {
+      this.emitDeviceAudit({
+        type: input.action === "approve" ? "device.approved" : "device.rejected",
+        actorId: input.userId,
+        deviceId: mapped.deviceId,
+      });
+    }
+    return mapped;
   }
 
   private mapApprovalResult(

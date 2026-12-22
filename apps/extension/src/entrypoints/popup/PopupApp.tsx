@@ -50,6 +50,19 @@ import {
   getExtensionCallbackUrl,
 } from "../../lib/pkce";
 import { OKKEY_SAAS_WEB_BASE_URL } from "../../lib/deviceChannel";
+import { isIsolatedExtensionBuild } from "../../lib/extensionBuildFlags";
+import {
+  assertServerUrlAllowedByManagedPolicy,
+  isSaasHostAllowed,
+  managedPoliciesEqual,
+  MANAGED_POLICY_DENY_EXTERNAL_URL_ERROR,
+  MANAGED_POLICY_DENY_NO_ALLOWED_URL_ERROR,
+  resolveManagedPolicySnapshot,
+  resolvePreferredServerUrl,
+  subscribeManagedPolicy,
+  type ExtensionManagedPolicy,
+  EMPTY_MANAGED_POLICY,
+} from "../../lib/managedPolicy";
 import {
   type DeviceTrustSnapshot,
   markExtensionDeviceDeferred,
@@ -79,6 +92,7 @@ import {
 } from "../../lib/extensionUnlock";
 import {
   extensionVaultCacheIsUsable,
+  resolveExtensionBlockedOrRejectedScreen,
   resolveExtensionTrustErrorBoot,
   shouldPollExtensionTrustRecovery,
   shouldReloadVaultAfterTrustRecovery,
@@ -131,8 +145,9 @@ import { VaultPopup } from "./VaultPopup";
 /**
  * MVP: self-hosted server URL only. Set true (or wire to env later) to restore
  * SaaS / Self-hosted tabs without rewriting the sign-in flow.
+ * Isolated builds and managed DenyExternalServerUrls also suppress SaaS.
  */
-const ENABLE_SAAS_SIGNIN = false;
+const ENABLE_SAAS_SIGNIN_DEFAULT = false;
 
 /**
  * Device sleep / OS lock and idle-after-popup-close are owned by the background
@@ -190,6 +205,8 @@ function ServerUrlHelpIcon(props: React.SVGProps<SVGSVGElement>) {
 
 export function PopupApp() {
   const [screen, setScreen] = useState<Screen>("loading");
+  const screenRef = useRef<Screen>(screen);
+  screenRef.current = screen;
   const [locale, setLocale] = useState<WebLocale>(() => readStoredExtensionLocale());
   const [profile, setProfile] = useState<ExtensionProfile | null>(null);
   const [session, setSession] = useState<ExtensionSession | null>(null);
@@ -199,12 +216,17 @@ export function PopupApp() {
   sessionRef.current = session;
   const [trust, setTrust] = useState<DeviceTrustSnapshot | null>(null);
   const [identity, setIdentity] = useState<AccountIdentity | null>(null);
-  const [hostMode, setHostMode] = useState<ExtensionHostMode>(
-    ENABLE_SAAS_SIGNIN ? "saas" : "self-hosted",
-  );
-  const [baseUrlInput, setBaseUrlInput] = useState(
-    ENABLE_SAAS_SIGNIN ? OKKEY_SAAS_WEB_BASE_URL : "",
-  );
+  const [hostMode, setHostMode] = useState<ExtensionHostMode>("self-hosted");
+  const [baseUrlInput, setBaseUrlInput] = useState("");
+  const [managedPolicy, setManagedPolicy] = useState<ExtensionManagedPolicy>(EMPTY_MANAGED_POLICY);
+  const managedPolicyRef = useRef(managedPolicy);
+  managedPolicyRef.current = managedPolicy;
+  const isolatedBuild = isIsolatedExtensionBuild();
+  const enableSaasSignin =
+    ENABLE_SAAS_SIGNIN_DEFAULT &&
+    isSaasHostAllowed({ policy: managedPolicy, isolatedBuild, saasWebBaseUrl: OKKEY_SAAS_WEB_BASE_URL });
+  const serverUrlLockedByPolicy =
+    managedPolicy.denyExternalServerUrls && Boolean(managedPolicy.serverUrl);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -242,6 +264,12 @@ export function PopupApp() {
       }
       if (message === WEB_BASE_URL_UNREACHABLE_ERROR) {
         return t("auth.extension.errorServerUnreachable");
+      }
+      if (
+        message === MANAGED_POLICY_DENY_EXTERNAL_URL_ERROR ||
+        message === MANAGED_POLICY_DENY_NO_ALLOWED_URL_ERROR
+      ) {
+        return t("auth.extension.errorServerUrlDeniedByPolicy");
       }
       return message;
     },
@@ -281,6 +309,7 @@ export function PopupApp() {
     try {
       const core = createCoreClient(apiBaseUrl, accessToken);
       const account = await core.getAccountProfile();
+      // Pending sessions receive display name only (no email / idle prefs).
       const nextIdentity = {
         email: (account.email ?? "").trim(),
         firstName: (account.first_name ?? "").trim(),
@@ -288,14 +317,16 @@ export function PopupApp() {
       };
       setIdentity(nextIdentity);
       await writeAccountIdentity(nextIdentity);
-      if (userId) {
-        const idleMs = await resolveExtensionIdleLockMs({
-          userId,
-          serverIdleLockSeconds: account.vault_idle_lock_seconds,
-        });
-        setVaultIdleLockMs(idleMs);
-      } else {
-        setVaultIdleLockMs(vaultIdleLockMsFromServerSeconds(account.vault_idle_lock_seconds));
+      if (typeof account.vault_idle_lock_seconds === "number") {
+        if (userId) {
+          const idleMs = await resolveExtensionIdleLockMs({
+            userId,
+            serverIdleLockSeconds: account.vault_idle_lock_seconds,
+          });
+          setVaultIdleLockMs(idleMs);
+        } else {
+          setVaultIdleLockMs(vaultIdleLockMsFromServerSeconds(account.vault_idle_lock_seconds));
+        }
       }
       return account;
     } catch (err: unknown) {
@@ -365,6 +396,31 @@ export function PopupApp() {
     setBaseUrlInput(mode === "saas" ? OKKEY_SAAS_WEB_BASE_URL : webBaseUrl);
   }, []);
 
+  const applyManagedPolicyToUi = useCallback(
+    async (policy: ExtensionManagedPolicy) => {
+      if (!managedPoliciesEqual(managedPolicyRef.current, policy)) {
+        setManagedPolicy(policy);
+      }
+      if (policy.serverUrl) {
+        applyServerPreference("self-hosted", policy.serverUrl);
+        return;
+      }
+      // Policy removed / unset: unlock the field on the server screen and restore
+      // the last self-hosted preference when present.
+      const currentScreen = screenRef.current;
+      if (currentScreen !== "server" && currentScreen !== "loading") {
+        return;
+      }
+      const lastServer = await readLastServer();
+      if (lastServer?.hostMode === "self-hosted" && lastServer.webBaseUrl) {
+        applyServerPreference("self-hosted", lastServer.webBaseUrl);
+      } else {
+        applyServerPreference("self-hosted", "");
+      }
+    },
+    [applyServerPreference],
+  );
+
   const resetToServerAfterWipe = useCallback(async () => {
     setProfile(null);
     setSession(null);
@@ -372,25 +428,34 @@ export function PopupApp() {
     setIdentity(null);
     setUnlockSecrets(null);
     setEncryptedPrivateKeyPayload(null);
-    const lastServer = await readLastServer();
-    if (lastServer) {
-      const mode: ExtensionHostMode =
-        !ENABLE_SAAS_SIGNIN || lastServer.hostMode !== "saas" ? "self-hosted" : "saas";
-      applyServerPreference(
-        mode,
-        mode === "self-hosted"
-          ? lastServer.hostMode === "self-hosted"
-            ? lastServer.webBaseUrl
-            : ""
-          : OKKEY_SAAS_WEB_BASE_URL,
-      );
-    } else if (ENABLE_SAAS_SIGNIN) {
-      applyServerPreference("saas", OKKEY_SAAS_WEB_BASE_URL);
-    } else {
-      applyServerPreference("self-hosted", "");
+    const policy = await resolveManagedPolicySnapshot();
+    await applyManagedPolicyToUi(policy);
+    const saasAllowed = isSaasHostAllowed({
+      policy,
+      isolatedBuild,
+      saasWebBaseUrl: OKKEY_SAAS_WEB_BASE_URL,
+    });
+    if (!policy.serverUrl) {
+      const lastServer = await readLastServer();
+      if (lastServer) {
+        const mode: ExtensionHostMode =
+          !saasAllowed || lastServer.hostMode !== "saas" ? "self-hosted" : "saas";
+        applyServerPreference(
+          mode,
+          mode === "self-hosted"
+            ? lastServer.hostMode === "self-hosted"
+              ? lastServer.webBaseUrl
+              : ""
+            : OKKEY_SAAS_WEB_BASE_URL,
+        );
+      } else if (saasAllowed && ENABLE_SAAS_SIGNIN_DEFAULT) {
+        applyServerPreference("saas", OKKEY_SAAS_WEB_BASE_URL);
+      } else {
+        applyServerPreference("self-hosted", "");
+      }
     }
     setScreen("server");
-  }, [applyServerPreference]);
+  }, [applyManagedPolicyToUi, applyServerPreference, isolatedBuild]);
 
   const wipeLocalAndReset = useCallback(async () => {
     wipeUnlockSecrets(unlockSecretsRef.current);
@@ -406,17 +471,19 @@ export function PopupApp() {
 
   const applyTrustSnapshot = useCallback(
     async (snapshot: DeviceTrustSnapshot, userId?: string) => {
-      if (snapshot.status === "blocked" || snapshot.status === "rejected") {
-        toast.error(
-          snapshot.status === "blocked"
-            ? t("web.devicePending.blockedTitle")
-            : t("web.devicePending.rejectedTitle"),
-        );
-        // deviceTrust already cleared the signing key for blocked/rejected.
-        await wipeLocalAndReset();
+      setTrust(snapshot);
+      const blockedOrRejected = resolveExtensionBlockedOrRejectedScreen(snapshot.status);
+      if (blockedOrRejected) {
+        // Keep the account session so the blocked / rejected screen matches the
+        // server status (same in Chromium and Firefox). Unlock material must go.
+        wipeUnlockSecrets(unlockSecretsRef.current);
+        unlockSecretsRef.current = null;
+        setUnlockSecrets(null);
+        setEncryptedPrivateKeyPayload(null);
+        void clearExtensionSessionArea();
+        setScreen(blockedOrRejected);
         return;
       }
-      setTrust(snapshot);
       if (snapshot.status === "trusted") {
         // Trust recovered while already unlocked (offline unlock → server back).
         // Keep in-memory secrets (no second biometric / PIN) and remount vault data.
@@ -504,7 +571,7 @@ export function PopupApp() {
         setScreen("pending");
       }
     },
-    [t, tryRestoreUnlockSession, wipeLocalAndReset],
+    [tryRestoreUnlockSession],
   );
 
   const refreshTrust = useCallback(
@@ -576,6 +643,17 @@ export function PopupApp() {
     let cancelled = false;
     async function boot(): Promise<void> {
       void applyExtensionStoredTheme();
+      // Shared snapshot + brief retry covers the force-install managed-storage race.
+      const policy = await resolveManagedPolicySnapshot();
+      if (cancelled) return;
+      setManagedPolicy(policy);
+      const saasAllowed =
+        ENABLE_SAAS_SIGNIN_DEFAULT &&
+        isSaasHostAllowed({
+          policy,
+          isolatedBuild,
+          saasWebBaseUrl: OKKEY_SAAS_WEB_BASE_URL,
+        });
       const existingProfile = await readProfile();
       const existingSession = await readSession();
       const lastServer = await readLastServer();
@@ -583,13 +661,19 @@ export function PopupApp() {
       if (existingProfile) {
         setProfile(existingProfile);
         const mode: ExtensionHostMode =
-          !ENABLE_SAAS_SIGNIN || existingProfile.webBaseUrl !== OKKEY_SAAS_WEB_BASE_URL
+          !saasAllowed || existingProfile.webBaseUrl !== OKKEY_SAAS_WEB_BASE_URL
             ? "self-hosted"
             : "saas";
-        applyServerPreference(mode, existingProfile.webBaseUrl);
+        const preferred = resolvePreferredServerUrl({
+          policy,
+          uiWebBaseUrl: existingProfile.webBaseUrl,
+        });
+        applyServerPreference(mode === "saas" && !policy.serverUrl ? "saas" : "self-hosted", preferred);
+      } else if (policy.serverUrl) {
+        applyServerPreference("self-hosted", policy.serverUrl);
       } else if (lastServer) {
         const mode: ExtensionHostMode =
-          !ENABLE_SAAS_SIGNIN || lastServer.hostMode !== "saas" ? "self-hosted" : "saas";
+          !saasAllowed || lastServer.hostMode !== "saas" ? "self-hosted" : "saas";
         applyServerPreference(
           mode,
           mode === "self-hosted"
@@ -598,7 +682,7 @@ export function PopupApp() {
               : ""
             : OKKEY_SAAS_WEB_BASE_URL,
         );
-      } else if (!ENABLE_SAAS_SIGNIN) {
+      } else if (!saasAllowed) {
         applyServerPreference("self-hosted", "");
       }
       const cachedIdentity = await readAccountIdentity();
@@ -607,6 +691,17 @@ export function PopupApp() {
         setIdentity(cachedIdentity);
       }
       if (existingProfile && existingSession) {
+        // When deny-external is on, refuse to keep a profile outside the allowlist.
+        if (policy.denyExternalServerUrls) {
+          try {
+            assertServerUrlAllowedByManagedPolicy(existingProfile.webBaseUrl, policy);
+          } catch {
+            setSession(null);
+            applyServerPreference("self-hosted", policy.serverUrl ?? "");
+            setScreen("server");
+            return;
+          }
+        }
         setSession(existingSession);
         await refreshTrust(
           existingProfile.apiBaseUrl,
@@ -623,7 +718,15 @@ export function PopupApp() {
       // Do NOT clearExtensionUnlockSession or wipeUnlockSecrets on popup unmount —
       // closing the popup must leave the session in chrome.storage.session for restore.
     };
-  }, [applyServerPreference, refreshTrust]);
+  }, [applyServerPreference, isolatedBuild, refreshTrust]);
+
+  // Keep the server URL field in sync when enterprise policy arrives or is removed
+  // after the first open (Chrome force-install race / live policy updates).
+  useEffect(() => {
+    return subscribeManagedPolicy((policy) => {
+      void applyManagedPolicyToUi(policy);
+    });
+  }, [applyManagedPolicyToUi]);
 
   // Tell the background SW the popup is open (resets idle) / closed (starts idle or locks).
   useEffect(() => {
@@ -810,11 +913,24 @@ export function PopupApp() {
     setBusy(true);
     setError(null);
     try {
+      const policy = await resolveManagedPolicySnapshot();
+      setManagedPolicy(policy);
+      const saasAllowed =
+        ENABLE_SAAS_SIGNIN_DEFAULT &&
+        isSaasHostAllowed({
+          policy,
+          isolatedBuild,
+          saasWebBaseUrl: OKKEY_SAAS_WEB_BASE_URL,
+        });
       const effectiveHostMode: ExtensionHostMode =
-        ENABLE_SAAS_SIGNIN && hostMode === "saas" ? "saas" : "self-hosted";
-      const rawUrl =
-        effectiveHostMode === "saas" ? OKKEY_SAAS_WEB_BASE_URL : baseUrlInput;
+        saasAllowed && hostMode === "saas" && !policy.serverUrl ? "saas" : "self-hosted";
+      const rawUrl = resolvePreferredServerUrl({
+        policy,
+        uiWebBaseUrl:
+          effectiveHostMode === "saas" ? OKKEY_SAAS_WEB_BASE_URL : baseUrlInput,
+      });
       const webBaseUrl = normalizeWebBaseUrl(rawUrl);
+      assertServerUrlAllowedByManagedPolicy(webBaseUrl, policy);
       const apiBaseUrl = resolveApiBaseFromWebBase(webBaseUrl);
       // Reachability before PKCE / auth tab — avoids chrome-error:// and stuck signing-in.
       await probeWebBaseUrl(webBaseUrl);
@@ -1105,7 +1221,7 @@ export function PopupApp() {
             topRight={languageSelect}
           >
             <form className="flex w-full flex-col gap-4" onSubmit={(e) => void onSaveServerAndLogin(e)}>
-              {ENABLE_SAAS_SIGNIN ? (
+              {enableSaasSignin ? (
                 <div
                   className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-secondary/60 p-1"
                   role="tablist"
@@ -1159,7 +1275,7 @@ export function PopupApp() {
                 </div>
               ) : null}
 
-              {hostMode === "self-hosted" || !ENABLE_SAAS_SIGNIN ? (
+              {hostMode === "self-hosted" || !enableSaasSignin ? (
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-1.5">
                     <label className="text-xs font-medium text-muted-foreground" htmlFor="base-url">
@@ -1188,6 +1304,8 @@ export function PopupApp() {
                     placeholder="https://okkey.example.com"
                     autoComplete="off"
                     spellCheck={false}
+                    readOnly={serverUrlLockedByPolicy || undefined}
+                    aria-readonly={serverUrlLockedByPolicy || undefined}
                   />
                 </div>
               ) : null}
@@ -1339,21 +1457,56 @@ export function PopupApp() {
   }
 
   if (screen === "error") {
+    const deviceCheckFailed = trust?.status === "error" && !trust.needsRecovery;
     return (
       <PopupFrame>
-        <AuthShell compact logo={shellLogo} topRight={languageSelect}>
-          <Button
-            type="button"
-            className="w-full"
-            onClick={() => {
-              void (async () => {
-                await wipeLocalAndReset();
-                setError(null);
-              })();
-            }}
-          >
-            {t("auth.extension.signingInBack")}
-          </Button>
+        <AuthShell
+          compact
+          logo={shellLogo}
+          topRight={languageSelect}
+          title={deviceCheckFailed ? t("web.devicePending.errorTitle") : undefined}
+          description={deviceCheckFailed ? t("web.devicePending.errorBody") : undefined}
+        >
+          <div className="flex w-full flex-col gap-3">
+            {deviceCheckFailed && profile && session ? (
+              <Button
+                type="button"
+                className="w-full"
+                disabled={retrying}
+                aria-busy={retrying || undefined}
+                onClick={() => {
+                  void (async () => {
+                    setRetrying(true);
+                    try {
+                      await refreshTrust(
+                        profile.apiBaseUrl,
+                        session.access_token,
+                        session.user_id,
+                      );
+                    } finally {
+                      setRetrying(false);
+                    }
+                  })();
+                }}
+              >
+                {retrying ? <Spinner className="size-4" /> : null}
+                {t("web.devicePending.errorRetry")}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant={deviceCheckFailed ? "outline" : "default"}
+              className="w-full"
+              onClick={() => {
+                void (async () => {
+                  await wipeLocalAndReset();
+                  setError(null);
+                })();
+              }}
+            >
+              {t("auth.extension.signingInBack")}
+            </Button>
+          </div>
         </AuthShell>
       </PopupFrame>
     );

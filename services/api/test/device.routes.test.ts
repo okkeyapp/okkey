@@ -260,6 +260,7 @@ test("POST /devices/register returns 409 when trusted fingerprint keys differ", 
           "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
           409,
           "trusted device keys cannot be replaced",
+          { device_id: "d-existing" },
         );
       },
     }),
@@ -278,8 +279,12 @@ test("POST /devices/register returns 409 when trusted fingerprint keys differ", 
   });
 
   assert.equal(res.statusCode, 409);
-  const payload = JSON.parse(res.body) as { error: string };
+  const payload = JSON.parse(res.body) as {
+    error: string;
+    details?: Record<string, unknown>;
+  };
   assert.equal(payload.error, "DEVICE_FINGERPRINT_ALREADY_TRUSTED");
+  assert.deepEqual(payload.details, { device_id: "d-existing" });
   assert.equal(bound, false);
 });
 
@@ -334,7 +339,8 @@ test("POST /devices/register returns DEVICE_PENDING_LIMIT", async () => {
 });
 
 test("POST /devices/register forwards the caller token hash", async () => {
-  let seen: string | undefined;
+  let seenHash: string | undefined;
+  let seenSessionId: string | undefined;
   const res = await dispatch({
     method: "POST",
     url: "/devices/register",
@@ -348,7 +354,8 @@ test("POST /devices/register forwards the caller token hash", async () => {
     },
     deviceService: createDeviceServiceStub({
       registerDevice: async (_userId, _ip, input) => {
-        seen = input.preserveSessionTokenHash;
+        seenHash = input.preserveSessionTokenHash;
+        seenSessionId = input.creatingSessionId;
         return { deviceId: "d-pending", status: "pending_approval", created: true };
       },
     }),
@@ -358,11 +365,13 @@ test("POST /devices/register forwards the caller token hash", async () => {
         deviceId: null,
         scope: null,
         tokenHash: "hash:tok-register",
+        sessionId: "1000000000000000001",
       }),
     }),
   });
   assert.equal(res.statusCode, 200);
-  assert.equal(seen, "hash:tok-register");
+  assert.equal(seenHash, "hash:tok-register");
+  assert.equal(seenSessionId, "1000000000000000001");
 });
 
 test("POST /devices/:id/approve requires trusted approver headers", async () => {
@@ -778,11 +787,11 @@ test("POST /devices/:id/bind-session rejects non-string share proof fields", asy
   assert.equal(JSON.parse(publicKey.body).error, "DEVICE_BAD_REQUEST");
 });
 
-test("GET /devices hides other device ids from an unbound bearer session", async () => {
-  const fingerprint = "a".repeat(64);
+test("GET /devices returns no device rows for an unbound bearer even with a guessed fingerprint", async () => {
+  const fingerprint = "web_app-chrome-linux-unknown";
   const res = await dispatch({
     method: "GET",
-    url: `/devices?device_fingerprint=${fingerprint}`,
+    url: `/devices?device_fingerprint=${encodeURIComponent(fingerprint)}`,
     headers: { authorization: "Bearer tok-unbound" },
     sessionService: createSessionServiceStub({
       resolveAccessToken: async () => ({
@@ -801,11 +810,134 @@ test("GET /devices hides other device ids from an unbound bearer session", async
             deviceFingerprint: fingerprint,
             status: "trusted",
             platform: "web",
+            osName: "Linux",
+            osVersion: "unknown",
+            appVersion: "web",
+            clientType: "chrome",
+            userAgent: "Mozilla/5.0 Chrome",
+            ipAddress: "127.0.0.1",
+            country: "SG",
+            city: "Singapore",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: "2026-01-02T00:00:00.000Z",
+            approvedAt: "2026-01-01T00:00:00.000Z",
+            isCurrent: true,
+            approvalExpiresAt: null,
+            blockedUntil: null,
+          },
+          {
+            deviceId: "d-other",
+            deviceName: "Work laptop",
+            deviceFingerprint: "b".repeat(64),
+            status: "trusted",
+            platform: "web",
             osName: "macOS",
             osVersion: "14",
             appVersion: "web",
             clientType: "chrome",
             userAgent: "ua",
+            ipAddress: "10.0.0.8",
+            country: null,
+            city: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: null,
+            approvedAt: null,
+            isCurrent: false,
+            approvalExpiresAt: null,
+            blockedUntil: null,
+          },
+        ],
+        pending: [
+          {
+            deviceId: "d-pending",
+            deviceName: "Pending phone",
+            deviceFingerprint: fingerprint,
+            status: "pending_approval",
+            platform: "web",
+            osName: "Android",
+            osVersion: "14",
+            appVersion: "web",
+            clientType: "chrome",
+            userAgent: "ua",
+            ipAddress: "10.0.0.9",
+            country: null,
+            city: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: null,
+            approvedAt: null,
+            isCurrent: false,
+            approvalExpiresAt: "2026-01-01T01:00:00.000Z",
+            blockedUntil: null,
+          },
+        ],
+        blocked: [
+          {
+            deviceId: "d-blocked",
+            deviceName: "Blocked tablet",
+            deviceFingerprint: fingerprint,
+            status: "blocked",
+            platform: "web",
+            osName: "iOS",
+            osVersion: "17",
+            appVersion: "web",
+            clientType: "safari",
+            userAgent: "ua",
+            ipAddress: "10.0.0.10",
+            country: null,
+            city: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            lastSeenAt: null,
+            approvedAt: null,
+            isCurrent: false,
+            approvalExpiresAt: null,
+            blockedUntil: null,
+          },
+        ],
+      }),
+    }),
+  });
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as {
+    devices: unknown[];
+    pending: unknown[];
+    blocked: unknown[];
+  };
+  assert.deepEqual(payload.devices, []);
+  assert.deepEqual(payload.pending, []);
+  assert.deepEqual(payload.blocked, []);
+  assert.equal(res.body.includes("d-mine"), false);
+  assert.equal(res.body.includes("127.0.0.1"), false);
+  assert.equal(res.body.includes("Mozilla/5.0 Chrome"), false);
+});
+
+test("GET /devices for a trusted bound session still returns the full device list", async () => {
+  const fingerprint = "web_app-chrome-linux-unknown";
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices?device_fingerprint=${encodeURIComponent(fingerprint)}`,
+    headers: { authorization: "Bearer tok-bound" },
+    sessionService: createSessionServiceStub({
+      resolveAccessToken: async () => ({
+        userId: "u1",
+        deviceId: "d-mine",
+        scope: null,
+        tokenHash: "hash:tok-bound",
+      }),
+    }),
+    deviceService: createDeviceServiceStub({
+      listDevices: async () => ({
+        devices: [
+          {
+            deviceId: "d-mine",
+            deviceName: "This browser",
+            deviceFingerprint: fingerprint,
+            status: "trusted",
+            platform: "web",
+            osName: "Linux",
+            osVersion: "unknown",
+            appVersion: "web",
+            clientType: "chrome",
+            userAgent: "Mozilla/5.0 Chrome",
             ipAddress: "127.0.0.1",
             country: null,
             city: null,
@@ -847,7 +979,7 @@ test("GET /devices hides other device ids from an unbound bearer session", async
   const payload = JSON.parse(res.body) as { devices: Array<{ device_id: string }> };
   assert.deepEqual(
     payload.devices.map((device) => device.device_id),
-    ["d-mine"],
+    ["d-mine", "d-other"],
   );
 });
 
@@ -1196,13 +1328,22 @@ async function registerAndCapture(body: unknown): Promise<RegisterCapture> {
   const res = await dispatch({
     method: "POST",
     url: "/devices/register",
-    headers: { "x-user-id": "u1" },
+    headers: { "x-user-id": "u1", authorization: "Bearer tok-capture" },
     body,
     deviceService: createDeviceServiceStub({
       registerDevice: async (_userId, _ip, received) => {
         input = received;
         return { deviceId: "d1", status: "pending_approval" };
       },
+    }),
+    sessionService: createSessionServiceStub({
+      resolveAccessToken: async () => ({
+        userId: "u1",
+        deviceId: null,
+        scope: null,
+        tokenHash: "hash:tok-capture",
+        sessionId: "1000000000000000001",
+      }),
     }),
   });
   return {
@@ -1296,7 +1437,7 @@ test("POST /devices/register keeps recovery_pending true, false, and omitted beh
     metadata: { claim_after_recovery: true, recovery_pending: true },
   });
   assert.equal(claimWithoutProof.statusCode, 403);
-  assert.equal(claimWithoutProof.payload.error, "RECOVERY_CLAIM_REQUIRES_PROVED_DEVICE");
+  assert.equal(claimWithoutProof.payload.error, "RECOVERY_PROOF_REQUIRED");
   assert.equal(claimWithoutProof.input, undefined);
 
   let provedInput: RegisterDeviceInput | undefined;
@@ -1458,4 +1599,61 @@ test("POST /devices/:id/block rejects the removed 1w duration", async () => {
   assert.equal(res.statusCode, 400);
   const payload = JSON.parse(res.body) as { message?: string };
   assert.match(payload.message ?? "", /1h, 1d, forever/);
+});
+
+test("GET /devices/:id/share-delivery returns 200 with null when nothing is waiting", async () => {
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices/${DEVICE_A}/share-delivery`,
+    headers: { "x-user-id": "u1", "x-device-id": DEVICE_A },
+    deviceService: createDeviceServiceStub({
+      readShareDelivery: async () => null,
+    }),
+  });
+
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as {
+    share_delivery_envelope: string | null;
+    expires_at: string | null;
+  };
+  assert.equal(payload.share_delivery_envelope, null);
+  assert.equal(payload.expires_at, null);
+});
+
+test("GET /devices/:id/share-delivery returns the envelope when present", async () => {
+  const envelope = Buffer.from("sealed-share");
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices/${DEVICE_A}/share-delivery`,
+    headers: { "x-user-id": "u1", "x-device-id": DEVICE_A },
+    deviceService: createDeviceServiceStub({
+      readShareDelivery: async () => ({
+        envelope: Uint8Array.from(envelope),
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      }),
+    }),
+  });
+
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as {
+    share_delivery_envelope: string | null;
+    expires_at: string | null;
+  };
+  assert.equal(payload.share_delivery_envelope, envelope.toString("base64"));
+  assert.equal(payload.expires_at, "2099-01-01T00:00:00.000Z");
+});
+
+test("GET /devices/:id/share-delivery rejects a different caller device", async () => {
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices/${DEVICE_A}/share-delivery`,
+    headers: { "x-user-id": "u1", "x-device-id": DEVICE_B },
+    deviceService: createDeviceServiceStub({
+      readShareDelivery: async () => null,
+    }),
+  });
+
+  assert.equal(res.statusCode, 403);
+  const payload = JSON.parse(res.body) as { error: string };
+  assert.equal(payload.error, "DEVICE_SHARE_DELIVERY_FORBIDDEN");
 });

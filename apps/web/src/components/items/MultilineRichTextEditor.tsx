@@ -2,7 +2,7 @@ import Highlight from "@tiptap/extension-highlight";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
-import { posToDOMRect, type JSONContent } from "@tiptap/core";
+import { posToDOMRect } from "@tiptap/core";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import StarterKit from "@tiptap/starter-kit";
@@ -23,6 +23,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Markdown } from "tiptap-markdown";
 
 import { Button, cn } from "@okkey/ui";
+
+import { encodeMarkdownBlankLines } from "./multilineRichTextMarkdown";
+import { serializeMultilineRichTextMarkdown } from "./multilineRichTextSerialize";
+
+export {
+  encodeMarkdownBlankLines,
+  normalizeSerializedMarkdown,
+} from "./multilineRichTextMarkdown";
+export { serializeMultilineRichTextMarkdown } from "./multilineRichTextSerialize";
 
 /** Persist highlight as `==text==` and restore via `<mark>` before TipTap DOM parse. */
 const MarkdownHighlight = Highlight.extend({
@@ -68,69 +77,6 @@ export type MultilineRichTextEditorProps = {
 };
 
 type BlockStyle = "paragraph" | "h1" | "h2" | "h3";
-
-/** Invisible placeholder so empty paragraphs survive markdown round-trips. */
-const EMPTY_PARAGRAPH_MARK = "\u00a0";
-
-type MarkdownStorage = {
-  getMarkdown?: () => string;
-  serializer?: { serialize: (content: unknown) => string };
-};
-
-function isEmptyParagraphText(text: string): boolean {
-  return text.length === 0 || text === EMPTY_PARAGRAPH_MARK || text === "\u00A0";
-}
-
-/**
- * Turn runs of blank lines into nbsp-only paragraphs so markdown parsers
- * do not collapse consecutive empty blocks.
- */
-export function encodeMarkdownBlankLines(markdown: string): string {
-  if (!markdown) {
-    return markdown;
-  }
-  return markdown.replace(/\n{2,}/g, (match) => {
-    const emptyCount = match.length - 2;
-    if (emptyCount <= 0) {
-      return "\n\n";
-    }
-    const empties = Array.from({ length: emptyCount }, () => EMPTY_PARAGRAPH_MARK).join("\n\n");
-    return `\n\n${empties}\n\n`;
-  });
-}
-
-function patchEmptyParagraphsInJson(node: JSONContent): JSONContent {
-  if (node.type === "paragraph") {
-    const text = (node.content ?? []).map((child) => (child.text ?? "")).join("");
-    if (!node.content || node.content.length === 0 || isEmptyParagraphText(text)) {
-      return {
-        type: "paragraph",
-        content: [{ type: "text", text: EMPTY_PARAGRAPH_MARK }],
-      };
-    }
-  }
-  if (!node.content) {
-    return node;
-  }
-  return {
-    ...node,
-    content: node.content.map(patchEmptyParagraphsInJson),
-  };
-}
-
-function readMarkdown(editor: Editor): string {
-  const storage = editor.storage as { markdown?: MarkdownStorage };
-  const patched = patchEmptyParagraphsInJson(editor.getJSON());
-  try {
-    const doc = editor.schema.nodeFromJSON(patched);
-    if (storage.markdown?.serializer?.serialize) {
-      return storage.markdown.serializer.serialize(doc);
-    }
-  } catch {
-    // Fall through to default getMarkdown.
-  }
-  return storage.markdown?.getMarkdown?.() ?? editor.getText();
-}
 
 function blockStyleLabel(style: BlockStyle): string {
   switch (style) {
@@ -522,25 +468,27 @@ export function MultilineRichTextEditor({
         class: cn(
           "min-h-10 w-full min-w-0 outline-none",
           "prose-sm max-w-none text-base leading-5 text-foreground md:text-sm",
-          "[&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0",
+          "[&_p]:my-2",
           "[&_p:empty]:min-h-5",
-          "[&_h1]:mb-1 [&_h1]:mt-2 [&_h1]:text-[20px] [&_h1]:font-semibold [&_h1]:leading-6",
-          "[&_h2]:mb-1 [&_h2]:mt-2 [&_h2]:text-[17px] [&_h2]:font-semibold [&_h2]:leading-[22px]",
-          "[&_h3]:mb-1 [&_h3]:mt-2 [&_h3]:text-[15px] [&_h3]:font-semibold [&_h3]:leading-5",
-          "[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5",
-          "[&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5",
-          "[&_blockquote]:my-1 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground",
-          "[&_pre]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:p-2 [&_pre]:font-mono [&_pre]:text-xs",
+          "[&_h1]:mb-2 [&_h1]:mt-5 [&_h1]:text-[20px] [&_h1]:font-semibold [&_h1]:leading-6",
+          "[&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-[17px] [&_h2]:font-semibold [&_h2]:leading-[22px]",
+          "[&_h3]:mb-1.5 [&_h3]:mt-4 [&_h3]:text-[15px] [&_h3]:font-semibold [&_h3]:leading-5",
+          "[&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5",
+          "[&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5",
+          "[&_li]:my-1 [&_li_p]:my-0",
+          "[&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground",
+          "[&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:p-2 [&_pre]:font-mono [&_pre]:text-xs",
           "[&_code]:rounded [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs",
           "[&_pre_code]:bg-transparent [&_pre_code]:p-0",
           "[&_a]:cursor-text [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2",
           "[&_mark]:rounded-sm [&_mark]:bg-primary [&_mark]:px-0.5 [&_mark]:text-primary-foreground",
+          "[&>:first-child]:mt-0 [&>:last-child]:mb-0",
           "[&_.is-editor-empty:first-child::before]:pointer-events-none [&_.is-editor-empty:first-child::before]:float-left [&_.is-editor-empty:first-child::before]:h-0 [&_.is-editor-empty:first-child::before]:text-muted-foreground [&_.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]",
         ),
       },
     },
     onUpdate: ({ editor: current }) => {
-      const markdown = readMarkdown(current);
+      const markdown = serializeMultilineRichTextMarkdown(current);
       lastEmittedRef.current = markdown;
       onChangeRef.current(markdown);
     },

@@ -42,8 +42,12 @@ test("hybrid api round-trip and envelope decode", () => {
     aad,
     plaintext,
   );
+  const cfg = getHybridEnvelopeConfig();
   const parsed = decodeHybridEnvelope(envelope);
-  assert.equal(parsed.header.version, getHybridEnvelopeConfig().version);
+  assert.equal(parsed.header.version, cfg.version);
+  assert.equal(parsed.header.kdfId, cfg.kdfId);
+  assert.equal(cfg.kdfId, 2);
+  assert.equal(cfg.legacyKdfId, 1);
   assert.equal(parsed.eccEphemeralPublicKey.length, 32);
   assert.equal(parsed.pqCiphertext.length, 1088);
 

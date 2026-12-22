@@ -1,9 +1,11 @@
 import { randomUUID, timingSafeEqual, createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
 import { isSystemUpdateError, SystemUpdateError } from "../system-updates/errors.ts";
 import {
   BUNDLE_MAX_DOCUMENT_BYTES,
+  airgapZipLimits,
   isOfflineBundleDocument,
   verifyOfflineBundle,
   type VerifiedOfflineBundle,
@@ -11,16 +13,20 @@ import {
 import {
   claimedPackageComponent,
   normalizePublicKey,
-  takeRegistryCredentials,
+  takeRegistryAuth,
   verifyOfflinePackage,
   type OfflinePackagePayload,
   type RegistryPullCredentials,
 } from "../system-updates/package-format.ts";
 import type { UpdateComponentResult, UpdateJob } from "../system-updates/service.ts";
+import { streamRequestBodyToTempFile } from "../system-updates/stream-archive-upload.ts";
 import { applyVerifiedCorePackage, nodeEnvFileEngine, type UpdateApplyEngine } from "./apply.ts";
 import { applyVerifiedOfflineBundle } from "./bundle-apply.ts";
 import type { CosignRunner, VerifiedImageDigests } from "./cosign-verify.ts";
 import { applyVerifiedEnterprisePackage } from "./enterprise-apply.ts";
+import { sanitizeUserFacingJobMessage } from "./job-errors.ts";
+import { LICENSE_KEY_ENV } from "./license-registry-token.ts";
+import { createUpdateAgentLogger, type UpdateAgentLogger } from "./log.ts";
 import { credentialSecrets, scrubSecrets } from "./registry-auth.ts";
 
 export type UpdateAgentOptions = {
@@ -43,6 +49,8 @@ export type UpdateAgentOptions = {
   runCosign?: CosignRunner;
   /** Test hook: supply already-verified digest refs (skips cosign). */
   verifiedDigests?: VerifiedImageDigests;
+  /** Structured stdout logger for apply/rollback stages. */
+  logger?: UpdateAgentLogger;
 };
 
 type StoredJob = UpdateJob & { rollbackStarted?: boolean };
@@ -52,8 +60,9 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
   let active = false;
   const verify = options.verify ?? verifyOfflinePackage;
   const engine = nodeEnvFileEngine(options.engine);
+  const baseLog = options.logger ?? createUpdateAgentLogger();
 
-  async function readBody(req: IncomingMessage): Promise<unknown> {
+  async function readJsonBody(req: IncomingMessage): Promise<unknown> {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req) {
@@ -74,19 +83,42 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     }
   }
 
-  async function execute(job: StoredJob, document: unknown): Promise<void> {
+  async function readZipBody(req: IncomingMessage): Promise<Buffer> {
+    const staged = await streamRequestBodyToTempFile(req, {
+      maxBytes: airgapZipLimits().maxArchiveBytes,
+    });
+    try {
+      return await readFile(staged.path);
+    } finally {
+      await staged.cleanup();
+    }
+  }
+
+  function isZipContentType(req: IncomingMessage): boolean {
+    const value = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    return (
+      value === "application/zip" ||
+      value === "application/octet-stream" ||
+      value === "application/x-zip-compressed"
+    );
+  }
+
+  async function execute(job: StoredJob, document: unknown, bundleZip?: Buffer): Promise<void> {
     job.status = "verifying";
     job.progress = 15;
     let registryCredentials: RegistryPullCredentials | undefined;
+    let registryAccess: { registry: string; tokenUrl: string } | undefined;
     try {
-      registryCredentials = takeRegistryCredentials(document);
+      const auth = takeRegistryAuth(document);
+      registryCredentials = auth.credentials;
+      registryAccess = auth.access;
     } catch (error) {
       fail(job, error, "PACKAGE_INVALID");
       return;
     }
-    const secrets = credentialSecrets(registryCredentials);
-    if (isOfflineBundleDocument(document)) {
-      await executeBundle(job, document);
+    let secrets = credentialSecrets(registryCredentials);
+    if (bundleZip || isOfflineBundleDocument(document)) {
+      await executeBundle(job, bundleZip ?? document, bundleZip);
       return;
     }
     const claimed = claimedPackageComponent(document);
@@ -116,8 +148,16 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     job.toVersion = payload.version;
     job.status = "applying";
     job.progress = 60;
+    const log = baseLog.withSecrets(secrets);
+    log.log("job_start", "update job started", {
+      jobId: job.id,
+      component: payload.component,
+      fromVersion: payload.fromVersion,
+      toVersion: payload.version,
+    });
     try {
       if (payload.component === "enterprise") {
+        secrets = credentialSecrets(registryCredentials);
         await applyVerifiedEnterprisePackage({
           payload,
           engine,
@@ -126,8 +166,11 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           isolated: options.isolated,
           coreVersionHint: options.coreVersion ?? "",
           registryCredentials,
+          registryAccess,
+          allowedRegistry: registryAccess?.registry ?? registryCredentials?.server,
           runCosign: options.runCosign,
           verifiedDigests: options.verifiedDigests,
+          logger: log.withSecrets(secrets),
         });
       } else {
         await applyVerifiedCorePackage({
@@ -139,16 +182,22 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           registryCredentials,
           runCosign: options.runCosign,
           verifiedDigests: options.verifiedDigests,
+          logger: log,
         });
       }
       job.status = "succeeded";
       job.progress = 100;
+      log.log("success", "update job succeeded", {
+        jobId: job.id,
+        component: payload.component,
+        toVersion: payload.version,
+      });
     } catch (error) {
-      fail(job, error, "APPLY_FAILED", secrets);
+      fail(job, error, "APPLY_FAILED", secrets, log);
     }
   }
 
-  async function executeBundle(job: StoredJob, document: unknown): Promise<void> {
+  async function executeBundle(job: StoredJob, document: unknown, bundleZip?: Buffer): Promise<void> {
     if (!normalizePublicKey(options.publicKeyPem)) {
       fail(
         job,
@@ -173,10 +222,14 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     }
     let bundle: VerifiedOfflineBundle;
     try {
-      bundle = verifyOfflineBundle(document, {
-        corePublicKeyPem: options.publicKeyPem,
-        enterprisePublicKeyPem: options.enterprisePublicKeyPem ?? "",
-      });
+      bundle = verifyOfflineBundle(
+        bundleZip ?? document,
+        {
+          corePublicKeyPem: options.publicKeyPem,
+          enterprisePublicKeyPem: options.enterprisePublicKeyPem ?? "",
+        },
+        bundleZip ? airgapZipLimits() : undefined,
+      );
     } catch (error) {
       fail(job, error, "VERIFICATION_INTERRUPTED");
       return;
@@ -201,6 +254,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
         coreVersionHint: options.coreVersion ?? "",
         runCosign: options.runCosign,
         verifiedDigests: options.verifiedDigests,
+        bundleZip,
       });
       report[0] = { component: "okkey", version: bundle.core.version, applied: true };
       report[1] = { component: "enterprise", version: bundle.enterprise.version, applied: true };
@@ -227,19 +281,55 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     }
   }
 
-  function fail(job: StoredJob, error: unknown, fallback: string, secrets: readonly string[] = []): void {
+  function fail(
+    job: StoredJob,
+    error: unknown,
+    fallback: string,
+    secrets: readonly string[] = [],
+    log: UpdateAgentLogger = baseLog,
+  ): void {
     job.status = "failed";
+    const redacted = [...secrets, ...licenseKeySecrets()];
+    const safeLog = log.withSecrets(redacted);
     if (isSystemUpdateError(error)) {
       job.errorCode = error.code;
-      job.errorMessage = scrubSecrets(error.message, secrets);
+      job.errorMessage = sanitizeUserFacingJobMessage(scrubSecrets(error.message, redacted));
+      if (error.stage) {
+        job.errorStage = error.stage;
+      }
+      safeLog.log(
+        "failure",
+        "update job failed",
+        {
+          jobId: job.id,
+          component: job.component,
+          errorCode: job.errorCode,
+          errorStage: job.errorStage,
+          errorMessage: job.errorMessage,
+        },
+        "error",
+      );
       return;
     }
     job.errorCode = fallback;
-    job.errorMessage = scrubSecrets(
-      error instanceof Error
-        ? error.message
-        : "Verification or apply failed. The previous version was kept",
-      secrets,
+    job.errorMessage = sanitizeUserFacingJobMessage(
+      scrubSecrets(
+        error instanceof Error
+          ? error.message
+          : "Verification or apply failed. The previous version was kept",
+        redacted,
+      ),
+    );
+    safeLog.log(
+      "failure",
+      "update job failed",
+      {
+        jobId: job.id,
+        component: job.component,
+        errorCode: job.errorCode,
+        errorMessage: job.errorMessage,
+      },
+      "error",
     );
   }
 
@@ -258,7 +348,14 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           });
           return;
         }
-        const document = await readBody(req);
+        let document: unknown;
+        let bundleZip: Buffer | undefined;
+        if (isZipContentType(req)) {
+          bundleZip = await readZipBody(req);
+          document = bundleZip;
+        } else {
+          document = await readJsonBody(req);
+        }
         const job: StoredJob = {
           id: randomUUID(),
           status: "verifying",
@@ -269,7 +366,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
         };
         jobs.set(job.id, job);
         active = true;
-        void execute(job, document).finally(() => {
+        void execute(job, document, bundleZip).finally(() => {
           active = false;
         });
         send(res, 202, { job: publicJob(job) });
@@ -325,7 +422,13 @@ function publicJob(job: StoredJob): UpdateJob {
     component: job.component,
     fromVersion: job.fromVersion,
     toVersion: job.toVersion,
-    ...(job.errorCode ? { errorCode: job.errorCode, errorMessage: job.errorMessage } : {}),
+    ...(job.errorCode
+      ? {
+          errorCode: job.errorCode,
+          errorMessage: job.errorMessage,
+          ...(job.errorStage ? { errorStage: job.errorStage } : {}),
+        }
+      : {}),
     ...(job.components ? { components: job.components } : {}),
     ...(result ? { result } : {}),
   };
@@ -376,4 +479,10 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.end(JSON.stringify(body));
+}
+
+/** License key material that must never appear in job errors or logs. */
+function licenseKeySecrets(env: NodeJS.ProcessEnv = process.env): string[] {
+  const key = (env[LICENSE_KEY_ENV] ?? "").trim();
+  return key.length >= 6 ? [key] : [];
 }
