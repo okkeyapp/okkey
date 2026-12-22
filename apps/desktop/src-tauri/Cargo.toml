@@ -17,7 +17,7 @@ name = "okkey_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "=2.4.1", features = [] }
+tauri-build = { version = "=2.6.3", features = [] }
 # Keep the build-time Tauri graph on the repo rust-toolchain (1.86.0).
 tauri-codegen = { version = "=2.6.3", default-features = false }
 tauri-macros = { version = "=2.6.3", default-features = false }
