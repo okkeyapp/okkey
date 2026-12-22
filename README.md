@@ -16,6 +16,12 @@ The web app is available in English, Russian, German, French, Spanish, Brazilian
 
 The account vault key is the XOR of three 32-byte shares: a server share stored on the server, a device share, and a password share derived from the master password with Argon2id. Since 1.0.0-beta.3, the device share is stored on the server only as a hybrid envelope (X25519 + ML-KEM-768) for a key that stays on the device. The master password never leaves the device. A leak of the server database or a server backup is not enough to brute-force the master password offline. This does not protect against a fully compromised server that serves a substituted web client, or against malware on the device.
 
+## Try the public demo
+
+Try the Okkey web app without creating an account at [https://demo.okkey.io/](https://demo.okkey.io/). On the sign-in page, the demo email and master password are already filled in - just click Sign in.
+
+Do not enter real passwords or personal secrets. The public demo is a shared sandbox.
+
 ## Quick start
 
 You need Docker Engine 28.0 or newer, the Docker Compose plugin, and [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) on your `PATH`. Full steps are in [docs/install.md](docs/install.md).
