@@ -744,6 +744,24 @@ describe("system update popup", () => {
     ).toBeNull();
   });
 
+  it("maps signing key rotation and revocation error codes to EN and RU messages", () => {
+    const codes = [
+      "TRUST_KEY_UNKNOWN",
+      "TRUST_KEY_INVALID",
+      "KEY_REVOKED",
+      "TRUST_STATE_INVALID",
+      "TRUST_STATE_WRITE_FAILED",
+    ] as const;
+    for (const code of codes) {
+      for (const locale of ["en", "ru"] as const) {
+        const message = formatWebMessage(locale, `web.systemUpdate.error.${code}`);
+        expect(message).not.toBe(`web.systemUpdate.error.${code}`);
+        expect(message.length).toBeGreaterThan(10);
+      }
+    }
+    expect(formatWebMessage("en", "web.systemUpdate.error.TRUST_KEY_UNKNOWN")).toMatch(/rollover/);
+  });
+
   it("maps specific feed check and apply error codes to EN and RU messages", () => {
     const codes = [
       "FEED_UNAUTHORIZED",

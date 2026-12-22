@@ -268,6 +268,16 @@ services:
       # Empty uses the built-in default core-release public key in the agent image.
       OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY:-}
+      # Optional extra trusted key slots (up to 3 per channel) and local revocations.
+      OKKEY_UPDATE_TRUSTED_PUBLIC_KEY_2: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY_2:-}
+      OKKEY_UPDATE_TRUSTED_PUBLIC_KEY_3: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY_3:-}
+      OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY_2: ${OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY_2:-}
+      OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY_3: ${OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY_3:-}
+      OKKEY_UPDATE_REVOKED_KEY_IDS: ${OKKEY_UPDATE_REVOKED_KEY_IDS:-}
+      OKKEY_UPDATE_ENTERPRISE_REVOKED_KEY_IDS: ${OKKEY_UPDATE_ENTERPRISE_REVOKED_KEY_IDS:-}
+      # Keys added by signed rollover and keys revoked by signed statements.
+      # Empty uses /okkey/update-trust-state.json on the install mount.
+      OKKEY_UPDATE_TRUST_STATE_FILE: ${OKKEY_UPDATE_TRUST_STATE_FILE:-}
       OKKEY_VERSION: ${OKKEY_IMAGE_TAG:-1.0.0-beta.5}
       OKKEY_UPDATE_ISOLATED: ${OKKEY_UPDATE_ISOLATED:-false}
       # Optional. Exchanges for a short-lived enterprise registry pull token. Leave empty for FREE.

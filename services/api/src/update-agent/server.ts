@@ -12,12 +12,24 @@ import {
 } from "../system-updates/offline-bundle.ts";
 import {
   claimedPackageComponent,
-  normalizePublicKey,
+  takeKeyStatements,
   takeRegistryAuth,
+  UPDATE_KEY_CHANNELS,
   verifyOfflinePackage,
   type OfflinePackagePayload,
   type RegistryPullCredentials,
+  type SignedKeyStatement,
+  type UpdateKeyChannel,
 } from "../system-updates/package-format.ts";
+import {
+  applyKeyStatements,
+  describeKeyring,
+  describeRejectedStatements,
+  keyringFromPublicKeys,
+  keyringWithState,
+  type KeyStatementOutcome,
+  type UpdateKeyring,
+} from "../system-updates/update-keyring.ts";
 import type { UpdateComponentResult, UpdateJob } from "../system-updates/service.ts";
 import { streamRequestBodyToTempFile } from "../system-updates/stream-archive-upload.ts";
 import { applyVerifiedCorePackage, nodeEnvFileEngine, type UpdateApplyEngine } from "./apply.ts";
@@ -28,13 +40,26 @@ import { sanitizeUserFacingJobMessage } from "./job-errors.ts";
 import { LICENSE_KEY_ENV } from "./license-registry-token.ts";
 import { createUpdateAgentLogger, type UpdateAgentLogger } from "./log.ts";
 import { credentialSecrets, scrubSecrets } from "./registry-auth.ts";
+import { memoryTrustStore, mergeChannelState, type TrustState, type TrustStore } from "./trust-store.ts";
 
 export type UpdateAgentOptions = {
   token: string;
-  /** Trusted public key for core (`okkey`) packages. */
+  /** Trusted public key for core (`okkey`) packages. Ignored when `coreKeyring` is set. */
   publicKeyPem: string;
-  /** Trusted public key for enterprise packages. Core packages are never checked with this key. */
+  /**
+   * Trusted public key for enterprise packages. Core packages are never checked with this key.
+   * Ignored when `enterpriseKeyring` is set.
+   */
   enterprisePublicKeyPem?: string;
+  /** Configured core key set (up to 3 slots plus local revocations). */
+  coreKeyring?: UpdateKeyring;
+  /** Configured enterprise key set. Independent from the core set. */
+  enterpriseKeyring?: UpdateKeyring;
+  /**
+   * Persists keys added by signed rollover and keys revoked by signed statements.
+   * Defaults to memory (kept for the life of the agent process).
+   */
+  trustStore?: TrustStore;
   /** Fallback core version when the api container and env file do not name one. */
   coreVersion?: string;
   isolated: boolean;
@@ -61,6 +86,72 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
   const verify = options.verify ?? verifyOfflinePackage;
   const engine = nodeEnvFileEngine(options.engine);
   const baseLog = options.logger ?? createUpdateAgentLogger();
+  const trustStore = options.trustStore ?? memoryTrustStore();
+  const configuredKeyrings: Record<UpdateKeyChannel, UpdateKeyring> = {
+    core: options.coreKeyring ?? singleKeyring("core", options.publicKeyPem),
+    enterprise: options.enterpriseKeyring ?? singleKeyring("enterprise", options.enterprisePublicKeyPem ?? ""),
+  };
+
+  /** Configured keys plus persisted rollover / revocation state, before new statements. */
+  function currentKeyring(channel: UpdateKeyChannel): UpdateKeyring {
+    return keyringWithState(configuredKeyrings[channel], trustStore.read()[channel]);
+  }
+
+  /**
+   * Apply signed key statements to both channels, persist any change, and return
+   * the key sets to verify with. Revocations are saved before any package check.
+   */
+  function prepareTrust(
+    statements: readonly SignedKeyStatement[],
+    log: UpdateAgentLogger,
+  ): Record<UpdateKeyChannel, UpdateKeyring> & { rejected: string } {
+    const state = trustStore.read();
+    const next: TrustState = { ...state };
+    const outcomes: KeyStatementOutcome[] = [];
+    let changed = false;
+    const keyrings = {} as Record<UpdateKeyChannel, UpdateKeyring>;
+    for (const channel of UPDATE_KEY_CHANNELS) {
+      const result = applyKeyStatements(
+        keyringWithState(configuredKeyrings[channel], state[channel]),
+        statements,
+      );
+      const merged = mergeChannelState(state[channel], result);
+      next[channel] = merged.state;
+      changed ||= merged.changed;
+      keyrings[channel] = result.keyring;
+      outcomes.push(...result.outcomes);
+      for (const notice of result.keyring.notices) {
+        log.log("trust_update", "update signing key notice", { channel, notice }, "warn");
+      }
+    }
+    if (changed) {
+      trustStore.write(next);
+    }
+    for (const outcome of outcomes) {
+      log.log(
+        "trust_update",
+        `key statement ${outcome.status}`,
+        {
+          channel: outcome.channel,
+          action: outcome.action,
+          keyId: outcome.keyId,
+          signerKeyId: outcome.signerKeyId,
+          status: outcome.status,
+          ...(outcome.reason ? { reason: outcome.reason } : {}),
+        },
+        outcome.status === "rejected" ? "warn" : "info",
+      );
+    }
+    if (changed) {
+      for (const channel of UPDATE_KEY_CHANNELS) {
+        log.log("trust_update", "update signing keys changed", {
+          channel,
+          keys: describeKeyring(keyrings[channel]),
+        });
+      }
+    }
+    return { ...keyrings, rejected: describeRejectedStatements(outcomes) };
+  }
 
   async function readJsonBody(req: IncomingMessage): Promise<unknown> {
     const chunks: Buffer[] = [];
@@ -116,18 +207,27 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
       fail(job, error, "PACKAGE_INVALID");
       return;
     }
+    let keyStatements: SignedKeyStatement[];
+    try {
+      keyStatements = bundleZip ? [] : takeKeyStatements(document);
+    } catch (error) {
+      fail(job, error, "PACKAGE_INVALID");
+      return;
+    }
     let secrets = credentialSecrets(registryCredentials);
     if (bundleZip || isOfflineBundleDocument(document)) {
-      await executeBundle(job, bundleZip ?? document, bundleZip);
+      await executeBundle(job, bundleZip ?? document, keyStatements, bundleZip);
       return;
     }
     const claimed = claimedPackageComponent(document);
     let payload: OfflinePackagePayload;
+    let rejectedStatements = "";
     try {
-      const publicKey =
-        claimed === "enterprise" ? (options.enterprisePublicKeyPem ?? "") : options.publicKeyPem;
-      payload = verify(document, publicKey).payload;
-    } catch (error) {
+      const trust = prepareTrust(keyStatements, baseLog);
+      rejectedStatements = trust.rejected;
+      payload = verify(document, claimed === "enterprise" ? trust.enterprise : trust.core).payload;
+    } catch (rawError) {
+      const error = withRejectedStatements(rawError, rejectedStatements);
       if (claimed === "enterprise" && isSystemUpdateError(error) && error.code === "TRUST_KEY_MISSING") {
         fail(
           job,
@@ -136,6 +236,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
             "TRUST_KEY_MISSING",
             "No trusted enterprise public key is configured, so the package was not applied",
           ),
+          "TRUST_KEY_MISSING",
           secrets,
         );
         return;
@@ -197,8 +298,20 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
     }
   }
 
-  async function executeBundle(job: StoredJob, document: unknown, bundleZip?: Buffer): Promise<void> {
-    if (!normalizePublicKey(options.publicKeyPem)) {
+  async function executeBundle(
+    job: StoredJob,
+    document: unknown,
+    keyStatements: readonly SignedKeyStatement[],
+    bundleZip?: Buffer,
+  ): Promise<void> {
+    let current: Record<UpdateKeyChannel, UpdateKeyring>;
+    try {
+      current = { core: currentKeyring("core"), enterprise: currentKeyring("enterprise") };
+    } catch (error) {
+      fail(job, error, "VERIFICATION_INTERRUPTED");
+      return;
+    }
+    if (current.core.trusted.length === 0 && current.core.problems.length === 0) {
       fail(
         job,
         new SystemUpdateError(
@@ -206,10 +319,11 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           "TRUST_KEY_MISSING",
           "No trusted core public key is configured, so the bundle was not applied",
         ),
+        "TRUST_KEY_MISSING",
       );
       return;
     }
-    if (!normalizePublicKey(options.enterprisePublicKeyPem ?? "")) {
+    if (current.enterprise.trusted.length === 0 && current.enterprise.problems.length === 0) {
       fail(
         job,
         new SystemUpdateError(
@@ -217,21 +331,24 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           "TRUST_KEY_MISSING",
           "No trusted enterprise public key is configured, so the bundle was not applied",
         ),
+        "TRUST_KEY_MISSING",
       );
       return;
     }
     let bundle: VerifiedOfflineBundle;
+    let rejectedStatements = "";
     try {
       bundle = verifyOfflineBundle(
         bundleZip ?? document,
-        {
-          corePublicKeyPem: options.publicKeyPem,
-          enterprisePublicKeyPem: options.enterprisePublicKeyPem ?? "",
+        (bundleStatements) => {
+          const trust = prepareTrust([...keyStatements, ...bundleStatements], baseLog);
+          rejectedStatements = trust.rejected;
+          return { corePublicKeyPem: trust.core, enterprisePublicKeyPem: trust.enterprise };
         },
         bundleZip ? airgapZipLimits() : undefined,
       );
     } catch (error) {
-      fail(job, error, "VERIFICATION_INTERRUPTED");
+      fail(job, withRejectedStatements(error, rejectedStatements), "VERIFICATION_INTERRUPTED");
       return;
     }
     const report: UpdateComponentResult[] = [
@@ -277,6 +394,7 @@ export function createUpdateAgent(options: UpdateAgentOptions) {
           isSystemUpdateError(error) ? error.code : "APPLY_FAILED",
           clear ? reason : `Nothing was applied. ${reason}`,
         ),
+        "APPLY_FAILED",
       );
     }
   }
@@ -411,6 +529,36 @@ export function startUpdateAgentServer(options: UpdateAgentOptions & { port: num
   });
   server.listen(options.port);
   return server;
+}
+
+function singleKeyring(channel: UpdateKeyChannel, publicKeyPem: string): UpdateKeyring {
+  try {
+    return keyringFromPublicKeys(channel, [publicKeyPem]);
+  } catch (error) {
+    const keyring = keyringFromPublicKeys(channel, []);
+    keyring.problems.push(error instanceof Error ? error.message : "trusted public key is invalid");
+    return keyring;
+  }
+}
+
+const TRUST_FAILURE_CODES = new Set([
+  "TRUST_KEY_UNKNOWN",
+  "TRUST_KEY_MISSING",
+  "SIGNATURE_INVALID",
+  "KEY_REVOKED",
+]);
+
+/** Explain rejected rollover / revocation statements when the package check then fails. */
+function withRejectedStatements(error: unknown, rejected: string): unknown {
+  if (!rejected || !isSystemUpdateError(error) || !TRUST_FAILURE_CODES.has(error.code)) {
+    return error;
+  }
+  return new SystemUpdateError(
+    error.statusCode,
+    error.code,
+    `${error.message.replace(/\.$/, "")}. Key statements not applied: ${rejected}`,
+    error.stage,
+  );
 }
 
 function publicJob(job: StoredJob): UpdateJob {

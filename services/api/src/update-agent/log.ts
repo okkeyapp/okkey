@@ -6,6 +6,7 @@ export type UpdateAgentStage =
   | "job_start"
   | "download"
   | "signature_verify"
+  | "trust_update"
   | "pull"
   | "replace"
   | "health_wait"

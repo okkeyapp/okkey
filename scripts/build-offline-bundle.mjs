@@ -17,6 +17,16 @@
  *   trusted_root.json
  *   cosign/<image-key>/   (from `cosign save`)
  *
+ * Signed key rollover / revocation statements for isolated installs:
+ *
+ *   node --experimental-strip-types scripts/build-offline-bundle.mjs \
+ *     --core core.okpkg --enterprise enterprise.okpkg --out okkey.okbundle \
+ *     --key-statements ./key-statements.json
+ *
+ * The file is a JSON array of signed statements (or an object with `keyStatements`),
+ * as written by services/api/src/system-updates/key-statement-cli.ts. It is packed
+ * as `key-statements.json` and applied by the update agent before verification.
+ *
  * A path ending in `.okbundle` writes a JSON document whose `archiveBase64` is the zip
  * (web UI path; cosign material is not allowed). A path ending in `.zip` writes the zip.
  * The packages are read as bytes and are not rebuilt in this repository.
@@ -42,11 +52,17 @@ try {
     throw new Error("Cosign offline material requires a .zip output (not .okbundle)");
   }
 
+  const keyStatements = args.keyStatements ? readKeyStatements(args.keyStatements) : undefined;
   const options =
-    hasCosign
+    hasCosign || keyStatements
       ? {
-          trustedRoot: readFileSync(args.trustedRoot),
-          cosignDirs: args.cosignDirs,
+          ...(hasCosign
+            ? {
+                trustedRoot: readFileSync(args.trustedRoot),
+                cosignDirs: args.cosignDirs,
+              }
+            : {}),
+          ...(keyStatements ? { keyStatements } : {}),
         }
       : undefined;
 
@@ -73,6 +89,20 @@ try {
   process.exit(1);
 }
 
+function readKeyStatements(filePath) {
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    throw new Error(`${filePath} is not a JSON key statements file`);
+  }
+  const list = Array.isArray(parsed) ? parsed : parsed && typeof parsed === "object" ? parsed.keyStatements : null;
+  if (!Array.isArray(list)) {
+    throw new Error(`${filePath} must be a JSON array of signed key statements`);
+  }
+  return list;
+}
+
 function assertComponent(bytes, component, filePath) {
   let parsed;
   try {
@@ -91,6 +121,7 @@ function parseArgs(argv) {
   let enterprise = "";
   let out = "";
   let trustedRoot = "";
+  let keyStatements = "";
   /** @type {Record<string, string>} */
   const cosignDirs = {};
   for (let index = 0; index < argv.length; index += 1) {
@@ -104,6 +135,9 @@ function parseArgs(argv) {
       index += 1;
     } else if (flag === "--out") {
       out = value;
+      index += 1;
+    } else if (flag === "--key-statements") {
+      keyStatements = value;
       index += 1;
     } else if (flag === "--trusted-root") {
       trustedRoot = value;
@@ -127,7 +161,7 @@ function parseArgs(argv) {
   if (!core || !enterprise || !out) {
     throw new Error(
       "Usage: --core <package> --enterprise <package> --out <file.okbundle|file.zip> " +
-        "[--trusted-root <file>] [--cosign <key>=<dir>]…",
+        "[--trusted-root <file>] [--cosign <key>=<dir>]… [--key-statements <file>]",
     );
   }
   if (!out.endsWith(".okbundle") && !out.endsWith(".zip")) {
@@ -138,5 +172,5 @@ function parseArgs(argv) {
   if (hasTrusted !== hasCosignDirs) {
     throw new Error("Provide both --trusted-root and at least one --cosign <key>=<dir>");
   }
-  return { core, enterprise, out, trustedRoot, cosignDirs };
+  return { core, enterprise, out, trustedRoot, cosignDirs, keyStatements };
 }

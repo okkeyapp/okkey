@@ -1,4 +1,5 @@
 import {
+  createHash,
   createPrivateKey,
   createPublicKey,
   generateKeyPairSync,
@@ -100,6 +101,64 @@ export type OfflinePackagePayload = {
 export type SignedOfflinePackage = {
   payload: OfflinePackagePayload;
   signature: string;
+  /**
+   * Unsigned hint: SHA-256 fingerprint (SPKI DER, hex) of the signing key.
+   * Used only to pick the key and to explain failures; never trusted on its own.
+   */
+  keyId?: string;
+  /** Optional signed key rollover / revocation statements carried with the package. */
+  keyStatements?: SignedKeyStatement[];
+};
+
+/** Independent signing-key sets. `core` verifies `okkey` packages, `enterprise` verifies enterprise packages. */
+export const UPDATE_KEY_CHANNELS = ["core", "enterprise"] as const;
+export type UpdateKeyChannel = (typeof UPDATE_KEY_CHANNELS)[number];
+
+export function keyChannelForComponent(component: UpdateComponent): UpdateKeyChannel {
+  return component === "enterprise" ? "enterprise" : "core";
+}
+
+export const KEY_STATEMENT_FORMAT = "okkey-update-key-statement";
+export const KEY_STATEMENT_FORMAT_VERSION = 1;
+/** Upper bound for statements in one feed, package, bundle, or apply request. */
+export const MAX_KEY_STATEMENTS = 64;
+
+export type KeyStatementAction = "trust" | "revoke";
+
+/**
+ * Signed body of a key rollover (`trust`) or revocation (`revoke`) statement.
+ * The signature covers `canonicalJson(statement)`. There is no expiry field:
+ * trust ends only through revocation.
+ */
+export type KeyStatement = {
+  format: typeof KEY_STATEMENT_FORMAT;
+  formatVersion: typeof KEY_STATEMENT_FORMAT_VERSION;
+  channel: UpdateKeyChannel;
+  action: KeyStatementAction;
+  /** Fingerprint of the key being trusted or revoked. */
+  keyId: string;
+  /** Required for `trust`. Optional for `revoke` (must match keyId when present). */
+  publicKey?: string;
+  issuedAt: string;
+  reason?: string;
+};
+
+export type SignedKeyStatement = {
+  statement: KeyStatement;
+  /** Fingerprint of the trusted key that produced `signature`. */
+  signerKeyId: string;
+  signature: string;
+};
+
+/** Key set view used by {@link verifyOfflinePackage}. Built by update-keyring.ts. */
+export type PackageTrustKeys = {
+  channel: UpdateKeyChannel;
+  trusted: readonly { keyId: string; publicKeyPem: string }[];
+  revoked: readonly { keyId: string; publicKeyPem?: string }[];
+  /** Configuration problems. Any entry fails verification closed. */
+  problems: readonly string[];
+  /** Admin guidance appended when the signer is unknown (for example the env names to set). */
+  unknownKeyHint?: string;
 };
 
 export type UpdateFeedPackage = {
@@ -122,6 +181,8 @@ export type UpdateFeedDocument = {
   packages: UpdateFeedPackage[];
   registryCredentials?: RegistryPullCredentials;
   registryAccess?: RegistryAccessHint;
+  /** Signed key rollover / revocation statements. Absent on feeds that predate key rotation. */
+  keyStatements?: SignedKeyStatement[];
 };
 
 const SUMMARY_MAX = 280;
@@ -171,6 +232,17 @@ export function generateUpdateKeyPair(): { publicKeyPem: string; privateKeyPem: 
   };
 }
 
+/** SHA-256 hex digest of the SPKI DER encoding. This is the key ID used everywhere in update trust. */
+export function publicKeyId(key: KeyObject): string {
+  const der = key.export({ type: "spki", format: "der" });
+  return createHash("sha256").update(der).digest("hex");
+}
+
+/** Short key ID for user-facing messages. Full IDs stay in logs and statements. */
+export function shortKeyId(keyId: string): string {
+  return keyId.slice(0, 16);
+}
+
 export function signOfflinePackage(
   payload: OfflinePackagePayload,
   privateKeyPem: string,
@@ -180,18 +252,28 @@ export function signOfflinePackage(
   return {
     payload,
     signature: signature.toString("base64"),
+    keyId: publicKeyId(createPublicKey(key)),
   };
 }
 
 export type VerifiedPackage = {
   payload: OfflinePackagePayload;
+  /** Fingerprint of the trusted key that verified the package. */
+  keyId?: string;
 };
 
 /**
  * Verify an offline package. Missing key, missing signature, or a failed check
  * throws and must not be followed by an apply.
+ *
+ * `trust` is either one PEM (single trusted key, legacy callers) or a channel
+ * key set: the package is accepted when any trusted, non-revoked key verifies it.
+ * A signature that verifies only with a revoked key is rejected as KEY_REVOKED.
  */
-export function verifyOfflinePackage(document: unknown, publicKeyPem: string): VerifiedPackage {
+export function verifyOfflinePackage(
+  document: unknown,
+  trust: string | PackageTrustKeys,
+): VerifiedPackage {
   const envelope = asRecord(document);
   if (!envelope) {
     throw new SystemUpdateError(400, "PACKAGE_INVALID", "Package must be a JSON object");
@@ -204,6 +286,17 @@ export function verifyOfflinePackage(document: unknown, publicKeyPem: string): V
       "Package has no signature and was not applied",
     );
   }
+  if (typeof trust === "string") {
+    return verifyWithSingleKey(envelope, signature, trust);
+  }
+  return verifyWithKeySet(envelope, signature, trust);
+}
+
+function verifyWithSingleKey(
+  envelope: Record<string, unknown>,
+  signature: string,
+  publicKeyPem: string,
+): VerifiedPackage {
   const trusted = normalizePublicKey(publicKeyPem);
   if (!trusted) {
     throw new SystemUpdateError(
@@ -234,22 +327,7 @@ export function verifyOfflinePackage(document: unknown, publicKeyPem: string): V
   }
 
   const payload = envelope.payload;
-  let valid = false;
-  try {
-    valid = verify(
-      null,
-      Buffer.from(canonicalJson(payload), "utf8"),
-      publicKey,
-      signatureBytes,
-    );
-  } catch {
-    throw new SystemUpdateError(
-      400,
-      "VERIFICATION_INTERRUPTED",
-      "Package verification was interrupted and was not applied",
-    );
-  }
-  if (!valid) {
+  if (!verifyPayloadSignature(payload, publicKey, signatureBytes)) {
     throw new SystemUpdateError(
       400,
       "SIGNATURE_INVALID",
@@ -257,7 +335,154 @@ export function verifyOfflinePackage(document: unknown, publicKeyPem: string): V
     );
   }
 
-  return { payload: parsePayload(payload) };
+  return { payload: parsePayload(payload), keyId: publicKeyId(publicKey) };
+}
+
+function verifyWithKeySet(
+  envelope: Record<string, unknown>,
+  signature: string,
+  trust: PackageTrustKeys,
+): VerifiedPackage {
+  const label = trust.channel === "enterprise" ? "enterprise" : "core";
+  if (trust.problems.length > 0) {
+    throw new SystemUpdateError(
+      400,
+      "TRUST_KEY_INVALID",
+      `The trusted ${label} update key configuration is invalid: ${trust.problems.join("; ")}. The package was not applied`,
+    );
+  }
+  const signatureBytes = Buffer.from(signature, "base64");
+  if (signatureBytes.length === 0) {
+    throw new SystemUpdateError(
+      400,
+      "SIGNATURE_MISSING",
+      "Package has no signature and was not applied",
+    );
+  }
+  const declared =
+    typeof envelope.keyId === "string" && /^[a-f0-9]{64}$/i.test(envelope.keyId.trim())
+      ? envelope.keyId.trim().toLowerCase()
+      : null;
+  if (declared && trust.revoked.some((entry) => entry.keyId === declared)) {
+    throw keyRevokedError(label, declared);
+  }
+  if (trust.trusted.length === 0) {
+    const revokedNote =
+      trust.revoked.length > 0 ? " Every previously trusted key has been revoked." : "";
+    throw new SystemUpdateError(
+      400,
+      "TRUST_KEY_MISSING",
+      `No trusted ${label} public key is configured, so the package was not applied.${revokedNote}`,
+    );
+  }
+
+  const payload = envelope.payload;
+  const ordered = [...trust.trusted].sort(
+    (left, right) => Number(right.keyId === declared) - Number(left.keyId === declared),
+  );
+  for (const candidate of ordered) {
+    const key = loadPublicKey(candidate.publicKeyPem);
+    if (key && verifyPayloadSignature(payload, key, signatureBytes)) {
+      return { payload: parsePayload(payload), keyId: candidate.keyId };
+    }
+  }
+  for (const revoked of trust.revoked) {
+    const key = revoked.publicKeyPem ? loadPublicKey(revoked.publicKeyPem) : null;
+    if (key && verifyPayloadSignature(payload, key, signatureBytes)) {
+      throw keyRevokedError(label, revoked.keyId);
+    }
+  }
+  const hint = trust.unknownKeyHint ? ` ${trust.unknownKeyHint}` : "";
+  if (declared && !trust.trusted.some((entry) => entry.keyId === declared)) {
+    throw new SystemUpdateError(
+      400,
+      "TRUST_KEY_UNKNOWN",
+      `Package is signed by ${label} key ${shortKeyId(declared)}, which this installation does not trust. ` +
+        `This installation may have missed a signing key rollover.${hint} The package was not applied`,
+    );
+  }
+  throw new SystemUpdateError(
+    400,
+    "SIGNATURE_INVALID",
+    `Package signature is invalid and was not applied. It does not match any trusted ${label} key ` +
+      `(${trust.trusted.map((entry) => shortKeyId(entry.keyId)).join(", ")}).${hint}`,
+  );
+}
+
+function keyRevokedError(label: string, keyId: string): SystemUpdateError {
+  return new SystemUpdateError(
+    400,
+    "KEY_REVOKED",
+    `Package is signed by revoked ${label} key ${shortKeyId(keyId)} and was not applied`,
+  );
+}
+
+function loadPublicKey(publicKeyPem: string): KeyObject | null {
+  try {
+    return createPublicKey(normalizePublicKey(publicKeyPem));
+  } catch {
+    return null;
+  }
+}
+
+function verifyPayloadSignature(payload: unknown, key: KeyObject, signatureBytes: Buffer): boolean {
+  try {
+    return verify(null, Buffer.from(canonicalJson(payload), "utf8"), key, signatureBytes);
+  } catch {
+    throw new SystemUpdateError(
+      400,
+      "VERIFICATION_INTERRUPTED",
+      "Package verification was interrupted and was not applied",
+    );
+  }
+}
+
+/**
+ * Structural check for signed key statements in a feed, package, bundle, or apply request.
+ * Signature and content checks happen when statements are applied to a key set
+ * (update-keyring.ts), so an unsupported statement version is skipped there
+ * instead of rejecting the whole document here.
+ */
+export function parseSignedKeyStatements(
+  value: unknown,
+  code: "FEED_INVALID" | "PACKAGE_INVALID",
+): SignedKeyStatement[] | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new SystemUpdateError(400, code, "keyStatements must be an array");
+  }
+  if (value.length > MAX_KEY_STATEMENTS) {
+    throw new SystemUpdateError(400, code, `keyStatements lists more than ${MAX_KEY_STATEMENTS} entries`);
+  }
+  const statements: SignedKeyStatement[] = [];
+  for (const entry of value) {
+    const record = asRecord(entry);
+    const statement = asRecord(record?.statement);
+    const signerKeyId = typeof record?.signerKeyId === "string" ? record.signerKeyId.trim().toLowerCase() : "";
+    const signature = typeof record?.signature === "string" ? record.signature.trim() : "";
+    if (!record || !statement || !/^[a-f0-9]{64}$/.test(signerKeyId) || !signature || signature.length > 512) {
+      throw new SystemUpdateError(400, code, "keyStatements entry is invalid");
+    }
+    statements.push({
+      statement: statement as KeyStatement,
+      signerKeyId,
+      signature,
+    });
+  }
+  return statements;
+}
+
+/** Remove signed key statements from an apply request or package envelope. */
+export function takeKeyStatements(document: unknown): SignedKeyStatement[] {
+  const record = asRecord(document);
+  if (!record || !Object.prototype.hasOwnProperty.call(record, "keyStatements")) {
+    return [];
+  }
+  const raw = record.keyStatements;
+  delete record.keyStatements;
+  return parseSignedKeyStatements(raw, "PACKAGE_INVALID") ?? [];
 }
 
 export function parsePayload(value: unknown): OfflinePackagePayload {
@@ -499,11 +724,13 @@ export function parseUpdateFeed(value: unknown): UpdateFeedDocument {
   const registryAuth = readRegistryAuth(record.registryCredentials, "FEED_INVALID");
   const registryAccess =
     readRegistryAccessHint(record.registryAccess, "FEED_INVALID") ?? registryAuth.access;
+  const keyStatements = parseSignedKeyStatements(record.keyStatements, "FEED_INVALID");
   return {
     schema: UPDATE_FEED_SCHEMA,
     packages,
     ...(registryAuth.credentials ? { registryCredentials: registryAuth.credentials } : {}),
     ...(registryAccess ? { registryAccess } : {}),
+    ...(keyStatements && keyStatements.length > 0 ? { keyStatements } : {}),
   };
 }
 

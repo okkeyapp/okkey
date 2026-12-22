@@ -5,8 +5,12 @@ import { inflateRawSync, deflateRawSync } from "node:zlib";
 
 import { SystemUpdateError } from "./errors.ts";
 import {
+  MAX_KEY_STATEMENTS,
+  parseSignedKeyStatements,
   verifyOfflinePackage,
   type OfflinePackagePayload,
+  type PackageTrustKeys,
+  type SignedKeyStatement,
   type UpdateComponent,
 } from "./package-format.ts";
 import { coreSatisfiesMinimum } from "./versions.ts";
@@ -18,6 +22,8 @@ export const OFFLINE_BUNDLE_FORMAT_VERSION = 1;
 export const BUNDLE_MANIFEST_PATH = "manifest.json";
 export const BUNDLE_CORE_PATH = "packages/okkey.okpkg";
 export const BUNDLE_ENTERPRISE_PATH = "packages/enterprise.okpkg";
+/** Optional signed key rollover / revocation statements for isolated installs. */
+export const BUNDLE_KEY_STATEMENTS_PATH = "key-statements.json";
 /** Conventional trusted-root path inside an air-gap zip that includes cosign material (TSK-317). */
 export const BUNDLE_TRUSTED_ROOT_PATH = "trusted_root.json";
 /** Conventional cosign-save directory prefix inside an air-gap zip (TSK-317). */
@@ -98,11 +104,28 @@ export type VerifiedOfflineBundle = {
   enterprise: OfflinePackagePayload;
 };
 
+/** One PEM per channel, or a channel key set (multi-slot, rollover, revocation). */
+export type OfflineBundleTrust = {
+  corePublicKeyPem: string | PackageTrustKeys;
+  enterprisePublicKeyPem: string | PackageTrustKeys;
+};
+
+/**
+ * Either fixed trust, or a resolver that receives the signed key statements
+ * carried by the bundle (`key-statements.json` and inner package envelopes)
+ * and returns the key sets to verify with.
+ */
+export type OfflineBundleTrustInput =
+  | OfflineBundleTrust
+  | ((keyStatements: SignedKeyStatement[]) => OfflineBundleTrust);
+
 export type BuildOfflineBundleOptions = {
   /** trusted_root.json bytes or UTF-8 string (TSK-317). */
   trustedRoot?: Buffer | string;
   /** Image key → absolute path to a `cosign save` directory. */
   cosignDirs?: Record<string, string>;
+  /** Signed key statements written to `key-statements.json`. */
+  keyStatements?: readonly SignedKeyStatement[];
 };
 
 export type ExtractedCosignOffline = {
@@ -183,6 +206,7 @@ export function buildOfflineBundle(
       { name: BUNDLE_MANIFEST_PATH, data: Buffer.from(JSON.stringify(manifest), "utf8") },
       { name: BUNDLE_CORE_PATH, data: corePackage },
       { name: BUNDLE_ENTERPRISE_PATH, data: enterprisePackage },
+      ...keyStatementEntries(options?.keyStatements),
       ...cosignEntries,
     ],
     limits,
@@ -201,6 +225,19 @@ export function buildOfflineBundle(
           archiveBase64: zip.toString("base64"),
         },
   };
+}
+
+function keyStatementEntries(statements: readonly SignedKeyStatement[] | undefined): ZipEntry[] {
+  if (!statements || statements.length === 0) {
+    return [];
+  }
+  const parsed = parseSignedKeyStatements([...statements], "PACKAGE_INVALID") ?? [];
+  return [
+    {
+      name: BUNDLE_KEY_STATEMENTS_PATH,
+      data: Buffer.from(`${JSON.stringify(parsed, null, 2)}\n`, "utf8"),
+    },
+  ];
 }
 
 function collectCosignZipEntries(options?: BuildOfflineBundleOptions): ZipEntry[] {
@@ -328,7 +365,7 @@ export function isOfflineBundleDocument(document: unknown): boolean {
  */
 export function verifyOfflineBundle(
   document: unknown,
-  keys: { corePublicKeyPem: string; enterprisePublicKeyPem: string },
+  trust: OfflineBundleTrustInput,
   limits?: ZipLimits,
 ): VerifiedOfflineBundle {
   const entries = readBundleEntries(document, limits);
@@ -353,8 +390,20 @@ export function verifyOfflineBundle(
   assertManifestPackage(manifest, "okkey", BUNDLE_CORE_PATH, coreBytes);
   assertManifestPackage(manifest, "enterprise", BUNDLE_ENTERPRISE_PATH, enterpriseBytes);
 
-  const core = verifyInnerPackage(coreBytes, "okkey", keys.corePublicKeyPem);
-  const enterprise = verifyInnerPackage(enterpriseBytes, "enterprise", keys.enterprisePublicKeyPem);
+  const coreDocument = parseInnerPackage(coreBytes);
+  const enterpriseDocument = parseInnerPackage(enterpriseBytes);
+  const keys =
+    typeof trust === "function"
+      ? trust(
+          collectBundleKeyStatements(
+            entries.get(BUNDLE_KEY_STATEMENTS_PATH),
+            coreDocument,
+            enterpriseDocument,
+          ),
+        )
+      : trust;
+  const core = verifyInnerPackage(coreDocument, "okkey", keys.corePublicKeyPem);
+  const enterprise = verifyInnerPackage(enterpriseDocument, "enterprise", keys.enterprisePublicKeyPem);
   const minimum = enterprise.minCoreVersion ?? "";
   if (!minimum || !coreSatisfiesMinimum(core.version, minimum)) {
     throw new SystemUpdateError(
@@ -366,18 +415,47 @@ export function verifyOfflineBundle(
   return { core, enterprise };
 }
 
-function verifyInnerPackage(
-  bytes: Buffer,
-  expected: UpdateComponent,
-  publicKeyPem: string,
-): OfflinePackagePayload {
-  let parsed: unknown;
+function parseInnerPackage(bytes: Buffer): unknown {
   try {
-    parsed = JSON.parse(bytes.toString("utf8")) as unknown;
+    return JSON.parse(bytes.toString("utf8")) as unknown;
   } catch {
     throw new SystemUpdateError(400, "PACKAGE_INVALID", "Offline bundle package is not JSON");
   }
-  const payload = verifyOfflinePackage(parsed, publicKeyPem).payload;
+}
+
+function collectBundleKeyStatements(
+  statementsFile: Buffer | undefined,
+  ...packages: unknown[]
+): SignedKeyStatement[] {
+  const collected: SignedKeyStatement[] = [];
+  if (statementsFile) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(statementsFile.toString("utf8")) as unknown;
+    } catch {
+      throw new SystemUpdateError(400, "PACKAGE_INVALID", "Offline bundle key-statements.json is not JSON");
+    }
+    collected.push(...(parseSignedKeyStatements(parsed, "PACKAGE_INVALID") ?? []));
+  }
+  for (const document of packages) {
+    collected.push(...(parseSignedKeyStatements(asRecord(document)?.keyStatements, "PACKAGE_INVALID") ?? []));
+  }
+  if (collected.length > MAX_KEY_STATEMENTS) {
+    throw new SystemUpdateError(
+      400,
+      "PACKAGE_INVALID",
+      `Offline bundle carries more than ${MAX_KEY_STATEMENTS} key statements`,
+    );
+  }
+  return collected;
+}
+
+function verifyInnerPackage(
+  parsed: unknown,
+  expected: UpdateComponent,
+  trust: string | PackageTrustKeys,
+): OfflinePackagePayload {
+  const payload = verifyOfflinePackage(parsed, trust).payload;
   if (payload.component !== expected) {
     throw new SystemUpdateError(
       400,
@@ -466,7 +544,7 @@ function readBundleEntries(document: unknown, limits?: ZipLimits): Map<string, B
   const entries = readZip(zip, resolved);
   const required = new Set<string>([BUNDLE_MANIFEST_PATH, BUNDLE_CORE_PATH, BUNDLE_ENTERPRISE_PATH]);
   for (const name of entries.keys()) {
-    if (required.has(name) || isAllowedCosignBundleEntry(name)) {
+    if (required.has(name) || name === BUNDLE_KEY_STATEMENTS_PATH || isAllowedCosignBundleEntry(name)) {
       continue;
     }
     throw new SystemUpdateError(400, "PACKAGE_INVALID", "Offline bundle contains an unknown entry");

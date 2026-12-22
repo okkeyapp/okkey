@@ -2094,12 +2094,12 @@ test("update agent rejects a package signed with the other component key", async
   const enterpriseSignedWithCore = signOfflinePackage(enterprisePayload(), coreKeys.privateKeyPem);
   const enterpriseRejected = await postJob(agent, enterpriseSignedWithCore);
   await agent.settle();
-  assert.equal(enterpriseRejected.job.errorCode, "SIGNATURE_INVALID");
+  assert.equal(enterpriseRejected.job.errorCode, "TRUST_KEY_UNKNOWN");
 
   const coreSignedWithEnterprise = signOfflinePackage(payload(), enterpriseKeys.privateKeyPem);
   const coreRejected = await postJob(agent, coreSignedWithEnterprise);
   await agent.settle();
-  assert.equal(coreRejected.job.errorCode, "SIGNATURE_INVALID");
+  assert.equal(coreRejected.job.errorCode, "TRUST_KEY_UNKNOWN");
   assert.deepEqual(calls, []);
   assert.equal(readFileSync(envFile, "utf8"), "OKKEY_IMAGE_TAG=1.4.0\n");
 });

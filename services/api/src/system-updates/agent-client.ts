@@ -3,7 +3,12 @@ import { readFile, stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 
 import { SystemUpdateError } from "./errors.ts";
-import type { RegistryAccessHint, RegistryPullCredentials } from "./package-format.ts";
+import {
+  MAX_KEY_STATEMENTS,
+  type RegistryAccessHint,
+  type RegistryPullCredentials,
+  type SignedKeyStatement,
+} from "./package-format.ts";
 import type { UpdateAgentClient, UpdateJob } from "./service.ts";
 
 export function createHttpUpdateAgentClient(options: {
@@ -21,16 +26,19 @@ export function createHttpUpdateAgentClient(options: {
       startOptions?: {
         registryCredentials?: RegistryPullCredentials;
         registryAccess?: RegistryAccessHint;
+        keyStatements?: SignedKeyStatement[];
       },
     ): Promise<UpdateJob> {
       const credentials = startOptions?.registryCredentials;
       const access = startOptions?.registryAccess;
+      const keyStatements = mergeKeyStatements(document, startOptions?.keyStatements);
       const body =
-        credentials || access
+        credentials || access || keyStatements
           ? {
               ...(document as Record<string, unknown>),
               ...(credentials ? { registryCredentials: credentials } : {}),
               ...(access ? { registryAccess: access } : {}),
+              ...(keyStatements ? { keyStatements } : {}),
             }
           : document;
       try {
@@ -92,6 +100,22 @@ export function unavailableUpdateAgent(): UpdateAgentClient {
       );
     },
   };
+}
+
+/** Package-embedded statements first, then feed statements. Undefined when the feed adds none. */
+function mergeKeyStatements(
+  document: unknown,
+  feedStatements: SignedKeyStatement[] | undefined,
+): unknown[] | undefined {
+  if (!feedStatements || feedStatements.length === 0) {
+    return undefined;
+  }
+  const record =
+    document && typeof document === "object" && !Array.isArray(document)
+      ? (document as Record<string, unknown>)
+      : {};
+  const embedded = Array.isArray(record.keyStatements) ? (record.keyStatements as unknown[]) : [];
+  return [...embedded, ...feedStatements].slice(0, MAX_KEY_STATEMENTS);
 }
 
 type AgentRequestBody =

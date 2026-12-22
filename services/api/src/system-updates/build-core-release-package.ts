@@ -10,6 +10,10 @@
  *     --package-url https://github.com/okkeyapp/okkey/releases/download/v1.2.3/okkey-1.2.3.okpkg \
  *     --out /tmp/core-update
  *
+ * Signing key rotation: pass `--key-statements <file>` (a JSON array of signed
+ * statements from key-statement-cli.ts) to publish key rollover / revocation
+ * statements in feed.json. Installations apply them before verifying the package.
+ *
  * Air-gap / isolated installs (TSK-317): after images are published, run
  * `cosign save` per image and ship `trusted_root.json` beside the package under
  * the conventional layout used by OKKEY_COSIGN_OFFLINE_DIR:
@@ -22,15 +26,17 @@
  * this repository and should use the same layout for enterprise-* keys.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
   assertHttpUrl,
+  parseSignedKeyStatements,
   signOfflinePackage,
   UPDATE_FEED_SCHEMA,
   type OfflinePackagePayload,
+  type SignedKeyStatement,
   type UpdateFeedDocument,
 } from "./package-format.ts";
 import { compareVersions, parseVersion } from "./versions.ts";
@@ -127,6 +133,8 @@ export function buildCoreReleasePackage(input: {
   releasedAt?: string;
   currentLatestVersion?: string | null;
   repository?: string;
+  /** Signed key rollover / revocation statements published in feed.json. */
+  keyStatements?: readonly SignedKeyStatement[];
 }): BuiltCoreRelease {
   const version = assertCoreReleaseVersion(input.version);
   const fileName = corePackageFileName(version);
@@ -158,6 +166,9 @@ export function buildCoreReleasePackage(input: {
   const signed = signOfflinePackage(payload, normalizePrivateKeyPem(input.privateKeyPem));
   const packageBytes = Buffer.from(`${JSON.stringify(signed, null, 2)}\n`, "utf8");
   const packageSha256 = createHash("sha256").update(packageBytes).digest("hex");
+  const keyStatements = input.keyStatements?.length
+    ? (parseSignedKeyStatements([...input.keyStatements], "FEED_INVALID") ?? [])
+    : [];
   const feed: UpdateFeedDocument = {
     schema: UPDATE_FEED_SCHEMA,
     packages: [
@@ -171,6 +182,7 @@ export function buildCoreReleasePackage(input: {
         packageSha256,
       },
     ],
+    ...(keyStatements.length > 0 ? { keyStatements } : {}),
   };
   const repository = (input.repository ?? "okkeyapp/okkey").trim() || "okkeyapp/okkey";
   return {
@@ -210,6 +222,23 @@ export function coreReleaseNotes(version: string, repository: string): string {
   ].join("\n");
 }
 
+/** Read a key statements file: a JSON array, or an object with a `keyStatements` array. */
+export function readKeyStatementsFile(filePath: string): SignedKeyStatement[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(filePath, "utf8")) as unknown;
+  } catch {
+    throw new Error(`${filePath} is not a JSON key statements file`);
+  }
+  const list =
+    Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === "object"
+        ? (parsed as { keyStatements?: unknown }).keyStatements
+        : undefined;
+  return parseSignedKeyStatements(list ?? [], "FEED_INVALID") ?? [];
+}
+
 export function writeCoreReleaseFiles(dir: string, built: BuiltCoreRelease): void {
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, built.fileName), built.packageBytes);
@@ -241,6 +270,7 @@ function runCli(argv: string[]): void {
     throw new Error("--version, --package-url, and --out are required");
   }
   const privateKeyPem = readCoreReleaseSigningKey();
+  const keyStatementsPath = argValue(argv, "--key-statements");
   const built = buildCoreReleasePackage({
     version,
     packageUrl,
@@ -250,6 +280,7 @@ function runCli(argv: string[]): void {
     releasedAt: argValue(argv, "--released-at"),
     currentLatestVersion: argValue(argv, "--current-latest") ?? "",
     repository: argValue(argv, "--repository"),
+    ...(keyStatementsPath ? { keyStatements: readKeyStatementsFile(keyStatementsPath) } : {}),
   });
   writeCoreReleaseFiles(path.resolve(outDir), built);
   process.stdout.write(`Wrote ${built.fileName} and feed.json (${built.packageSha256})\n`);

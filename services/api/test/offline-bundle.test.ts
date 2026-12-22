@@ -295,7 +295,7 @@ test("an enterprise package signed with the core key is rejected", async () => {
     tempEnv("OKKEY_IMAGE_TAG=1.0.0\n"),
     calls,
   );
-  assert.equal(finished.job.errorCode, "SIGNATURE_INVALID");
+  assert.equal(finished.job.errorCode, "TRUST_KEY_UNKNOWN");
   assert.deepEqual(calls, []);
 });
 
@@ -311,7 +311,7 @@ test("a swapped package is rejected even when the manifest hashes were rewritten
   ]);
   const calls: string[] = [];
   const finished = await runBundle(zip, coreKeys.publicKeyPem, enterpriseKeys.publicKeyPem, tempEnv("OKKEY_IMAGE_TAG=1.0.0\n"), calls);
-  assert.equal(finished.job.errorCode, "SIGNATURE_INVALID");
+  assert.equal(finished.job.errorCode, "TRUST_KEY_UNKNOWN");
   assert.deepEqual(calls, []);
 });
 

@@ -1114,12 +1114,20 @@ jobs:
             echo "failed to read the current latest release" >&2
             exit 1
           fi
+          # Signed key rollover / revocation statements (public data) are published
+          # in feed.json when the repository carries them.
+          KEY_STATEMENTS_FILE="deploy/update-trust/key-statements.json"
+          KEY_STATEMENTS_ARGS=()
+          if [[ -f "${KEY_STATEMENTS_FILE}" ]]; then
+            KEY_STATEMENTS_ARGS=(--key-statements "${KEY_STATEMENTS_FILE}")
+          fi
           node --experimental-strip-types services/api/src/system-updates/build-core-release-package.ts \
             --version "${IMAGE_VERSION}" \
             --package-url "${PACKAGE_URL}" \
             --repository "${GITHUB_REPOSITORY}" \
             --current-latest "${CURRENT_LATEST}" \
-            --out "${OUT}"
+            --out "${OUT}" \
+            ${KEY_STATEMENTS_ARGS[@]+"${KEY_STATEMENTS_ARGS[@]}"}
           echo "core_update_dir=${OUT}" >> "$GITHUB_ENV"
 
       - name: Install cosign

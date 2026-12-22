@@ -3,10 +3,12 @@ import { licenseKeyMissingError, SystemUpdateError } from "./errors.ts";
 import { downloadSignedPackage, fetchUpdateFeed, type FeedFetch } from "./feed.ts";
 import { createUpdateFeedCache } from "./feed-cache.ts";
 import {
+  MAX_KEY_STATEMENTS,
   readRegistryAccessHint,
   readRegistryAuth,
   type RegistryAccessHint,
   type RegistryPullCredentials,
+  type SignedKeyStatement,
   type SignedOfflinePackage,
   type UpdateComponent,
   type UpdateFeedDocument,
@@ -127,6 +129,8 @@ export type UpdateAgentClient = {
     options?: {
       registryCredentials?: RegistryPullCredentials;
       registryAccess?: RegistryAccessHint;
+      /** Signed key rollover / revocation statements from the feed. Verified by the agent. */
+      keyStatements?: SignedKeyStatement[];
     },
   ): Promise<UpdateJob>;
   /**
@@ -259,13 +263,15 @@ export function createSystemUpdateService(options: SystemUpdateServiceOptions) {
         throw new SystemUpdateError(403, "NOT_ADMIN", "Only a workspace owner can apply updates");
       }
       const resolved = await resolveApplyDocument(input, options, fetchImpl);
+      const keyStatements = resolved.keyStatements ?? [];
       const startOptions =
-        resolved.registryCredentials || resolved.registryAccess
+        resolved.registryCredentials || resolved.registryAccess || keyStatements.length > 0
           ? {
               ...(resolved.registryCredentials
                 ? { registryCredentials: resolved.registryCredentials }
                 : {}),
               ...(resolved.registryAccess ? { registryAccess: resolved.registryAccess } : {}),
+              ...(keyStatements.length > 0 ? { keyStatements } : {}),
             }
           : undefined;
       return options.agent.start(resolved.document, startOptions);
@@ -564,6 +570,7 @@ async function resolveApplyDocument(
   document: unknown;
   registryCredentials?: RegistryPullCredentials;
   registryAccess?: RegistryAccessHint;
+  keyStatements?: SignedKeyStatement[];
 }> {
   if (input.source === "file") {
     if (!input.document || typeof input.document !== "object" || Array.isArray(input.document)) {
@@ -614,12 +621,14 @@ async function resolveApplyDocument(
     fetchImpl,
     packageHeaders,
   );
+  const keyStatements = (feed.keyStatements ?? []).slice(0, MAX_KEY_STATEMENTS);
+  const withStatements = keyStatements.length > 0 ? { keyStatements } : {};
   if (input.component !== "enterprise") {
-    return { document };
+    return { document, ...withStatements };
   }
   const registryCredentials = match.registryCredentials ?? feed.registryCredentials;
   const registryAccess = match.registryAccess ?? feed.registryAccess;
-  return { document, registryCredentials, registryAccess };
+  return { document, registryCredentials, registryAccess, ...withStatements };
 }
 
 function feedUrlForComponent(
