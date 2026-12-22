@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 wasm-bindgen = { version = "0.2", optional = true }
 argon2 = { version = "0.5", default-features = false, features = ["std"] }
-rand = "0.8"
+rand = "0.9"
 getrandom = { version = "0.2", features = ["js"] }
 zeroize = { version = "1", features = ["zeroize_derive"] }
 sha2 = "0.10"
