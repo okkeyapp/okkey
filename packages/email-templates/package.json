@@ -10,7 +10,7 @@
   ],
   "dependencies": {
     "@okkey/i18n": "0.0.1",
-    "@react-email/components": "^1.0.10",
+    "@react-email/components": "^1.0.12",
     "@react-email/render": "^2.0.4",
     "react": "18",
     "react-dom": "18"
