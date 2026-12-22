@@ -64,7 +64,7 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
 # Production dependency set for the runtime image: only packages the API/worker
 # process loads. Excludes apps/web, apps/extension, and other client workspaces
 # so build-only tools never land in the published image.
-FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS prod-deps
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS prod-deps
 WORKDIR /app
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
@@ -106,7 +106,7 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
 # Node binary + libatomic only. Do not overlay bookworm libssl/libcrypto —
 # Node embeds OpenSSL, and the assembled runtime deliberately drops system
 # OpenSSL from the distroless/cc rootfs. TARGETARCH comes from BuildKit.
-FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS node-runtime-bits
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS node-runtime-bits
 ARG TARGETARCH
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
@@ -139,7 +139,7 @@ RUN set -eux; \
 # Assemble the final rootfs: distroless/cc minus OpenSSL, plus Node bits and
 # the app tree. bookworm-slim provides the shell/tools needed to strip and
 # assert; the sealed runtime is FROM scratch below.
-FROM node:25-bookworm-slim@sha256:81db02c4b671288a03915da9534dbd54f96d0e7c24d80ccc54f5b36b2e684370 AS assemble
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS assemble
 ARG TARGETARCH
 ARG NODE_VERSION
 RUN test "${NODE_VERSION}" = "25"
