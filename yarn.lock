@@ -1469,7 +1469,6 @@
 
 "@okkey/crypto-wasm@link:./packages/crypto/dist":
   version "0.0.0"
-  uid ""
 
 "@oxc-project/types@0.162.0", "@oxc-project/types@=0.162.0":
   version "0.162.0"
@@ -2280,32 +2279,30 @@
   resolved "https://registry.yarnpkg.com/@react-email/text/-/text-0.1.6.tgz#29fc7b130900cd192211e198066616aa210dd78d"
   integrity sha512-TYqkioRS45wTR5il3dYk/SbUjjEdhSwh9BtRNB99qNH1pXAwA45H7rAuxehiu8iJQJH0IyIr+6n62gBz9ezmsw==
 
-"@redis/bloom@5.11.0":
-  version "5.11.0"
-  resolved "https://registry.yarnpkg.com/@redis/bloom/-/bloom-5.11.0.tgz#9254095dbbfe4084ed9e3c4f90dbf8501db91ab1"
-  integrity sha512-KYiVilAhAFN3057afUb/tfYJpsEyTkQB+tQcn5gVVA7DgcNOAj8lLxe4j8ov8BF6I9C1Fe/kwlbuAICcTMX8Lw==
+"@redis/bloom@6.4.0":
+  version "6.4.0"
+  resolved "https://registry.yarnpkg.com/@redis/bloom/-/bloom-6.4.0.tgz#5ed2d34d844d9e84f62a79ddf98d2163a52443a3"
+  integrity sha512-haBv1OKeJoKxoAxwKEHPDKdoZaLIuWAKNr4VFRF2C3Rjjn7Ese5fijEW6295rMBIyddZfuIOcvH1aZ/yKzy8vQ==
 
-"@redis/client@5.11.0":
-  version "5.11.0"
-  resolved "https://registry.yarnpkg.com/@redis/client/-/client-5.11.0.tgz#f8f04dff68fdab0c4fae0b2bb0cfe70aa761442e"
-  integrity sha512-GHoprlNQD51Xq2Ztd94HHV94MdFZQ3CVrpA04Fz8MVoHM0B7SlbmPEVIjwTbcv58z8QyjnrOuikS0rWF03k5dQ==
-  dependencies:
-    cluster-key-slot "1.1.2"
+"@redis/client@6.4.0":
+  version "6.4.0"
+  resolved "https://registry.yarnpkg.com/@redis/client/-/client-6.4.0.tgz#5d0f49ef8f046f176e39752b71367e6f6ae57819"
+  integrity sha512-XEFSX0W1BUVFwtWC41vk5P/U5CqvacBWypFbmYHdF1gJeIYWWmEzsM2R5mPb+65SdODFQk7xuuMPFP6s1t9nhw==
 
-"@redis/json@5.11.0":
-  version "5.11.0"
-  resolved "https://registry.yarnpkg.com/@redis/json/-/json-5.11.0.tgz#d324cb8eaa32e2e4400c010792d677dcb0a354a1"
-  integrity sha512-1iAy9kAtcD0quB21RbPTbUqqy+T2Uu2JxucwE+B4A+VaDbIRvpZR6DMqV8Iqaws2YxJYB3GC5JVNzPYio2ErUg==
+"@redis/json@6.4.0":
+  version "6.4.0"
+  resolved "https://registry.yarnpkg.com/@redis/json/-/json-6.4.0.tgz#95057ae420c6d5fcd47cd9e548e59827a2364c4a"
+  integrity sha512-Dtxn3c2u5H5r3MA6kMrFI6iSOo4BIwibwkep94BMBD5ba1Eik1UYIwInX9lZ10RdUT4+BD7ZS9lAoORBvXUEYg==
 
-"@redis/search@5.11.0":
-  version "5.11.0"
-  resolved "https://registry.yarnpkg.com/@redis/search/-/search-5.11.0.tgz#24b5385d963f8a5de3821c7b9837f2c60cf0ce11"
-  integrity sha512-g1l7f3Rnyk/xI99oGHIgWHSKFl45Re5YTIcO8j/JE8olz389yUFyz2+A6nqVy/Zi031VgPDWscbbgOk8hlhZ3g==
+"@redis/search@6.4.0":
+  version "6.4.0"
+  resolved "https://registry.yarnpkg.com/@redis/search/-/search-6.4.0.tgz#b1465bea266b76a126e2387b5d2db6bd0561ff10"
+  integrity sha512-B4L2OD5BMwbOYewQ9KGJfukLUkRQz1gc91TEOxz76KLeJsLbHB0XXa7sKMNoB3JURPWvhuY0PE04fHQVYZPZKg==
 
-"@redis/time-series@5.11.0":
-  version "5.11.0"
-  resolved "https://registry.yarnpkg.com/@redis/time-series/-/time-series-5.11.0.tgz#eafb8cf7f67d7077ea3ed2cc27ee7ca3fc4a0369"
-  integrity sha512-TWFeOcU4xkj0DkndnOyhtxvX1KWD+78UHT3XX3x3XRBUGWeQrKo3jqzDsZwxbggUgf9yLJr/akFHXru66X5UQA==
+"@redis/time-series@6.4.0":
+  version "6.4.0"
+  resolved "https://registry.yarnpkg.com/@redis/time-series/-/time-series-6.4.0.tgz#1f3427310f27a168a1c7f98fdd4a029461ae7b4c"
+  integrity sha512-5QpeIlX/r0h0//JfJ8h4/Il9i0SGHhnOkdcocOhFDp0pb8VgVCEkxeCkUx8IR3g3rlq+uiPIf4NCueveHS9Vbw==
 
 "@remix-run/router@1.23.4":
   version "1.23.4"
@@ -3719,11 +3716,6 @@ clsx@^2.1.1:
   resolved "https://registry.yarnpkg.com/clsx/-/clsx-2.1.1.tgz#eed397c9fd8bd882bfb18deab7102049a2f32999"
   integrity sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==
 
-cluster-key-slot@1.1.2:
-  version "1.1.2"
-  resolved "https://registry.yarnpkg.com/cluster-key-slot/-/cluster-key-slot-1.1.2.tgz#88ddaa46906e303b5de30d3153b7d9fe0a0c19ac"
-  integrity sha512-RMr0FhtfXemyinomL4hrWcYJxmX6deFdCxpJzhDttxgO1+bcCnkk+9drydLVDmAMG7NE6aN/fl4F7ucU/90gAA==
-
 color-convert@^2.0.1:
   version "2.0.1"
   resolved "https://registry.yarnpkg.com/color-convert/-/color-convert-2.0.1.tgz#72d3a68d598c9bdb3af2ad1e84f21d896abd4de3"
@@ -4261,7 +4253,7 @@ esbuild@0.23.0:
     "@esbuild/win32-ia32" "0.23.0"
     "@esbuild/win32-x64" "0.23.0"
 
-esbuild@0.25.12, esbuild@^0.25.0:
+esbuild@^0.25.0:
   version "0.25.12"
   resolved "https://registry.yarnpkg.com/esbuild/-/esbuild-0.25.12.tgz#97a1d041f4ab00c2fce2f838d2b9969a2d2a97a5"
   integrity sha512-bbPBYYrtZbkt6Os6FiTLCTFxvq4tt3JKall1vRwshA3fdVztsLAatFaZobhkBC8/BrPetoa0oksYoKXoG4ryJg==
@@ -6465,16 +6457,16 @@ redent@^3.0.0:
     indent-string "^4.0.0"
     strip-indent "^3.0.0"
 
-redis@^5.9.0:
-  version "5.11.0"
-  resolved "https://registry.yarnpkg.com/redis/-/redis-5.11.0.tgz#dccf8ff578118cdfe4f2b1e0b1d744024920ddf9"
-  integrity sha512-YwXjATVDT+AuxcyfOwZn046aml9jMlQPvU1VXIlLDVAExe0u93aTfPYSeRgG4p9Q/Jlkj+LXJ1XEoFV+j2JKcQ==
+redis@^6.4.0:
+  version "6.4.0"
+  resolved "https://registry.yarnpkg.com/redis/-/redis-6.4.0.tgz#5b14472f998a01820b9712cf11a4c1a92703b88d"
+  integrity sha512-8Xk9zRovBNDzIO3xRi036QFgijIZKeIPjQJ5VhgxV8nxkxDP5GlE5se71G1I4TnUTojbCtmfKzXpioxlDhHJvg==
   dependencies:
-    "@redis/bloom" "5.11.0"
-    "@redis/client" "5.11.0"
-    "@redis/json" "5.11.0"
-    "@redis/search" "5.11.0"
-    "@redis/time-series" "5.11.0"
+    "@redis/bloom" "6.4.0"
+    "@redis/client" "6.4.0"
+    "@redis/json" "6.4.0"
+    "@redis/search" "6.4.0"
+    "@redis/time-series" "6.4.0"
 
 reflect-metadata@^0.2.2:
   version "0.2.2"
