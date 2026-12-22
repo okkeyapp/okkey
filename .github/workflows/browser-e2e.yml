@@ -135,6 +135,12 @@ jobs:
             *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
           esac
           ZIG_VERSION=0.17.1
+          if command -v zig >/dev/null 2>&1 \
+            && [ "$(zig version 2>/dev/null)" = "${ZIG_VERSION}" ] \
+            && [ -x /usr/local/bin/cc ] && [ -x /usr/local/bin/ar ]; then
+            echo "Using preinstalled zig ${ZIG_VERSION} and /usr/local/bin/{cc,ar}"
+            exit 0
+          fi
           ASSET="zig-${ARCH}-linux-${ZIG_VERSION}.tar.xz"
           SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
           # The Playwright image has no system xz/tar -J. Unpack with Python's
