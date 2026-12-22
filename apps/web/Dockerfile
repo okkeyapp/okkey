@@ -71,6 +71,8 @@ RUN --mount=type=cache,target=/usr/local/share/.cache/yarn \
 FROM nginx:1.30.8-alpine-slim@sha256:e9eaa7298465eab06d618c51556fdcf3fb5061f9ff40bd28ee898fbd7ee7f900 AS runtime
 RUN apk upgrade --no-cache libssl3 libcrypto3 busybox busybox-binsh ssl_client
 COPY apps/web/docker/nginx.conf /etc/nginx/conf.d/default.conf
+# Not named *.conf — nginx includes every conf.d/*.conf as a server snippet.
+COPY apps/web/docker/okkey-headers.inc /etc/nginx/okkey-headers.inc
 COPY apps/web/docker/docker-entrypoint.sh /docker-entrypoint.d/40-okkey-runtime-config.sh
 COPY --from=builder /src/apps/web/dist /usr/share/nginx/html
 RUN chmod +x /docker-entrypoint.d/40-okkey-runtime-config.sh

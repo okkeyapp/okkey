@@ -64,6 +64,8 @@ export {
   extractAutofillValues,
   isAutofillItemCategory,
   suggestionSubtitleFromValues,
+  splitPersonFullName,
+  maskSecretTrailing,
   type AutofillItemCategory,
   type AutofillValueKey,
   type ExtractAutofillValuesOptions,

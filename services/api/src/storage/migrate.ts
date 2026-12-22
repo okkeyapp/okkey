@@ -107,6 +107,10 @@ export async function applySqlMigrations(
   const logger = options.logger;
 
   return db.transaction(async (tx) => {
+    // Migration batches can run longer than the API pool statement timeout.
+    // Clear both limits for this transaction only (SET LOCAL).
+    await tx.query("SET LOCAL statement_timeout = 0");
+    await tx.query("SET LOCAL idle_in_transaction_session_timeout = 0");
     await tx.query("SELECT pg_advisory_xact_lock($1, $2)", [
       SQL_MIGRATIONS_ADVISORY_LOCK_KEY1,
       SQL_MIGRATIONS_ADVISORY_LOCK_KEY2,
@@ -165,6 +169,7 @@ async function applySqlMigrationsLocked(
   }
 
   await rewriteLegacyMigrationNames(tx, already, files, logger);
+  assertNoUnknownJournalMigrations(already, files);
 
   const applied: string[] = [];
   const skipped: string[] = [];
@@ -208,6 +213,30 @@ function assertUniqueMigrationNumbers(filenames: readonly string[]): void {
     })
     .join("; ");
   throw new Error(`duplicate migration numbers: ${detail}`);
+}
+
+/**
+ * Refuse startup when the journal lists migrations this image does not ship.
+ * Runs after legacy filename rewrites so renamed rows are not treated as unknown.
+ */
+export function assertNoUnknownJournalMigrations(
+  journalFilenames: Iterable<string>,
+  knownFiles: readonly string[],
+): void {
+  const known = new Set(knownFiles);
+  const unknown = [...journalFilenames]
+    .filter((filename) => !known.has(filename))
+    .sort((left, right) => left.localeCompare(right));
+  if (unknown.length === 0) {
+    return;
+  }
+  throw new Error(
+    [
+      "Refusing to start: the database schema is newer than this image version.",
+      `Unknown migrations in schema_migrations: ${unknown.join(", ")}.`,
+      "Restore the database dump taken before the upgrade, then start again with a matching image.",
+    ].join(" "),
+  );
 }
 
 function assertLegacyMigrationNamesAreGone(filenames: readonly string[]): void {

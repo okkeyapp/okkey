@@ -5,6 +5,7 @@ import {
   EventsRepository,
   MAX_PENDING_DEVICES_PER_ACCOUNT,
   PendingDeviceLimitError,
+  PendingRecoveryBindingSessionError,
   SessionsRepository,
   TrustedDeviceKeyConflictError,
   ItemsRepository,
@@ -660,6 +661,7 @@ test("DevicesRepository.registerOrUpdate can add a pending sibling without repla
     requestIp: "10.0.0.8",
     now: "2026-01-02T00:00:00.000Z",
     allowPendingAlongsideTrusted: true,
+    creatingSessionId: "1000000000000000001",
   });
   assert.equal(sibling.id, "d-pending");
   assert.equal(sibling.status, "pending");
@@ -668,6 +670,8 @@ test("DevicesRepository.registerOrUpdate can add a pending sibling without repla
   const insert = db.queries.find((query) => /INSERT INTO devices/.test(query.sql));
   assert.ok(insert);
   assert.match(insert.sql, /'pending'/);
+  assert.match(insert.sql, /creating_session_id/);
+  assert.equal(insert.params.includes("1000000000000000001"), true);
   assert.equal(
     db.queries.some((query) => /UPDATE devices/.test(query.sql)),
     false,
@@ -677,6 +681,7 @@ test("DevicesRepository.registerOrUpdate can add a pending sibling without repla
 test("DevicesRepository.registerOrUpdate replaces a pending sibling and revokes its sessions", async () => {
   const storedKey = Buffer.from("original-pk").toString("base64");
   const freshKey = Buffer.from("fresh-pk").toString("base64");
+  const callerSessionId = "1000000000000000001";
   const db = new FakeDb();
   db.enqueueResult([]);
   db.enqueueResult([]);
@@ -684,8 +689,16 @@ test("DevicesRepository.registerOrUpdate replaces a pending sibling and revokes 
     makeDeviceRow({ id: "d-trusted", status: "trusted", device_public_key: storedKey }),
   ]);
   db.enqueueResult([
-    { id: "old-pending", device_public_key: Buffer.from("old-pk").toString("base64") },
-    { id: "other-pending", device_public_key: Buffer.from("other-pk").toString("base64") },
+    {
+      id: "old-pending",
+      device_public_key: Buffer.from("old-pk").toString("base64"),
+      creating_session_id: callerSessionId,
+    },
+    {
+      id: "other-pending",
+      device_public_key: Buffer.from("other-pk").toString("base64"),
+      creating_session_id: callerSessionId,
+    },
   ]);
   db.enqueueResult([]); // delete sessions
   db.enqueueResult([]); // delete replaced pending rows
@@ -714,6 +727,7 @@ test("DevicesRepository.registerOrUpdate replaces a pending sibling and revokes 
     now: "2026-01-02T00:00:00.000Z",
     allowPendingAlongsideTrusted: true,
     preserveSessionTokenHash: "caller-hash",
+    creatingSessionId: callerSessionId,
   });
   assert.equal(sibling.id, "d-new");
   assert.equal(sibling.status, "pending");
@@ -741,13 +755,16 @@ test("DevicesRepository.registerOrUpdate replaces a pending sibling and revokes 
 test("DevicesRepository.registerOrUpdate keeps a pending sibling with the same public key", async () => {
   const storedKey = Buffer.from("original-pk").toString("base64");
   const freshKey = Buffer.from("fresh-pk").toString("base64");
+  const callerSessionId = "1000000000000000001";
   const db = new FakeDb();
   db.enqueueResult([]);
   db.enqueueResult([]);
   db.enqueueResult([
     makeDeviceRow({ id: "d-trusted", status: "trusted", device_public_key: storedKey }),
   ]);
-  db.enqueueResult([{ id: "d-pending", device_public_key: freshKey }]);
+  db.enqueueResult([
+    { id: "d-pending", device_public_key: freshKey, creating_session_id: callerSessionId },
+  ]);
   db.enqueueResult([
     makeDeviceRow({
       id: "d-pending",
@@ -773,6 +790,7 @@ test("DevicesRepository.registerOrUpdate keeps a pending sibling with the same p
     now: "2026-01-02T00:00:00.000Z",
     allowPendingAlongsideTrusted: true,
     preserveSessionTokenHash: "caller-hash",
+    creatingSessionId: callerSessionId,
   });
   assert.equal(sibling.id, "d-pending");
   assert.equal(sibling.created, false);
@@ -782,6 +800,51 @@ test("DevicesRepository.registerOrUpdate keeps a pending sibling with the same p
   );
   assert.equal(
     db.queries.some((query) => /COUNT\(\*\) FILTER/.test(query.sql)),
+    false,
+  );
+});
+
+test("DevicesRepository.registerOrUpdate rejects another session reusing a pending recovery binding", async () => {
+  const storedKey = Buffer.from("original-pk").toString("base64");
+  const freshKey = Buffer.from("fresh-pk").toString("base64");
+  const db = new FakeDb();
+  db.enqueueResult([]);
+  db.enqueueResult([]);
+  db.enqueueResult([
+    makeDeviceRow({ id: "d-trusted", status: "trusted", device_public_key: storedKey }),
+  ]);
+  db.enqueueResult([
+    {
+      id: "d-pending",
+      device_public_key: freshKey,
+      creating_session_id: "1000000000000000001",
+    },
+  ]);
+  const repo = new DevicesRepository(db);
+  await assert.rejects(
+    () =>
+      repo.registerOrUpdate({
+        userId: "u1",
+        deviceFingerprint: "a".repeat(64),
+        deviceName: "Other session",
+        devicePublicKey: freshKey,
+        deviceShare: new Uint8Array(32).fill(4),
+        platform: "web",
+        osName: "Linux",
+        osVersion: "6",
+        appVersion: "web",
+        clientType: "web_app",
+        userAgent: "ua",
+        requestIp: "10.0.0.9",
+        now: "2026-01-02T00:00:00.000Z",
+        allowPendingAlongsideTrusted: true,
+        preserveSessionTokenHash: "other-hash",
+        creatingSessionId: "1000000000000000002",
+      }),
+    (error: unknown) => error instanceof PendingRecoveryBindingSessionError,
+  );
+  assert.equal(
+    db.queries.some((query) => /INSERT INTO devices/.test(query.sql)),
     false,
   );
 });
@@ -852,6 +915,7 @@ test("DevicesRepository.registerOrUpdate rejects a new pending sibling at the ac
         requestIp: "10.0.0.8",
         now: "2026-01-02T00:00:00.000Z",
         allowPendingAlongsideTrusted: true,
+        creatingSessionId: "1000000000000000001",
       }),
     (error: unknown) => error instanceof PendingDeviceLimitError,
   );
@@ -961,7 +1025,7 @@ test("DevicesRepository.registerOrUpdate stores an envelope when the trusted sha
 test("SessionsRepository.bindDevice refuses a blocked device", async () => {
   const db = new FakeDb();
   db.enqueueResult([]);
-  db.enqueueResult([{ status: "blocked" }]);
+  db.enqueueResult([{ status: "blocked", creating_session_id: null }]);
   const repo = new SessionsRepository(db);
   const bound = await repo.bindDevice({
     tokenHash: "hash",
@@ -978,7 +1042,26 @@ test("SessionsRepository.bindDevice refuses a blocked device", async () => {
 test("SessionsRepository.bindDevice does not move a session already bound to another device", async () => {
   const db = new FakeDb();
   db.enqueueResult([]);
-  db.enqueueResult([{ status: "trusted" }]);
+  db.enqueueResult([{ status: "trusted", creating_session_id: null }]);
+  db.enqueueResult([{ id: "s1", device_id: "d1" }]);
+  const repo = new SessionsRepository(db);
+  const bound = await repo.bindDevice({
+    tokenHash: "hash",
+    userId: "u1",
+    deviceId: "d2",
+  });
+  assert.equal(bound, false);
+  assert.equal(
+    db.queries.some((query) => /UPDATE sessions/.test(query.sql)),
+    false,
+  );
+});
+
+test("SessionsRepository.bindDevice binds an unbound session to a trusted device", async () => {
+  const db = new FakeDb();
+  db.enqueueResult([]);
+  db.enqueueResult([{ status: "trusted", creating_session_id: null }]);
+  db.enqueueResult([{ id: "s1", device_id: null }]);
   db.enqueueResult([{ id: "s1" }]);
   const repo = new SessionsRepository(db);
   const bound = await repo.bindDevice({
@@ -988,7 +1071,28 @@ test("SessionsRepository.bindDevice does not move a session already bound to ano
   });
   assert.equal(bound, true);
   const update = db.queries.find((query) => /UPDATE sessions/.test(query.sql));
-  assert.match(update?.sql ?? "", /device_id IS NULL OR device_id = \$3/);
+  assert.ok(update);
+  assert.deepEqual(update.params, ["s1", "u1", "d2"]);
+});
+
+test("SessionsRepository.bindDevice refuses a pending recovery row owned by another session", async () => {
+  const db = new FakeDb();
+  db.enqueueResult([]);
+  db.enqueueResult([
+    { status: "pending", creating_session_id: "1000000000000000001" },
+  ]);
+  db.enqueueResult([{ id: "1000000000000000002", device_id: null }]);
+  const repo = new SessionsRepository(db);
+  const bound = await repo.bindDevice({
+    tokenHash: "hash",
+    userId: "u1",
+    deviceId: "d-pending",
+  });
+  assert.equal(bound, false);
+  assert.equal(
+    db.queries.some((query) => /UPDATE sessions/.test(query.sql)),
+    false,
+  );
 });
 
 test("EventsRepository.append increments version in transaction", async () => {

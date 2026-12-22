@@ -4,7 +4,10 @@ import {
   planEntitlementOptionsFromWorkspace,
   planFeatureAccess,
   resolveEntitlementPlanTier,
+  resolveLicenseExpiryBannerThreshold,
+  licenseExpiryDaysRemaining,
   type DeploymentMode,
+  type LicenseExpiryBannerThreshold,
   type PlanEntitlementOptions,
   type PlanFeature,
   type PlanFeatureAccess,
@@ -17,6 +20,8 @@ type WorkspaceLike = {
   planCustomOverride?: boolean | null;
   planFeatureOverrides?: PlanFeatureOverrides | null;
 };
+
+type PlanEntitlementsListener = () => void;
 
 /**
  * Backend modules flag from GET /public/features.
@@ -39,9 +44,55 @@ let backendEnterpriseLicenseManagementAvailable: boolean | null = null;
  */
 let backendDeploymentMode: DeploymentMode | null = null;
 
+/**
+ * Soft-lock flag from GET /public/features (self-hosted license or SaaS subscription).
+ * `null` = not probed yet (treat as not lapsed).
+ */
+let backendEnterpriseLicenseLapsed: boolean | null = null;
+
+/**
+ * License end instant (ISO-8601) from GET /public/features.
+ * On self-hosted this is updates-until. `null` = not probed / unset.
+ */
+let backendEnterpriseLicenseExpiresAt: string | null = null;
+
+/**
+ * Self-hosted: build released after updates-until (Free mode).
+ * `null` = not probed yet (treat as false).
+ */
+let backendEnterpriseLicenseBuildPastUpdatesUntil: boolean | null = null;
+
+/** Bumped on every probe-cache mutation so React can subscribe via useSyncExternalStore. */
+let planEntitlementsRevision = 0;
+const planEntitlementsListeners = new Set<PlanEntitlementsListener>();
+
+function notifyPlanEntitlementsListeners(): void {
+  planEntitlementsRevision += 1;
+  for (const listener of planEntitlementsListeners) {
+    listener();
+  }
+}
+
+/** Subscribe to `/public/features` probe cache updates (sidebar badge, plan gates). */
+export function subscribeWebPlanEntitlements(listener: PlanEntitlementsListener): () => void {
+  planEntitlementsListeners.add(listener);
+  return () => {
+    planEntitlementsListeners.delete(listener);
+  };
+}
+
+/** Snapshot for {@link subscribeWebPlanEntitlements} / useSyncExternalStore. */
+export function getWebPlanEntitlementsRevision(): number {
+  return planEntitlementsRevision;
+}
+
 /** Apply API probe result so web entitlements cannot exceed backend modules. */
 export function setBackendEnterpriseModulesActive(active: boolean): void {
+  if (backendEnterpriseModulesActive === active) {
+    return;
+  }
   backendEnterpriseModulesActive = active;
+  notifyPlanEntitlementsListeners();
 }
 
 /**
@@ -49,12 +100,50 @@ export function setBackendEnterpriseModulesActive(active: boolean): void {
  * Does not enable gated features.
  */
 export function setBackendEnterpriseLicenseManagementAvailable(available: boolean): void {
+  if (backendEnterpriseLicenseManagementAvailable === available) {
+    return;
+  }
   backendEnterpriseLicenseManagementAvailable = available;
+  notifyPlanEntitlementsListeners();
 }
 
 /** Apply API effective deployment mode (hosted only after plugin confirmation). */
 export function setBackendDeploymentMode(mode: DeploymentMode): void {
-  backendDeploymentMode = mode === "saas" ? "saas" : "self_hosted";
+  const next = mode === "saas" ? "saas" : "self_hosted";
+  if (backendDeploymentMode === next) {
+    return;
+  }
+  backendDeploymentMode = next;
+  notifyPlanEntitlementsListeners();
+}
+
+/** Apply API soft-lock flag (shared vaults / seats / paid-feature writes after lapse). */
+export function setBackendEnterpriseLicenseLapsed(lapsed: boolean): void {
+  if (backendEnterpriseLicenseLapsed === lapsed) {
+    return;
+  }
+  backendEnterpriseLicenseLapsed = lapsed;
+  notifyPlanEntitlementsListeners();
+}
+
+/** Apply API license end instant for pre-expiry banners. */
+export function setBackendEnterpriseLicenseExpiresAt(expiresAtIso: string | null): void {
+  const next =
+    typeof expiresAtIso === "string" && expiresAtIso.trim() !== "" ? expiresAtIso.trim() : null;
+  if (backendEnterpriseLicenseExpiresAt === next) {
+    return;
+  }
+  backendEnterpriseLicenseExpiresAt = next;
+  notifyPlanEntitlementsListeners();
+}
+
+/** Apply API build-past-updates-until flag (self-hosted Free-after-new-build). */
+export function setBackendEnterpriseLicenseBuildPastUpdatesUntil(past: boolean): void {
+  if (backendEnterpriseLicenseBuildPastUpdatesUntil === past) {
+    return;
+  }
+  backendEnterpriseLicenseBuildPastUpdatesUntil = past;
+  notifyPlanEntitlementsListeners();
 }
 
 /** Test helper — reset probe cache between vitest cases. */
@@ -62,6 +151,10 @@ export function resetBackendEnterpriseModulesActiveForTests(): void {
   backendEnterpriseModulesActive = null;
   backendEnterpriseLicenseManagementAvailable = null;
   backendDeploymentMode = null;
+  backendEnterpriseLicenseLapsed = null;
+  backendEnterpriseLicenseExpiresAt = null;
+  backendEnterpriseLicenseBuildPastUpdatesUntil = null;
+  notifyPlanEntitlementsListeners();
 }
 
 function viteEnterpriseModulesActive(): boolean {
@@ -108,11 +201,51 @@ export function webDeploymentMode(): DeploymentMode {
   return "self_hosted";
 }
 
+/** True when the API reported a license / SaaS subscription soft-lock. */
+export function webEnterpriseLicenseLapsed(): boolean {
+  return backendEnterpriseLicenseLapsed === true;
+}
+
+/** License / subscription end instant from the API probe, or null. */
+export function webEnterpriseLicenseExpiresAt(): string | null {
+  return backendEnterpriseLicenseExpiresAt;
+}
+
+/**
+ * True when the API reported this Enterprise build is after updates-until.
+ * Self-hosted only; SaaS ignores the flag.
+ */
+export function webEnterpriseLicenseBuildPastUpdatesUntil(): boolean {
+  return (
+    webDeploymentMode() === "self_hosted" &&
+    backendEnterpriseLicenseBuildPastUpdatesUntil === true
+  );
+}
+
+/**
+ * Pre-expiry banner threshold for admins (30 / 7 / 1), or null.
+ * Uses UTC calendar-day math against the server-provided end date
+ * (updates-until on self-hosted). Shown for both self-hosted and SaaS when an
+ * end date is published. Hidden after lapse or when the running build is past
+ * updates-until.
+ */
+export function webLicenseExpiryBannerThreshold(
+  nowMs: number = Date.now(),
+): LicenseExpiryBannerThreshold | null {
+  if (webEnterpriseLicenseLapsed() || webEnterpriseLicenseBuildPastUpdatesUntil()) {
+    return null;
+  }
+  return resolveLicenseExpiryBannerThreshold(
+    licenseExpiryDaysRemaining(webEnterpriseLicenseExpiresAt(), nowMs),
+  );
+}
+
 export function webPlanEntitlementOptions(workspace?: WorkspaceLike | null): PlanEntitlementOptions {
   return {
     ...planEntitlementOptionsFromWorkspace(workspace ?? {}),
     deploymentMode: webDeploymentMode(),
     enterpriseModulesActive: webEnterpriseModulesActive(),
+    ...(webEnterpriseLicenseLapsed() ? { enterpriseLicenseLapsed: true } : {}),
   };
 }
 
@@ -159,6 +292,14 @@ export function webEnterpriseModuleReadOnly(
   feature: PlanFeature,
 ): boolean {
   return webPlanFeatureAccess(workspace, feature) !== "granted";
+}
+
+/**
+ * Shared org/team vault item create/update soft-lock after a license / SaaS subscription lapse.
+ * Personal vaults are not affected. Delete stays allowed separately.
+ */
+export function webSharedVaultItemsReadOnly(): boolean {
+  return webEnterpriseLicenseLapsed();
 }
 
 /**

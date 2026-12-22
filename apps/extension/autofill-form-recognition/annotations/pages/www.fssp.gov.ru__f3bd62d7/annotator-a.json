@@ -7,5 +7,5 @@
   "status": "blocked",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "HTTP 503"
 }

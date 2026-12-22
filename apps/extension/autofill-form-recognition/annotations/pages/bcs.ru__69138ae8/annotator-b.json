@@ -1,11 +1,32 @@
 {
   "schemaVersion": 1,
   "pageId": "bcs.ru__69138ae8",
-  "url": "https://bcs.ru/",
+  "url": "https://lk.bcs.ru/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input[type=\"text\"][name=\"login\"]",
+          "role": "username",
+          "hints": {
+            "labelText": "Номер телефона или логин"
+          }
+        },
+        {
+          "selector": "input[type=\"password\"][name=\"password\"]",
+          "role": "password",
+          "hints": {
+            "labelText": "Пароль"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

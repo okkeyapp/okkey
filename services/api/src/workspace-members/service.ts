@@ -7,7 +7,6 @@ import { DEFAULT_NEW_VAULT_CRYPTO_VERSION } from "../crypto/downgrade.ts";
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import {
   workspaceGetPlanQuotaLimits,
-  workspaceHasPlanFeature,
   workspacePlanFeatureWriteDecision,
   type PlanEntitlementRuntimeConfig,
   type WorkspacePlanEntitlementSource,
@@ -32,6 +31,7 @@ import { ensureDefaultWorkspaceRoles } from "../workspace-roles/seed.ts";
 import { countOccupiedAdditionalMemberSeats } from "./additional-member-seats.ts";
 import { recipientPublicKeysAreValid } from "./recipientPublicKeys.ts";
 import { WorkspaceKeyServiceError } from "../workspace-key/service.ts";
+import { buildAuditEvent, type AuditEventEmitter } from "../plugins/audit-events.ts";
 
 const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -193,6 +193,8 @@ export interface WorkspaceMembersServiceDeps {
       wraps: WorkspaceKeyRotationRequest["wraps"],
     ): Promise<{ nextVersion: number } | null>;
   };
+  /** Optional security audit hook (enterprise plugin). */
+  auditEvents?: AuditEventEmitter;
 }
 
 function toIso(value: string | Date | null | undefined): string | null {
@@ -261,6 +263,7 @@ export class WorkspaceMembersService {
   private readonly config?: PlanEntitlementRuntimeConfig;
   private readonly resolveDeploymentMode: () => DeploymentMode;
   private readonly workspaceKeys: WorkspaceMembersServiceDeps["workspaceKeys"];
+  private readonly auditEvents?: AuditEventEmitter;
 
   constructor(deps: WorkspaceMembersServiceDeps) {
     this.db = deps.db;
@@ -276,6 +279,7 @@ export class WorkspaceMembersService {
     const mode = deps.deploymentMode;
     this.resolveDeploymentMode = typeof mode === "function" ? mode : () => mode;
     this.workspaceKeys = deps.workspaceKeys;
+    this.auditEvents = deps.auditEvents;
   }
 
   private async isOutboundMailActive(): Promise<boolean> {
@@ -739,6 +743,16 @@ export class WorkspaceMembersService {
     const deliveryStatus: InvitationDeliveryStatus = hasEmailInvite
       ? emailDeliveryStatus
       : "sent";
+    for (const row of created) {
+      this.auditEvents?.emit(
+        buildAuditEvent({
+          type: "workspace.member.invited",
+          actorId,
+          target: { id: row.invitationId, type: "workspace_invitation" },
+          result: "success",
+        }),
+      );
+    }
     return { created, deliveryStatus };
   }
 
@@ -1367,6 +1381,14 @@ export class WorkspaceMembersService {
       `,
       [workspaceId, targetUserId, roleId, actorId],
     );
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: "workspace.member.role_changed",
+        actorId,
+        target: { id: targetUserId, type: "workspace_member" },
+        result: "success",
+      }),
+    );
   }
 
   /** Not plan-gated: after downgrade, existing additional members must remain removable. */
@@ -1387,6 +1409,14 @@ export class WorkspaceMembersService {
     }
 
     await this.deleteMemberRecordsAndMaybeBlock(workspaceId, targetUserId);
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: "workspace.member.removed",
+        actorId,
+        target: { id: targetUserId, type: "workspace_member" },
+        result: "success",
+      }),
+    );
   }
 
   /**
@@ -1408,6 +1438,14 @@ export class WorkspaceMembersService {
       }
     }
     await this.deleteMemberRecordsAndMaybeBlock(workspaceId, targetUserId);
+    this.auditEvents?.emit(
+      buildAuditEvent({
+        type: "workspace.member.removed",
+        actorId,
+        target: { id: targetUserId, type: "workspace_member" },
+        result: "success",
+      }),
+    );
   }
 
   async listPendingWorkspaceKeyRecipients(workspaceId: string, actorId: string): Promise<string[]> {
@@ -2039,11 +2077,38 @@ export class WorkspaceMembersService {
     // The pending invitation already occupies a seat. Reject only when occupied
     // seats are already over the cap (downgrade or a raced extra invite).
     // Lock the workspace so seat counts stay consistent with createInvitations.
+    // Read entitlement fields on the same transaction client (not the shared pool).
     await this.seatReservationHold?.();
-    await tx.query("SELECT id FROM workspaces WHERE id = $1 FOR UPDATE", [
-      invitation.workspace_id,
-    ]);
-    const workspace = await this.requireWorkspace(invitation.workspace_id);
+    const workspaceRows = await tx.query<{
+      plan_tier: string | null;
+      plan_custom_override: boolean | null;
+      plan_feature_overrides: unknown;
+    }>(
+      `
+        SELECT plan_tier, plan_custom_override, plan_feature_overrides
+        FROM workspaces
+        WHERE id = $1
+        FOR UPDATE
+      `,
+      [invitation.workspace_id],
+    );
+    const workspaceRow = workspaceRows[0];
+    // Prefer the locked-row fields. Unit-test doubles often stub
+    // workspaces.findById only, so fall back when the tx select is empty.
+    const workspace: WorkspacePlanEntitlementSource = workspaceRow
+      ? {
+          planTier: workspaceRow.plan_tier,
+          planCustomOverride: Boolean(workspaceRow.plan_custom_override),
+          planFeatureOverrides:
+            workspaceRow.plan_feature_overrides &&
+            typeof workspaceRow.plan_feature_overrides === "object" &&
+            !Array.isArray(workspaceRow.plan_feature_overrides)
+              ? (workspaceRow.plan_feature_overrides as WorkspacePlanEntitlementSource["planFeatureOverrides"])
+              : {},
+        }
+      : await this.requireWorkspace(invitation.workspace_id);
+    // Self-hosted lapse: accepting still activates a new member — soft-lock it.
+    this.assertLicenseAllowsNewMemberSeat(workspace);
     await this.assertAdditionalMembersQuota(invitation.workspace_id, workspace, 0, tx);
 
     const memberId = generateEntityId();
@@ -2172,6 +2237,7 @@ export class WorkspaceMembersService {
   /**
    * Invite create and member/invitation role + vault-access configuration.
    * Not used for revoke/remove: after downgrade those must stay allowed.
+   * Self-hosted license lapse → 402 (no new seats).
    */
   private assertAdditionalMembersConfigurable(workspace: WorkspacePlanEntitlementSource): void {
     if (!this.config) {
@@ -2181,14 +2247,40 @@ export class WorkspaceMembersService {
         "additional workspace members are not available on the current plan",
       );
     }
-    if (workspaceHasPlanFeature(this.config, workspace, "additionalWorkspaceMembers")) {
+    const write = workspacePlanFeatureWriteDecision(
+      this.config,
+      workspace,
+      "additionalWorkspaceMembers",
+    );
+    if (write.allowed) {
       return;
+    }
+    if (write.code === "PLAN_LICENSE_LAPSED") {
+      throw new WorkspaceMembersServiceError(write.code, write.status, write.message);
     }
     throw new WorkspaceMembersServiceError(
       "PLAN_FEATURE_REQUIRED",
       403,
       "additional workspace members are not available on the current plan",
     );
+  }
+
+  /** Reject accepting invites that would add a seat while the self-hosted license is lapsed. */
+  private assertLicenseAllowsNewMemberSeat(workspace: WorkspacePlanEntitlementSource): void {
+    if (!this.config) {
+      return;
+    }
+    const write = workspacePlanFeatureWriteDecision(
+      this.config,
+      workspace,
+      "additionalWorkspaceMembers",
+    );
+    if (write.allowed) {
+      return;
+    }
+    if (write.code === "PLAN_LICENSE_LAPSED") {
+      throw new WorkspaceMembersServiceError(write.code, write.status, write.message);
+    }
   }
 
   /**

@@ -15,9 +15,18 @@ import { consumeCapsuleReturnUrl } from "../../auth/capsuleReturnUrl";
 import { completeExtensionAuthHandoffIfPending } from "../../auth/completeExtensionAuthHandoff";
 import { navigateAfterSession } from "../../auth/redirectAfterLogin";
 import { writeLastLoginMethodHint } from "../../auth/loginMethodStorage";
+import DemoModeAlert from "../../demo/DemoModeAlert";
+import { getPublicDemoConfigSnapshot } from "../../demo/publicDemoConfig";
+import { usePublicDemoConfig } from "../../demo/usePublicDemoConfig";
 import { useLocale } from "../../locale/LocaleContext";
 import { AUTH_EMAIL_PATH, AUTH_OTP_PATH, AUTH_TWO_FACTOR_PATH, ITEMS_PATH } from "../../routes/paths";
 import { SETTINGS_POPUP_ID, buildPopupQueryValue, popupQuerySearch } from "../../routes/popupQuery";
+import { decideTotpEnrollmentOffer } from "./totpEnrollmentOffer";
+
+function initialDemoMasterPassword(): string {
+  const demo = getPublicDemoConfigSnapshot();
+  return demo.status === "enabled" ? demo.config.masterPassword : "";
+}
 
 function loginErrorKey(err: unknown): string {
   if (err instanceof ApiRequestError) {
@@ -41,9 +50,13 @@ export default function AuthMasterPasswordPage() {
     clearEmailLoginFlow,
     setTwoFactorAuthStateId,
     applyAccessTokenResponse,
+    retainLoginMasterPasswordForAutoUnlock,
+    clearLoginMasterPasswordForAutoUnlock,
   } = useAuthVault();
   const email = pendingEmail ?? "";
-  const [masterPassword, setMasterPassword] = useState("");
+  const demo = usePublicDemoConfig();
+  const demoEnabled = demo.status === "enabled";
+  const [masterPassword, setMasterPassword] = useState(initialDemoMasterPassword);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingSession, setPendingSession] = useState<AccessTokenResponseDto | null>(null);
@@ -54,11 +67,14 @@ export default function AuthMasterPasswordPage() {
     }
   }, [email, emailChallengeId, navigate]);
 
-  async function finishSession(openTwoFactor: boolean) {
-    if (!pendingSession) {
-      return;
+  useEffect(() => {
+    if (demo.status === "enabled") {
+      setMasterPassword(demo.config.masterPassword);
     }
-    applyAccessTokenResponse(pendingSession);
+  }, [demo]);
+
+  async function finishSession(session: AccessTokenResponseDto, openTwoFactor: boolean) {
+    applyAccessTokenResponse(session);
     writeLastLoginMethodHint({ email, primary: "email" });
     clearPendingVaultBundle();
     if (await completeExtensionAuthHandoffIfPending()) {
@@ -74,7 +90,7 @@ export default function AuthMasterPasswordPage() {
       navigate(capsuleReturnUrl, { replace: true });
       return;
     }
-    const core = createAuthenticatedCoreClient(pendingSession.access_token);
+    const core = createAuthenticatedCoreClient(session.access_token);
     await navigateAfterSession(core, navigate);
   }
 
@@ -85,6 +101,7 @@ export default function AuthMasterPasswordPage() {
     }
     setSubmitting(true);
     setError(null);
+    const passwordForAutoUnlock = masterPassword;
     const pwd = new TextEncoder().encode(masterPassword);
     let loginKey: Uint8Array | null = null;
     try {
@@ -96,15 +113,26 @@ export default function AuthMasterPasswordPage() {
         loginKey: loginKeyB64,
       });
       if (res.nextStep === "two_factor") {
+        // Keep the password in RAM through 2FA so a trusted device can unlock once.
+        retainLoginMasterPasswordForAutoUnlock(passwordForAutoUnlock);
+        setMasterPassword("");
         setTwoFactorAuthStateId(res.authStateId);
         writeLastLoginMethodHint({ email, primary: "email" });
         navigate(AUTH_TWO_FACTOR_PATH, { replace: true });
         return;
       }
       const dto = await authClient.completeLoginAfterEmailConfirm(res.authStateId, res.nextStep);
+      retainLoginMasterPasswordForAutoUnlock(passwordForAutoUnlock);
       setMasterPassword("");
+      // Status requires a trusted bound device; bind first, then decide (fail closed).
+      const offer = await decideTotpEnrollmentOffer(dto.access_token, dto.user_id);
+      if (offer === "skip") {
+        await finishSession(dto, false);
+        return;
+      }
       setPendingSession(dto);
     } catch (err) {
+      clearLoginMasterPasswordForAutoUnlock();
       setError(t(loginErrorKey(err)));
     } finally {
       wipeBytes(pwd);
@@ -123,10 +151,20 @@ export default function AuthMasterPasswordPage() {
         logo={<OkkeyLogoMark className="h-[60px] w-[61px]" />}
       >
         <div className="flex w-full flex-col gap-3">
-          <Button type="button" variant="default" className="w-full" onClick={() => void finishSession(true)}>
+          <Button
+            type="button"
+            variant="default"
+            className="w-full"
+            onClick={() => void finishSession(pendingSession, true)}
+          >
             {t("auth.masterPassword.totpOfferEnable")}
           </Button>
-          <Button type="button" variant="outline" className="w-full" onClick={() => void finishSession(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => void finishSession(pendingSession, false)}
+          >
             {t("auth.masterPassword.totpOfferSkip")}
           </Button>
         </div>
@@ -168,7 +206,13 @@ export default function AuthMasterPasswordPage() {
             type="password"
             autoComplete="current-password"
             value={masterPassword}
-            onChange={(event) => setMasterPassword(event.target.value)}
+            onChange={(event) => {
+              if (demoEnabled) {
+                return;
+              }
+              setMasterPassword(event.target.value);
+            }}
+            disabled={demoEnabled}
           />
         </div>
         <Button
@@ -192,6 +236,7 @@ export default function AuthMasterPasswordPage() {
           </button>
         </p>
       </form>
+      <DemoModeAlert />
     </AppShellLayout>
   );
 }

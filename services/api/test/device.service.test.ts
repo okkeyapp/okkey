@@ -9,6 +9,7 @@ import type { EmailTemplateService } from "../src/email/service.ts";
 import { UniqueConstraintError } from "../src/storage/errors.ts";
 import {
   PendingDeviceLimitError,
+  PendingRecoveryBindingSessionError,
   TrustedDeviceKeyConflictError,
 } from "../src/storage/repositories.ts";
 import type { DeviceApprovalState } from "../src/storage/repositories.ts";
@@ -503,6 +504,49 @@ test("registerDevice forwards the caller token hash", async () => {
   assert.equal(seen, "caller-hash");
 });
 
+test("registerDevice forwards the creating session id for recovery pending", async () => {
+  let seen: string | undefined;
+  const service = createService({
+    registerOrUpdate: async (input: { creatingSessionId?: string }) => {
+      seen = input.creatingSessionId;
+      return {
+        ...createDeviceRecord({ id: "d-sibling", status: "pending" }),
+        sendApprovalEmail: false,
+        created: true,
+      };
+    },
+  });
+  await service.registerDevice(
+    "u1",
+    "127.0.0.1",
+    createInput({
+      recoveryPending: true,
+      creatingSessionId: "1000000000000000001",
+    }),
+  );
+  assert.equal(seen, "1000000000000000001");
+});
+
+test("registerDevice maps pending recovery session mismatch", async () => {
+  const service = createService({
+    registerOrUpdate: async () => {
+      throw new PendingRecoveryBindingSessionError();
+    },
+  });
+  await assert.rejects(
+    () =>
+      service.registerDevice(
+        "u1",
+        "127.0.0.1",
+        createInput({ recoveryPending: true, creatingSessionId: "1000000000000000002" }),
+      ),
+    (error: unknown) =>
+      error instanceof DeviceServiceError &&
+      error.code === "DEVICE_PENDING_SESSION_MISMATCH" &&
+      error.statusCode === 409,
+  );
+});
+
 test("registerDevice does not register when sole-device reclaim preconditions fail", async () => {
   let registered = false;
   const service = createService({
@@ -536,7 +580,7 @@ test("registerDevice does not register when sole-device reclaim preconditions fa
 test("registerDevice does not accept new keys for an existing trusted fingerprint", async () => {
   const service = createService({
     registerOrUpdate: async () => {
-      throw new TrustedDeviceKeyConflictError();
+      throw new TrustedDeviceKeyConflictError("d-trusted");
     },
   });
   await assert.rejects(
@@ -544,7 +588,8 @@ test("registerDevice does not accept new keys for an existing trusted fingerprin
     (error: unknown) =>
       error instanceof DeviceServiceError &&
       error.code === "DEVICE_FINGERPRINT_ALREADY_TRUSTED" &&
-      error.statusCode === 409,
+      error.statusCode === 409 &&
+      error.details?.device_id === "d-trusted",
   );
 });
 
@@ -862,6 +907,76 @@ test("approveDevice and rejectDevice are idempotent for resolved same action", a
   });
   const rejected = await rejectService.rejectDevice("u1", "trusted1", "pending1");
   assert.equal(rejected.status, "revoked");
+});
+
+test("readShareDelivery returns null when no envelope is waiting", async () => {
+  let deletedExpired = false;
+  const service = new DeviceService({
+    devices: {
+      registerOrUpdate: async () => createDeviceRecord(),
+      reclaimSoleTrusted: async () => null,
+      claimTrustedAfterRecovery: async () => createDeviceRecord({ status: "trusted" }),
+      findOwnedDeviceAuth: async () => null,
+      listDeviceShares: async () => [],
+      isTrustedDevice: async () => true,
+      resolveApproval: async () => ({
+        kind: "approved",
+        device: createDeviceRecord({ status: "trusted" }),
+      }),
+      listByUser: async () => [],
+      renameDevice: async () => null,
+      revokeOwned: async () => null,
+      blockPending: async () => null,
+      unblockDevice: async () => null,
+      clearExpiredBlocks: async () => undefined,
+      deleteExpiredShareDeliveries: async () => {
+        deletedExpired = true;
+      },
+      readShareDelivery: async () => null,
+    },
+    config: {
+      deviceApprovalTtlSeconds: 60,
+      publicAppBaseUrl: "https://app.test",
+    },
+  });
+
+  const missing = await service.readShareDelivery("u1", "pending1");
+  assert.equal(missing, null);
+  assert.equal(deletedExpired, true);
+
+  const withEnvelope = new DeviceService({
+    devices: {
+      registerOrUpdate: async () => createDeviceRecord(),
+      reclaimSoleTrusted: async () => null,
+      claimTrustedAfterRecovery: async () => createDeviceRecord({ status: "trusted" }),
+      findOwnedDeviceAuth: async () => null,
+      listDeviceShares: async () => [],
+      isTrustedDevice: async () => true,
+      resolveApproval: async () => ({
+        kind: "approved",
+        device: createDeviceRecord({ status: "trusted" }),
+      }),
+      listByUser: async () => [],
+      renameDevice: async () => null,
+      revokeOwned: async () => null,
+      blockPending: async () => null,
+      unblockDevice: async () => null,
+      clearExpiredBlocks: async () => undefined,
+      deleteExpiredShareDeliveries: async () => undefined,
+      readShareDelivery: async () => ({
+        envelope: new Uint8Array([1, 2, 3]),
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      }),
+    },
+    config: {
+      deviceApprovalTtlSeconds: 60,
+      publicAppBaseUrl: "https://app.test",
+    },
+  });
+  const found = await withEnvelope.readShareDelivery("u1", "pending1");
+  assert.ok(found);
+  assert.deepEqual(found.envelope, new Uint8Array([1, 2, 3]));
+  assert.equal(found.expiresAt, "2099-01-01T00:00:00.000Z");
 });
 
 test("approveDevice share-delivery is idempotent for already-stored and already-trusted", async () => {

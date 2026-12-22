@@ -22,12 +22,14 @@ import {
 } from "../src/system-updates/package-format.ts";
 import { createHttpUpdateAgentClient } from "../src/system-updates/agent-client.ts";
 import {
+  assertEnterpriseFeedLicenseKey,
   buildFeedRequestHeaders,
   createSystemUpdateService,
   visibleUpdates,
   type UpdateAgentClient,
   type UpdateJob,
 } from "../src/system-updates/service.ts";
+import { LICENSE_KEY_MISSING_MESSAGE } from "../src/system-updates/errors.ts";
 import { compareVersions, coreSatisfiesMinimum, shouldShowUpdate } from "../src/system-updates/versions.ts";
 import {
   applyVerifiedCorePackage,
@@ -43,6 +45,7 @@ import {
   createDockerApplyEngine,
   userProvidedEnv,
   type DockerTransport,
+  type DockerTransportResult,
 } from "../src/update-agent/docker-engine.ts";
 import { createUpdateAgent } from "../src/update-agent/server.ts";
 import { SystemUpdateError } from "../src/system-updates/errors.ts";
@@ -294,6 +297,7 @@ test("one feed can fail while the other component still reports an update", asyn
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/feed.json",
     enterpriseFeedUrl: "http://updates.internal/enterprise.json",
+    enterpriseLicenseKey: "test-license-key",
     isolated: false,
     fetchImpl,
     agent,
@@ -320,6 +324,7 @@ test("one feed can fail while the other component still reports an update", asyn
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/missing-core.json",
     enterpriseFeedUrl: "http://updates.internal/enterprise-feed.json",
+    enterpriseLicenseKey: "test-license-key",
     isolated: false,
     fetchImpl: async (url: string) => {
       seen.push(url);
@@ -505,6 +510,7 @@ test("apply sends the license header to the license host and omits it for other 
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/feed.json",
     enterpriseFeedUrl: "http://license.internal/enterprise.json",
+    enterpriseLicenseKey: "",
     isolated: false,
     feedCacheTtlMs: 0,
     fetchImpl: async (url, init) => {
@@ -523,11 +529,16 @@ test("apply sends the license header to the license host and omits it for other 
     agent,
     isAdmin: async () => true,
   });
-  await withoutKey.apply("owner", { source: "feed", component: "enterprise" });
-  assert.deepEqual(
-    requests.map((entry) => entry.licenseHeader),
-    [null, null],
+  await assert.rejects(
+    () => withoutKey.apply("owner", { source: "feed", component: "enterprise" }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "LICENSE_KEY_MISSING");
+      assert.equal(error.statusCode, 400);
+      return true;
+    },
   );
+  assert.deepEqual(requests, [], "missing license key must not contact the enterprise feed");
 
   requests.length = 0;
   const thirdPartyPackage = createSystemUpdateService({
@@ -806,6 +817,149 @@ test("cross-origin packageUrl downloads without the license key and still verifi
   ]);
 });
 
+test("enterprise feed without OKKEY_LICENSE_KEY is LICENSE_KEY_MISSING and never calls the feed", async () => {
+  assert.throws(
+    () =>
+      assertEnterpriseFeedLicenseKey({
+        enterpriseFeedUrl: "https://license.example/enterprise.json",
+        enterpriseLicenseKey: "",
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "LICENSE_KEY_MISSING");
+      assert.equal(error.statusCode, 400);
+      assert.equal(error.message, LICENSE_KEY_MISSING_MESSAGE);
+      return true;
+    },
+  );
+  assert.doesNotThrow(() =>
+    assertEnterpriseFeedLicenseKey({
+      enterpriseFeedUrl: "https://license.example/enterprise.json",
+      enterpriseLicenseKey: "present",
+    }),
+  );
+  assert.doesNotThrow(() =>
+    assertEnterpriseFeedLicenseKey({
+      enterpriseFeedUrl: "",
+      enterpriseLicenseKey: "",
+    }),
+  );
+
+  let feedCalls = 0;
+  const service = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "https://license.example/enterprise.json",
+    enterpriseLicenseKey: "",
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url) => {
+      feedCalls += 1;
+      if (String(url).includes("license.example")) {
+        return new Response("denied", { status: 401 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent: {
+      async start() {
+        throw new Error("agent must not start without a license key");
+      },
+      async get() {
+        return null;
+      },
+    },
+    isAdmin: async () => true,
+  });
+
+  const status = await service.statusFor("owner");
+  assert.equal(
+    status.components.find((row) => row.component === "enterprise")?.checkError,
+    "LICENSE_KEY_MISSING",
+  );
+  assert.equal(status.components.find((row) => row.component === "okkey")?.checkError, null);
+  // Core feed may be fetched; the enterprise license host must not be contacted.
+  assert.equal(
+    feedCalls,
+    1,
+    "only the core feed should be requested when the license key is missing",
+  );
+
+  await assert.rejects(
+    () => service.apply("owner", { source: "feed", component: "enterprise" }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "LICENSE_KEY_MISSING");
+      assert.equal(error.statusCode, 400);
+      assert.equal(error.message, LICENSE_KEY_MISSING_MESSAGE);
+      assert.match(error.message, /OKKEY_LICENSE_KEY/);
+      assert.equal(error.message.includes("license-key"), false);
+      return true;
+    },
+  );
+  assert.equal(feedCalls, 1, "apply must not call the enterprise feed without a license key");
+});
+
+test("enterprise feed with a key that the host rejects stays FEED_UNAUTHORIZED", async () => {
+  const licenseKey = "rejected-license-key-do-not-log";
+  let enterpriseFeedCalls = 0;
+  const service = createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "https://license.example/enterprise.json",
+    enterpriseLicenseKey: licenseKey,
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url, init) => {
+      const headers = new Headers(init?.headers);
+      if (String(url).includes("license.example")) {
+        enterpriseFeedCalls += 1;
+        assert.equal(headers.get("X-Okkey-License-Key"), licenseKey);
+        return new Response("denied", { status: 401 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent: {
+      async start() {
+        throw new Error("unused");
+      },
+      async get() {
+        return null;
+      },
+    },
+    isAdmin: async () => true,
+  });
+
+  const status = await service.statusFor("owner");
+  assert.equal(
+    status.components.find((row) => row.component === "enterprise")?.checkError,
+    "FEED_UNAUTHORIZED",
+  );
+  assert.equal(enterpriseFeedCalls, 1);
+  assert.equal(JSON.stringify(status).includes(licenseKey), false);
+
+  await assert.rejects(
+    () => service.apply("owner", { source: "feed", component: "enterprise" }),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "FEED_UNAUTHORIZED");
+      assert.equal(error.statusCode, 502);
+      assert.equal(String(error.message).includes(licenseKey), false);
+      return true;
+    },
+  );
+  assert.equal(enterpriseFeedCalls, 2);
+});
+
 test("feed unauthorized and package download failures use stable error codes", async () => {
   await assert.rejects(
     () =>
@@ -966,6 +1120,7 @@ test("an invalid enterprise feed does not drop the core update", async () => {
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/feed.json",
     enterpriseFeedUrl: "http://updates.internal/enterprise.json",
+    enterpriseLicenseKey: "test-license-key",
     isolated: false,
     fetchImpl: async (url: string) => {
       if (url.endsWith("/enterprise.json")) {
@@ -1061,6 +1216,7 @@ test("enterprise feed pull credentials go to the update agent and not to the bro
     enterpriseVersion: "1.0.0",
     coreFeedUrl: "http://updates.internal/feed.json",
     enterpriseFeedUrl: "http://updates.internal/enterprise.json",
+    enterpriseLicenseKey: "test-license-key",
     isolated: false,
     fetchImpl: async (url: string) => {
       if (url.endsWith("/enterprise.json")) {
@@ -1683,9 +1839,9 @@ test("docker apply talks to the engine socket and rolls back a failed create", a
         "ghcr.io/okkeyapp/api:1.1.0",
         { OKKEY_VERSION: "1.1.0" },
       ),
-    /could not create/,
+    /Failed to replace the api service.*previous version was restored/,
   );
-  assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1-okkey-prev")));
+  assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1-okkey-prev-")));
   assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1")));
   assert.ok(calls.some((call) => call.endsWith("/start")));
 });
@@ -2055,6 +2211,36 @@ test("docker pull sends registry credentials only to the matching registry", asy
   }
 });
 
+test("docker pull never sends registryAccess credentials to a different host", async () => {
+  const password = "license-registry-jwt-not-for-ghcr";
+  const headersSeen: Array<Record<string, string> | undefined> = [];
+  const transport: DockerTransport = async (_method, requestPath, _body, headers) => {
+    if (requestPath === "/_ping") {
+      return {
+        status: 200,
+        body: "OK",
+        headers: { "Api-Version": "1.43", MinAPIVersion: "1.24" },
+      };
+    }
+    headersSeen.push(headers);
+    return { status: 200, body: "" };
+  };
+  const engine = createDockerApplyEngine(transport);
+  const credentials = {
+    server: "license.okkey.io",
+    username: "okkey",
+    password,
+  };
+  await engine.pullImage(`license.okkey.io/okkey-enterprise/api@sha256:${"a".repeat(64)}`, credentials, {
+    allowedRegistry: "license.okkey.io",
+  });
+  await engine.pullImage("ghcr.io/example/private-worker:1.0.0", credentials, {
+    allowedRegistry: "license.okkey.io",
+  });
+  assert.ok(headersSeen[0]?.["X-Registry-Auth"]);
+  assert.equal(headersSeen[1]?.["X-Registry-Auth"], undefined);
+});
+
 test("docker apply rolls back when the new enterprise container does not become healthy", async () => {
   const calls: string[] = [];
   let inspects = 0;
@@ -2116,12 +2302,239 @@ test("docker apply rolls back when the new enterprise container does not become 
         { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
         { requireHealthy: true },
       ),
-    /did not become healthy/,
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /previous version was restored/);
+      assert.equal(error.stage, "health_wait");
+      assert.equal(error.message.includes("/containers/"), false);
+      return true;
+    },
   );
   assert.equal(inspects, 1);
   assert.ok(calls.some((call) => call.includes("DELETE") && call.includes("new-id")));
   assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1") && !call.includes("okkey-prev")));
   assert.ok(calls.some((call) => call.endsWith("/old/start")));
+});
+
+function dockerReplaceFixtureTransport(options: {
+  onStop?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  onRename?: (name: string) => DockerTransportResult | Promise<DockerTransportResult>;
+  onCreate?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  onStartNew?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  onStartOld?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  onRenameBack?: () => DockerTransportResult | Promise<DockerTransportResult>;
+  calls?: string[];
+}): DockerTransport {
+  const calls = options.calls ?? [];
+  return async (method, requestPath, body) => {
+    calls.push(`${method} ${requestPath}`);
+    if (requestPath === "/_ping") {
+      return {
+        status: 200,
+        body: "OK",
+        headers: { "Api-Version": "1.43", MinAPIVersion: "1.24" },
+      };
+    }
+    if (requestPath.startsWith("/v1.43/images/") && requestPath.endsWith("/json")) {
+      return {
+        status: 200,
+        body: JSON.stringify({
+          Config: {
+            Env: ["PATH=/usr/bin"],
+            WorkingDir: "/okkey",
+            User: "nonroot",
+            Entrypoint: ["sh", "-c"],
+            Cmd: ["sleep infinity"],
+          },
+        }),
+      };
+    }
+    if (requestPath.includes("/containers/old/json")) {
+      return {
+        status: 200,
+        body: JSON.stringify({
+          Id: "old",
+          Name: "/okkey-api-1",
+          Image: "sha256:oldimage",
+          Config: { Env: ["PATH=/usr/bin"], Labels: {} },
+          HostConfig: {},
+          NetworkSettings: { Networks: {} },
+          State: { Running: true },
+        }),
+      };
+    }
+    if (requestPath.includes("/containers/old/stop")) {
+      if (options.onStop) {
+        return options.onStop();
+      }
+      return { status: 204, body: "" };
+    }
+    if (requestPath.includes("/containers/old/rename")) {
+      const name = new URL(`http://docker${requestPath}`).searchParams.get("name") ?? "";
+      if (name.startsWith("okkey-api-1-okkey-prev")) {
+        if (options.onRename) {
+          return options.onRename(name);
+        }
+        return { status: 204, body: "" };
+      }
+      if (options.onRenameBack) {
+        return options.onRenameBack();
+      }
+      return { status: 204, body: "" };
+    }
+    if (requestPath.includes("/containers/create")) {
+      if (options.onCreate) {
+        return options.onCreate();
+      }
+      return { status: 201, body: JSON.stringify({ Id: "new-id" }) };
+    }
+    if (requestPath.includes("/containers/new-id/start")) {
+      if (options.onStartNew) {
+        return options.onStartNew();
+      }
+      return { status: 204, body: "" };
+    }
+    if (requestPath.includes("/containers/old/start")) {
+      if (options.onStartOld) {
+        return options.onStartOld();
+      }
+      return { status: 204, body: "" };
+    }
+    if (requestPath.includes("/containers/new-id/json")) {
+      return {
+        status: 200,
+        body: JSON.stringify({ State: { Running: true, Health: { Status: "healthy" } } }),
+      };
+    }
+    if (requestPath.includes("/containers/new-id") && method === "DELETE") {
+      return { status: 204, body: "" };
+    }
+    void body;
+    return { status: 204, body: "" };
+  };
+}
+
+test("docker replace restores the previous container when stop fails", async () => {
+  const calls: string[] = [];
+  const engine = createDockerApplyEngine(
+    dockerReplaceFixtureTransport({
+      calls,
+      onStop: async () => ({ status: 500, body: "stop failed" }),
+    }),
+  );
+  await assert.rejects(
+    () =>
+      engine.replaceContainer(
+        { id: "old", name: "okkey-api-1", service: "api", image: "old" },
+        "ghcr.io/example/enterprise-api:2.0.0",
+        { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /previous version was restored/);
+      assert.equal(error.message.includes("/containers/"), false);
+      assert.equal(error.message.includes("could not be restored"), false);
+      return true;
+    },
+  );
+  assert.equal(calls.some((call) => call.includes("/rename?name=okkey-api-1-okkey-prev")), false);
+  assert.equal(calls.some((call) => call.includes("/containers/create")), false);
+  assert.ok(calls.some((call) => call.endsWith("/old/start")));
+});
+
+
+test("docker replace restores the previous container when rename fails", async () => {
+  const calls: string[] = [];
+  const engine = createDockerApplyEngine(
+    dockerReplaceFixtureTransport({
+      calls,
+      onRename: async () => ({ status: 500, body: "rename failed" }),
+    }),
+  );
+  await assert.rejects(
+    () =>
+      engine.replaceContainer(
+        { id: "old", name: "okkey-api-1", service: "api", image: "old" },
+        "ghcr.io/example/enterprise-api:2.0.0",
+        { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /previous version was restored/);
+      assert.equal(error.message.includes("/containers/"), false);
+      assert.equal(error.message.includes("could not be restored"), false);
+      return true;
+    },
+  );
+  assert.equal(calls.some((call) => call.includes("/containers/create")), false);
+  assert.ok(calls.some((call) => call.endsWith("/old/start")));
+});
+
+test("docker replace restores the previous container when start of the new container fails", async () => {
+  const calls: string[] = [];
+  const engine = createDockerApplyEngine(
+    dockerReplaceFixtureTransport({
+      calls,
+      onStartNew: async () => ({ status: 500, body: "start failed" }),
+    }),
+  );
+  await assert.rejects(
+    () =>
+      engine.replaceContainer(
+        { id: "old", name: "okkey-api-1", service: "api", image: "old" },
+        "ghcr.io/example/enterprise-api:2.0.0",
+        { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /previous version was restored/);
+      assert.equal(error.message.includes("/containers/"), false);
+      assert.equal(error.message.includes("could not be restored"), false);
+      return true;
+    },
+  );
+  assert.ok(calls.some((call) => call.includes("DELETE") && call.includes("new-id")));
+  assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1") && !call.includes("okkey-prev")));
+  assert.ok(calls.some((call) => call.endsWith("/old/start")));
+});
+
+test("docker replace reports when rollback itself fails after a bad start", async () => {
+  const calls: string[] = [];
+  const engine = createDockerApplyEngine(
+    dockerReplaceFixtureTransport({
+      calls,
+      onStartNew: async () => ({ status: 500, body: "start failed" }),
+      onStartOld: async () => ({ status: 500, body: "old start failed" }),
+    }),
+  );
+  await assert.rejects(
+    () =>
+      engine.replaceContainer(
+        { id: "old", name: "okkey-api-1", service: "api", image: "old" },
+        "ghcr.io/example/enterprise-api:2.0.0",
+        { OKKEY_ENTERPRISE_VERSION: "2.0.0" },
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof SystemUpdateError);
+      assert.equal(error.code, "APPLY_FAILED");
+      assert.match(error.message, /Failed to replace the api service/);
+      assert.match(error.message, /could not be restored/);
+      assert.match(error.message, /previous container remains stopped/);
+      assert.equal(error.message.includes("was restored"), false);
+      assert.equal(error.message.includes("old start failed"), false);
+      assert.equal(error.message.includes("/containers/"), false);
+      return true;
+    },
+  );
+  assert.ok(calls.some((call) => call.includes("DELETE") && call.includes("new-id")));
+  assert.ok(calls.some((call) => call.includes("/rename?name=okkey-api-1") && !call.includes("okkey-prev")));
 });
 
 test("userProvidedEnv keeps only compose overrides against the old image", () => {
@@ -2419,8 +2832,184 @@ test("compose gives the docker socket to the update agent only", () => {
   for (const block of [api, web, worker, agent]) {
     assert.match(
       block,
-      /OKKEY_ENTERPRISE_IMAGE_TAG:-\$\{OKKEY_IMAGE_TAG:-1\.0\.0-beta\.4\}/,
+      /OKKEY_ENTERPRISE_IMAGE_TAG:-\$\{OKKEY_IMAGE_TAG:-1\.0\.0-beta\.5\}/,
     );
+  }
+});
+
+test("compose passes optional OKKEY_LICENSE_KEY to api and update-agent only", () => {
+  const yaml = readFileSync(
+    new URL("../../../deploy/docker/docker-compose.prod.yml", import.meta.url),
+    "utf8",
+  );
+  const envExample = readFileSync(
+    new URL("../../../deploy/docker/.env.example", import.meta.url),
+    "utf8",
+  );
+  const api = serviceBlock(yaml, "api");
+  const worker = serviceBlock(yaml, "worker");
+  const web = serviceBlock(yaml, "web");
+  const agent = serviceBlock(yaml, "update-agent");
+  const licenseLine = /OKKEY_LICENSE_KEY:\s*\$\{OKKEY_LICENSE_KEY:-\}/;
+  assert.match(api, licenseLine);
+  assert.match(agent, licenseLine);
+  assert.equal(licenseLine.test(worker), false);
+  assert.equal(licenseLine.test(web), false);
+  assert.match(envExample, /# OKKEY_LICENSE_KEY=/);
+  assert.match(envExample, /Optional enterprise license key/i);
+});
+
+test("isolated enterprise apply never requests registry credentials even with a license key", async () => {
+  const keys = generateUpdateKeyPair();
+  const signed = signOfflinePackage(enterprisePayload(), keys.privateKeyPem);
+  const envDir = mkdtempSync(path.join(tmpdir(), "okkey-update-"));
+  const envFile = path.join(envDir, ".env");
+  writeFileSync(envFile, "OKKEY_IMAGE_TAG=1.4.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\n");
+  const calls: string[] = [];
+  const licenseKey = "license-key-isolated-must-not-fetch-507";
+  const previousLicense = process.env.OKKEY_LICENSE_KEY;
+  const previousFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  process.env.OKKEY_LICENSE_KEY = licenseKey;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    throw new Error("isolated mode must not contact the license server");
+  }) as typeof fetch;
+  try {
+    const agent = createUpdateAgent({
+      token: "secret",
+      publicKeyPem: generateUpdateKeyPair().publicKeyPem,
+      enterprisePublicKeyPem: keys.publicKeyPem,
+      isolated: true,
+      project: "okkey",
+      envFilePath: envFile,
+      engine: recordingEngine(calls, { exists: true }),
+      verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
+    });
+    const finished = await postJob(agent, {
+      ...signed,
+      registryAccess: {
+        registry: "license.okkey.io",
+        tokenUrl: "https://license.okkey.io/v1/enterprise-updates/registry-token",
+      },
+    });
+    await agent.settle();
+    assert.equal(finished.job.status, "succeeded");
+    assert.equal(fetchCalls, 0);
+    assert.equal(calls.includes("pull"), false);
+    assert.equal(calls.filter((call) => call.startsWith("replace:")).length, 3);
+    assert.equal(readFileSync(envFile, "utf8").includes("OKKEY_LICENSE_KEY="), false);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousLicense === undefined) {
+      delete process.env.OKKEY_LICENSE_KEY;
+    } else {
+      process.env.OKKEY_LICENSE_KEY = previousLicense;
+    }
+  }
+});
+
+test("enterprise apply with registryAccess and no license key fails closed", async () => {
+  const keys = generateUpdateKeyPair();
+  const signed = signOfflinePackage(enterprisePayload(), keys.privateKeyPem);
+  const envDir = mkdtempSync(path.join(tmpdir(), "okkey-update-"));
+  const envFile = path.join(envDir, ".env");
+  const originalEnv = "OKKEY_IMAGE_TAG=1.4.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\n";
+  writeFileSync(envFile, originalEnv);
+  const calls: string[] = [];
+  const logs: string[] = [];
+  const restoreLogs = captureLogs(logs);
+  const previousLicense = process.env.OKKEY_LICENSE_KEY;
+  delete process.env.OKKEY_LICENSE_KEY;
+  try {
+    const agent = createUpdateAgent({
+      token: "secret",
+      publicKeyPem: generateUpdateKeyPair().publicKeyPem,
+      enterprisePublicKeyPem: keys.publicKeyPem,
+      isolated: false,
+      project: "okkey",
+      envFilePath: envFile,
+      engine: recordingEngine(calls),
+      verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
+    });
+    const finished = await postJob(agent, {
+      ...signed,
+      registryAccess: {
+        registry: "license.okkey.io",
+        tokenUrl: "https://license.okkey.io/v1/enterprise-updates/registry-token",
+      },
+    });
+    await agent.settle();
+    assert.equal(finished.job.status, "failed");
+    assert.equal(finished.job.errorCode, "LICENSE_KEY_MISSING");
+    assert.match(finished.job.errorMessage ?? "", /OKKEY_LICENSE_KEY/);
+    assert.match(finished.job.errorMessage ?? "", /\.env/);
+    assert.match(finished.job.errorMessage ?? "", /Nothing was changed/);
+    assert.equal(calls.some((call) => call === "pull"), false);
+    assert.equal(calls.some((call) => call.startsWith("replace:")), false);
+    assert.equal(readFileSync(envFile, "utf8"), originalEnv);
+    assert.equal(readFileSync(envFile, "utf8").includes("OKKEY_LICENSE_KEY="), false);
+    assert.equal(logs.join("\n").includes("OKKEY_LICENSE_KEY="), false);
+  } finally {
+    restoreLogs();
+    if (previousLicense === undefined) {
+      delete process.env.OKKEY_LICENSE_KEY;
+    } else {
+      process.env.OKKEY_LICENSE_KEY = previousLicense;
+    }
+  }
+});
+
+test("enterprise apply never persists OKKEY_LICENSE_KEY into the install .env", async () => {
+  const keys = generateUpdateKeyPair();
+  const signed = signOfflinePackage(enterprisePayload(), keys.privateKeyPem);
+  const envDir = mkdtempSync(path.join(tmpdir(), "okkey-update-"));
+  const envFile = path.join(envDir, ".env");
+  writeFileSync(envFile, "OKKEY_IMAGE_TAG=1.4.0\nOKKEY_ENTERPRISE_IMAGE_TAG=1.0.0\n");
+  const licenseKey = "license-key-must-not-persist-504";
+  const password = "pull-token-not-a-pat-504";
+  const logs: string[] = [];
+  const restoreLogs = captureLogs(logs);
+  const previousLicense = process.env.OKKEY_LICENSE_KEY;
+  process.env.OKKEY_LICENSE_KEY = licenseKey;
+  try {
+    const agent = createUpdateAgent({
+      token: "secret",
+      publicKeyPem: generateUpdateKeyPair().publicKeyPem,
+      enterprisePublicKeyPem: keys.publicKeyPem,
+      isolated: false,
+      project: "okkey",
+      envFilePath: envFile,
+      engine: {
+        ...recordingEngine([]),
+        async pullImage() {
+          // existing credentials satisfy the pull; license key must stay out of .env
+        },
+      },
+      verifiedDigests: { ...STUB_CORE_DIGESTS, ...STUB_ENTERPRISE_DIGESTS },
+    });
+    const finished = await postJob(agent, {
+      ...signed,
+      registryCredentials: { server: "ghcr.io", username: "okkey-pull", password },
+      registryAccess: {
+        registry: "ghcr.io",
+        tokenUrl: "https://license.okkey.io/v1/enterprise-updates/registry-token",
+      },
+    });
+    await agent.settle();
+    assert.equal(finished.job.status, "succeeded");
+    const env = readFileSync(envFile, "utf8");
+    assert.equal(env.includes("OKKEY_LICENSE_KEY="), false);
+    assert.equal(env.includes(licenseKey), false);
+    assertNoCredentialLeak(`${logs.join("\n")}\n${env}\n${JSON.stringify(finished.job)}`, licenseKey);
+    assertNoCredentialLeak(`${logs.join("\n")}\n${env}\n${JSON.stringify(finished.job)}`, password);
+  } finally {
+    restoreLogs();
+    if (previousLicense === undefined) {
+      delete process.env.OKKEY_LICENSE_KEY;
+    } else {
+      process.env.OKKEY_LICENSE_KEY = previousLicense;
+    }
   }
 });
 
@@ -2443,10 +3032,25 @@ test("compose runs update-agent as root with an agent healthcheck (not api :4000
   assert.match(agent, /OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP:/);
   assert.match(agent, /OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER:/);
   assert.equal(agent.includes("OKKEY_ALLOW_CANDIDATE:"), false);
-  // Inherited api HEALTHCHECK probes :4000; override must probe the agent port.
+  // Inherited api HEALTHCHECK probes :4000 /ready; override must probe the agent port.
   assert.match(agent, /127\.0\.0\.1:8090/);
   assert.equal(agent.includes("4000/health"), false);
+  assert.equal(agent.includes("4000/ready"), false);
   assert.match(agent, /r\.status===401/);
+});
+
+test("api image and compose healthchecks probe /ready (DB-backed)", () => {
+  const yaml = readFileSync(
+    new URL("../../../deploy/docker/docker-compose.prod.yml", import.meta.url),
+    "utf8",
+  );
+  const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  const api = serviceBlock(yaml, "api");
+  assert.match(api, /127\.0\.0\.1:4000\/ready/);
+  assert.equal(api.includes("4000/health"), false);
+  assert.match(api, /start_period:\s*40s/);
+  assert.match(dockerfile, /4000\/ready/);
+  assert.equal(dockerfile.includes("4000/health"), false);
 });
 
 function assertNoCredentialLeak(blob: string, secret: string): void {

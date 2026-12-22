@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Capture corpus pages into the local gitignored cache and draft annotator A.
- * HTML is written only under autofill-form-recognition/cache/ (never commit it).
+ * Capture corpus pages into the local gitignored cache (HTML + screenshot + snapshots).
+ * Does not rewrite annotator A. Resets annotator B to an empty stub for human labeling
+ * (except synthetic fixtures). Never commit cache/.
  */
 import { captureCorpus } from "../src/capture.ts";
 
@@ -16,18 +17,21 @@ function argValue(flag: string): string | undefined {
 function printHelp(): void {
   console.log(`Usage: yarn --cwd apps/extension corpus:capture [options]
 
-Capture corpus URLs with Playwright into gitignored cache/ and draft annotator-a.json.
+Capture corpus URLs with Playwright Chromium into gitignored cache/
+(HTML, full-page screenshot, input snapshots). Preserves annotator A.
+Resets annotator B to an empty stub for independent human labeling.
 
 Options:
   --limit <n>                 Capture only the first n sites.csv rows
   --domain <host>             Capture a single domain
-  --timeout <ms>              Navigation timeout (default 20000)
+  --timeout <ms>              Navigation timeout (default 25000)
   --concurrency <n>           Parallel browsers (default 4)
   --include-known-blocked     Also try rows marked bot-block/timeout in sites.csv
   --help                      Show this help
 
 Examples:
   yarn --cwd apps/extension corpus:capture
+  yarn --cwd apps/extension corpus:capture --include-known-blocked
   yarn --cwd apps/extension corpus:capture --limit 20
   yarn --cwd apps/extension corpus:capture --domain en.wikipedia.org
 `);
@@ -45,8 +49,10 @@ async function main(): Promise<void> {
     limit: limitRaw ? Number(limitRaw) : undefined,
     domains: domain ? [domain] : undefined,
     skipKnownBlocked: !includeBlocked,
-    timeoutMs: Number(argValue("--timeout") ?? 20_000),
+    timeoutMs: Number(argValue("--timeout") ?? 25_000),
     concurrency: Number(argValue("--concurrency") ?? 4),
+    preserveAnnotatorA: true,
+    resetAnnotatorB: true,
   });
   const counts = results.reduce(
     (acc, row) => {

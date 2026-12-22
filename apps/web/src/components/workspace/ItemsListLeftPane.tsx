@@ -94,9 +94,7 @@ import {
   withoutOpenItemQueryParam,
   type ItemsVaultKind,
 } from "../../routes/paths";
-import passwordMonitoringModule from "@okkey-enterprise/monitoring";
-
-const useMonitoringIssueItemIds = passwordMonitoringModule.useMonitoringIssueItemIds;
+import { useMonitoringIssueItemIds } from "../../monitoring";
 
 export type ItemsListRecordWire = {
   id: string;
@@ -783,7 +781,6 @@ export default function ItemsListLeftPane({
     workspaceId,
     filter: searchParams.get(FILTER_QUERY_PARAM),
     vaultIds: monitoringVaultIds,
-    workspace: outletContext?.workspace,
   });
   const filter = monitoringFilter && !monitoringIssueItemIds ? "all" : rawFilter;
   const sort = sortFromSearchParam(searchParams.get(SORT_QUERY_PARAM) ?? "");
@@ -986,7 +983,10 @@ export default function ItemsListLeftPane({
         ({ row, canArchive }) => canArchive && row.archived && !row.deleted,
       ),
       canDelete: rowsWithPermits.some(({ row, canDelete }) => canDelete && !row.deleted),
-      canRestore: rowsWithPermits.some(({ row, canDelete }) => canDelete && row.deleted),
+      // Restore is an edit; require canEdit so lapse soft-lock hides it with Archive/Favorite.
+      canRestore: rowsWithPermits.some(
+        ({ row, canDelete, canEdit }) => canDelete && canEdit && row.deleted,
+      ),
       canPurge: rowsWithPermits.some(({ row, canDelete }) => canDelete && row.deleted),
     };
   }, [selectedRows, canPutItem, canDeleteItem, canUseFunction, getItemCreatedByUserId]);

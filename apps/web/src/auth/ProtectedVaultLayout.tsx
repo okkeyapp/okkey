@@ -77,6 +77,7 @@ export default function ProtectedVaultLayout() {
     accessToken,
     vaultUnlocked,
     vaultUnlockBootstrapLoading,
+    postLoginVaultUnlockPending,
     deviceTrustStatus,
   } = useAuthVault();
   const location = useLocation();
@@ -112,7 +113,8 @@ export default function ProtectedVaultLayout() {
   if (
     deviceTrustStatus === "checking" ||
     deviceTrustStatus === "idle" ||
-    vaultUnlockBootstrapLoading
+    vaultUnlockBootstrapLoading ||
+    postLoginVaultUnlockPending
   ) {
     return (
       <div

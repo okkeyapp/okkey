@@ -7,6 +7,11 @@ import {
   serializeKeyFieldAddressValue,
   type KeyFieldAddressValue,
 } from "./key-field-address.js";
+import {
+  getKeyFieldCountryName,
+  resolveCountryAutofillValue,
+  resolveKeyFieldCountryCode,
+} from "./key-field-countries.js";
 
 const ruAddress = (overrides: Partial<KeyFieldAddressValue> = {}): KeyFieldAddressValue => ({
   apartment: "187",
@@ -89,6 +94,19 @@ describe("formatKeyFieldAddressCopyValue (ru)", () => {
     );
     expect(formatKeyFieldAddressCopyValue(ruAddress({ state: "Республика Татарстан" }), "ru")).not.toContain(
       "обл.",
+    );
+  });
+
+  it("accepts free-text country names without throwing", () => {
+    expect(resolveKeyFieldCountryCode("Russia")).toBe("RU");
+    expect(resolveKeyFieldCountryCode("Россия")).toBe("RU");
+    expect(getKeyFieldCountryName("Russia", "en")).toBeTruthy();
+    expect(getKeyFieldCountryName("Россия", "ru")).toBeTruthy();
+    expect(() => formatKeyFieldAddressCopyValue(ruAddress({ country: "Russia" }), "en")).not.toThrow();
+    expect(() => formatKeyFieldAddressCopyValue(ruAddress({ country: "Россия" }), "ru")).not.toThrow();
+    expect(formatKeyFieldAddressCopyValue(ruAddress({ country: "Russia" }), "en")).toContain("Russia");
+    expect(resolveCountryAutofillValue("RU", "en", ["United States", "Russia", "Germany"])).toBe(
+      "Russia",
     );
   });
 });

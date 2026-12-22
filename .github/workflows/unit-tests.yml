@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 90
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
         env:
           POSTGRES_DB: okkey
           POSTGRES_USER: okkey
@@ -29,7 +29,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
       redis:
-        image: redis:7
+        image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
         ports:
           - 6379:6379
         options: >-
@@ -66,10 +66,10 @@ jobs:
       S3_FORCE_PATH_STYLE: "true"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
           cache: yarn
@@ -78,7 +78,7 @@ jobs:
         run: node scripts/ensure-crypto-wasm-dist.mjs
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
@@ -130,10 +130,10 @@ jobs:
       CARGO_NET_RETRY: "10"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
           cache: yarn
@@ -142,7 +142,7 @@ jobs:
         run: node scripts/ensure-crypto-wasm-dist.mjs
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
@@ -177,8 +177,18 @@ jobs:
           yarn --cwd apps/web vite build
           node scripts/check-web-prod-api-base.mjs --require-dist
 
+      - name: Assert web nginx SPA cache headers (TSK-511 / TSK-514)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx-light
+          node scripts/check-web-nginx-cache-headers.mjs --with-nginx
+
       - name: Run extension tests
         run: yarn --cwd apps/extension test
+
+      - name: Run desktop shell security tests
+        run: yarn test:desktop
 
       - name: Run packages/import tests
         run: yarn --cwd packages/import test
@@ -205,10 +215,10 @@ jobs:
       CARGO_NET_RETRY: "10"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
           cache: yarn
@@ -217,7 +227,7 @@ jobs:
         run: node scripts/ensure-crypto-wasm-dist.mjs
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown

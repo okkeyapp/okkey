@@ -1,11 +1,37 @@
 {
   "schemaVersion": 1,
   "pageId": "cloud.ru__f652a8bd",
-  "url": "https://console.cloud.ru/",
+  "url": "https://id.cloud.ru/login?tab=ZDlhNDEzMjQtN2Y4OC00NzRhLWI1Y2QtOTNlMzNkYTA1MDJhJmU5NWExZGI1LWE2MWMtNDI1Yi1hZTYyLTI2ZDNhN2UyMjRmNw%3D%3D.59a35c6446bd7f135e5a97d0cda9ae3fd4ecf1dcb68b24d3aa52df559432dae4",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Captured but no semantic login fields found on first paint (modal/SPA likely)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input:nth-of-type(1)",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "autocomplete": "username webauthn",
+            "placeholder": "mail@example.ru",
+            "inputMode": "email"
+          }
+        },
+        {
+          "selector": "input:nth-of-type(2)",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "autocomplete": "current-password webauthn",
+            "inputMode": "text"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

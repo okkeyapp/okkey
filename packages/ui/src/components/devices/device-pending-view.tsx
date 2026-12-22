@@ -15,7 +15,7 @@ export type DevicePendingApprover = DeviceIconHints & {
 };
 
 export type DevicePendingViewProps = {
-  mode: "checking" | "pending" | "blocked" | "rejected";
+  mode: "checking" | "pending" | "blocked" | "rejected" | "error";
   approversHeading?: string;
   approversEmpty?: string;
   waitingLabel?: string;
@@ -26,7 +26,7 @@ export type DevicePendingViewProps = {
 };
 
 /**
- * Presentational pending/blocked/rejected device trust body (web DevicePendingPage + extension).
+ * Presentational pending/blocked/rejected/error device trust body (web DevicePendingPage + extension).
  */
 export function DevicePendingView({
   mode,
@@ -90,7 +90,7 @@ export function DevicePendingView({
         </div>
       ) : null}
 
-      {(mode === "pending" || mode === "rejected") && actions ? (
+      {(mode === "pending" || mode === "rejected" || mode === "error") && actions ? (
         <div className="flex flex-col gap-3">{actions}</div>
       ) : null}
 

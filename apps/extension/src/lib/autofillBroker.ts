@@ -42,6 +42,13 @@ import {
 } from "./faviconMode";
 import { EMAIL_OTP_URL } from "./autofillFieldClassify";
 import {
+  clearAllPendingFillOffers,
+  clearPendingFillOffer,
+  getPendingFillOffer,
+  setPendingFillOffer,
+  wirePendingFillTabCleanup,
+} from "./autofillPendingFill";
+import {
   clearAllPendingSaveOffers,
   clearPendingSaveOffer,
   getPendingSaveOffer,
@@ -67,6 +74,7 @@ import {
   type AutofillSaveOfferResponse,
   type AutofillSaveResponse,
   type AutofillSiteIconResponse,
+  type AutofillSuggestion,
   type AutofillUpdateFieldKey,
 } from "./autofillMessages";
 import { probeExtensionDeviceTrusted } from "./deviceTrust";
@@ -87,6 +95,7 @@ async function wipeIfUnauthorized(err: unknown): Promise<boolean> {
   lastTrustedProbeAt = 0;
   await wipeAllExtensionData();
   await clearAllPendingSaveOffers();
+  await clearAllPendingFillOffers();
   return true;
 }
 
@@ -120,6 +129,7 @@ export async function ensureAutofillDeviceTrusted(options?: {
     if (result === "untrusted") {
       lastTrustedProbeAt = 0;
       await clearAllPendingSaveOffers();
+      await clearAllPendingFillOffers();
       return "locked";
     }
     // Transient listDevices failure — fail open for offline autofill.
@@ -152,6 +162,11 @@ export {
   markPendingSaveInteracted,
   setPendingSaveOffer,
   wirePendingSaveTabCleanup,
+  clearPendingFillOffer,
+  getPendingFillOffer,
+  setPendingFillOffer,
+  wirePendingFillTabCleanup,
+  clearAllPendingFillOffers,
 };
 
 function primaryLoginWebsiteUrl(item: {
@@ -333,8 +348,13 @@ function filterCategoriesByFormType(
     return categories.filter((id) => id === "login");
   }
   if (formType === "register") {
-    // Password → generator only (content script). Username → nickname from personal_data.
-    if (focused === "password") {
+    // current-password is remapped to formType=login in the content script before query.
+    // Bare password on register → generator only (content script). Username → personal_data.
+    if (focused === "password" || focused === "current-password") {
+      // Defensive: if a caller still sends register + current-password, offer logins.
+      if (focused === "current-password") {
+        return categories.filter((id) => id === "login");
+      }
       return [];
     }
     return categories.filter((id) => id === "personal_data");
@@ -343,6 +363,8 @@ function filterCategoriesByFormType(
     if (
       focused === "cc-number" ||
       focused === "cc-exp" ||
+      focused === "cc-exp-month" ||
+      focused === "cc-exp-year" ||
       focused === "cc-csc" ||
       focused === "cc-name"
     ) {
@@ -419,6 +441,7 @@ export async function handleAutofillQuery(
   pageUrl: string,
   fieldKinds?: string[],
   formType?: string,
+  options?: { tabId?: number },
 ): Promise<AutofillQueryResponse> {
   const auth = await resolveUnlockUserId();
   if (!auth) {
@@ -456,6 +479,14 @@ export async function handleAutofillQuery(
   } catch {
     /* keep English fallback */
   }
+
+  const preferredItemId =
+    options?.tabId != null
+      ? await (async () => {
+          const pending = await getPendingFillOffer(options.tabId!, pageUrl);
+          return pending.status === "ok" ? pending.pending.itemId : null;
+        })()
+      : null;
 
   const suggestions = (
     await Promise.all(
@@ -546,16 +577,37 @@ export async function handleAutofillQuery(
       }),
     )
   ).flat();
+  const ranked = preferMultiStepSuggestion(suggestions, preferredItemId);
   return {
     status: "ok",
-    suggestions,
+    suggestions: ranked,
   };
+}
+
+function preferMultiStepSuggestion(
+  suggestions: AutofillSuggestion[],
+  preferredItemId: string | null,
+): AutofillSuggestion[] {
+  if (!preferredItemId || suggestions.length === 0) {
+    return suggestions;
+  }
+  const preferred: AutofillSuggestion[] = [];
+  const rest: AutofillSuggestion[] = [];
+  for (const suggestion of suggestions) {
+    if (suggestion.itemId === preferredItemId) {
+      preferred.push({ ...suggestion, preferredForMultiStep: true });
+    } else {
+      rest.push(suggestion);
+    }
+  }
+  return preferred.length > 0 ? [...preferred, ...rest] : suggestions;
 }
 
 export async function handleAutofillFill(
   itemId: string,
   pageUrl: string,
   fillOverrides?: Record<string, string>,
+  options?: { otpOnly?: boolean; tabId?: number },
 ): Promise<AutofillFillResponse> {
   // Force trust probe on fill — must not use vaultKey after web Revoke.
   const auth = await resolveUnlockUserId({ forceTrustProbe: true });
@@ -674,6 +726,29 @@ export async function handleAutofillFill(
   }
 
   await touchExtensionUnlockSession(auth.userId);
+
+  // Stage same-origin multi-step memory after a successful login fill (user gesture).
+  if (item.categoryId === ITEM_CATEGORY_LOGIN && options?.tabId != null && !options.otpOnly) {
+    await setPendingFillOffer(options.tabId, { itemId, pageUrl });
+  }
+
+  if (options?.otpOnly) {
+    if (!totp) {
+      return { status: "not-found" };
+    }
+    // OTP-only: never include vault password/username in the response payload.
+    return {
+      status: "ok",
+      fill: {
+        username: "",
+        password: "",
+        totp,
+        categoryId: item.categoryId,
+        values: {},
+      },
+    };
+  }
+
   return {
     status: "ok",
     fill: {
@@ -763,6 +838,7 @@ async function previewFaviconPng(apiBaseUrl: string, accessToken: string, urls: 
     if (response.status === 401) {
       await wipeAllExtensionData();
       await clearAllPendingSaveOffers();
+      await clearAllPendingFillOffers();
       return null;
     }
     if (!response.ok) {
@@ -848,6 +924,7 @@ async function uploadFaviconAttachment(input: {
     if (response.status === 401) {
       await wipeAllExtensionData();
       await clearAllPendingSaveOffers();
+      await clearAllPendingFillOffers();
       return null;
     }
     if (!response.ok) {
@@ -1762,6 +1839,9 @@ export function isAutofillRuntimeMessage(message: unknown): message is AutofillR
     type === AUTOFILL_MSG.pendingSaveGet ||
     type === AUTOFILL_MSG.pendingSaveClear ||
     type === AUTOFILL_MSG.pendingSaveDismiss ||
-    type === AUTOFILL_MSG.pendingSaveMarkInteracted
+    type === AUTOFILL_MSG.pendingSaveMarkInteracted ||
+    type === AUTOFILL_MSG.pendingFillSet ||
+    type === AUTOFILL_MSG.pendingFillGet ||
+    type === AUTOFILL_MSG.pendingFillClear
   );
 }

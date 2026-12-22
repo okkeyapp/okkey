@@ -1,11 +1,28 @@
 {
   "schemaVersion": 1,
   "pageId": "account.mail.ru__9c34c74d",
-  "url": "https://account.mail.ru/login",
+  "url": "https://id.vk.ru/auth?action=eyJuYW1lIjoibWFpbF9hdXRoIiwicGFyYW1zIjp7Im1haWxfYXV0aF90eXBlIjoiYXV0aF9sb2dpbl9wYWdlIn19&app_id=7539952&app_settings=eyJzZXJ2aWNlX2dyb3VwcyI6eyJvaWQiOiI0NWJDeWhXRW9xWkxUenhROGlTQ0YifX0%3D&code_challenge=9ITUevw0CynrTSPcAthNcQVfUsFjYrE_idW_lY9TZxI&code_challenge_method=S256&lang_id=0&redirect_state=AG_XpYfRv9FRoQWKAJNs5qBv03&redirect_uri=https%3A%2F%2Fauth.mail.ru%2Finbox&response_type=silent_token&scheme=light",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "#email",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "id": "email",
+            "autocomplete": "off",
+            "placeholder": "Имя ящика"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

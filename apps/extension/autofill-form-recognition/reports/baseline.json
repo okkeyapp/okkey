@@ -1,45 +1,47 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-19T12:53:06.448Z",
-  "classifierSha": "7cc5c13ced6a0e8f1ccb4322988566fd11683330b3d41be79b459acb1efd1085",
+  "generatedAt": "2026-12-08T06:37:55.177Z",
+  "classifierSha": "4dedf63d347954c4df6a375e696d4a657ef81cded51f9824b3fef14082b758cf",
   "classifierFiles": [
+    "autofillDictionaries.ts",
+    "autofillDomLayers.ts",
     "autofillFieldClassify.ts",
     "autofillFormDetect.ts",
     "loginFormFields.ts"
   ],
   "runComposition": {
     "corpusSites": 247,
-    "pagesWithAnnotatorA": 76,
-    "pagesWithAnnotatorB": 6,
-    "pagesWithAgreement": 6,
-    "pagesBlockedOrUncapturable": 177,
+    "pagesWithAnnotatorA": 107,
+    "pagesWithAnnotatorB": 166,
+    "pagesWithAgreement": 102,
+    "pagesBlockedOrUncapturable": 146,
     "syntheticFixturePages": 6
   },
   "overall": {
     "formRecognition": {
-      "fullyRecognized": 4,
-      "annotatedForms": 4,
-      "share": 1
+      "fullyRecognized": 88,
+      "annotatedForms": 100,
+      "share": 0.88
     },
     "perRole": {
       "username": {
         "precision": 1,
-        "recall": 1,
-        "f1": 1,
+        "recall": 0.8888888888888888,
+        "f1": 0.9411764705882353,
         "counts": {
-          "tp": 3,
+          "tp": 88,
           "fp": 0,
-          "fn": 0
+          "fn": 11
         }
       },
       "password": {
         "precision": 1,
-        "recall": 1,
-        "f1": 1,
+        "recall": 0.9777777777777777,
+        "f1": 0.9887640449438202,
         "counts": {
-          "tp": 1,
+          "tp": 44,
           "fp": 0,
-          "fn": 0
+          "fn": 1
         }
       },
       "new-password": {
@@ -73,27 +75,27 @@
   "byLang": {
     "RU": {
       "formRecognition": {
-        "fullyRecognized": 1,
-        "annotatedForms": 1,
-        "share": 1
+        "fullyRecognized": 22,
+        "annotatedForms": 30,
+        "share": 0.7333333333333333
       },
       "perRole": {
         "username": {
           "precision": 1,
-          "recall": 1,
-          "f1": 1,
+          "recall": 0.7333333333333333,
+          "f1": 0.846153846153846,
           "counts": {
-            "tp": 1,
+            "tp": 22,
             "fp": 0,
-            "fn": 0
+            "fn": 8
           }
         },
         "password": {
-          "precision": "no data",
-          "recall": "no data",
-          "f1": "no data",
+          "precision": 1,
+          "recall": 1,
+          "f1": 1,
           "counts": {
-            "tp": 0,
+            "tp": 11,
             "fp": 0,
             "fn": 0
           }
@@ -128,29 +130,29 @@
     },
     "EN": {
       "formRecognition": {
-        "fullyRecognized": 3,
-        "annotatedForms": 3,
-        "share": 1
+        "fullyRecognized": 66,
+        "annotatedForms": 70,
+        "share": 0.9428571428571428
       },
       "perRole": {
         "username": {
           "precision": 1,
-          "recall": 1,
-          "f1": 1,
+          "recall": 0.9565217391304348,
+          "f1": 0.9777777777777777,
           "counts": {
-            "tp": 2,
+            "tp": 66,
             "fp": 0,
-            "fn": 0
+            "fn": 3
           }
         },
         "password": {
           "precision": 1,
-          "recall": 1,
-          "f1": 1,
+          "recall": 0.9705882352941176,
+          "f1": 0.9850746268656716,
           "counts": {
-            "tp": 1,
+            "tp": 33,
             "fp": 0,
-            "fn": 0
+            "fn": 1
           }
         },
         "new-password": {
@@ -183,12 +185,97 @@
     }
   },
   "disagreements": [],
-  "misses": [],
+  "misses": [
+    {
+      "pageId": "my.modulbank.ru__38c6122e",
+      "url": "https://my.modulbank.ru/#/signin",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#\\:r1\\:"
+    },
+    {
+      "pageId": "online.vtb.ru__e5d9bd01",
+      "url": "https://online.vtb.ru/login",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#_qthiudfey"
+    },
+    {
+      "pageId": "tenchat.ru__7129d000",
+      "url": "https://oauth.tenchat.ru/auth/sign-in?client_id=vbc-gostinder&response_type=code&redirect_uri=https://tenchat.ru/auth/callback&state=OncxW-EUm6fF79faL-WHkO-gHKW0SALSWMvxMxMFuQc",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input:nth-of-type(1)"
+    },
+    {
+      "pageId": "web.alfabank.ru__0d30bbf3",
+      "url": "https://private.auth.alfabank.ru/passport/cerberus-mini-blue/dashboard-blue/phone_auth?response_type=code&client_id=newclick-web&scope=openid%20newclick-web&redirect_uri=https%3A%2F%2Fweb.alfabank.ru%2Fopenid%2Fauthorize%2Fnewclick-web%3Fredirect_to%3Dhttps___web.alfabank.ru%2F&acr_values=phone_auth:sms&non_authorized_user=true",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input:nth-of-type(1)"
+    },
+    {
+      "pageId": "web.telegram.org__9008e159",
+      "url": "https://web.telegram.org/a/",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#sign-in-phone-number"
+    },
+    {
+      "pageId": "web.whatsapp.com__9bc7929b",
+      "url": "https://web.whatsapp.com/",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#_r_3_"
+    },
+    {
+      "pageId": "www.airbnb.com__8036fc6d",
+      "url": "https://www.airbnb.com/login",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#phone-or-email"
+    },
+    {
+      "pageId": "www.bankofamerica.com__cd6249a2",
+      "url": "https://secure.bankofamerica.com/auth/signon/#/login",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#oid"
+    },
+    {
+      "pageId": "www.kinopoisk.ru__b3143dd1",
+      "url": "https://passport.yandex.ru/pwl-yandex/auth/add?origin=kinopoisk&retpath=https%3A%2F%2Fsso.passport.yandex.ru%2Fpush%3Fretpath%3Dhttps%253A%252F%252Fwww.kinopoisk.ru%252F%253Futm_referrer%253Dorganic.kinopoisk.ru%26uuid%3D60381181-0d90-4a64-9ff6-287c4f138327",
+      "role": "username",
+      "kind": "fn",
+      "selector": "#react-aria-«Rmab»"
+    },
+    {
+      "pageId": "www.tbank.ru__a36a366b",
+      "url": "https://id.tbank.ru/auth/step?cid=o0rHtSamlPcZAcjlEw2",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input[type=\"tel\"][name=\"phone\"]"
+    },
+    {
+      "pageId": "yoomoney.ru__ccf1a983",
+      "url": "https://yoomoney.ru/yooid/signin/step/login?origin=Wallet&returnUrl=https%3A%2F%2Fyoomoney.ru%2F",
+      "role": "username",
+      "kind": "fn",
+      "selector": "input[type=\"text\"][name=\"login\"]"
+    },
+    {
+      "pageId": "store.steampowered.com__27e7cdd4",
+      "url": "https://store.steampowered.com/login/",
+      "role": "password",
+      "kind": "fn",
+      "selector": "#«R6mp3dbaaH1»"
+    }
+  ],
   "captureSummary": {
-    "captured": 167,
-    "blocked": 24,
-    "timeout": 5,
-    "error": 8,
-    "skipped": 43
+    "captured": 187,
+    "blocked": 46,
+    "timeout": 4,
+    "error": 10,
+    "skipped": 0
   }
 }

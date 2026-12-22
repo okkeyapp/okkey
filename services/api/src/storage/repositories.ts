@@ -541,8 +541,8 @@ export interface WorkspaceRecord {
 }
 
 /**
- * `workspaces.monitoring_card_settings` is left in place for optional modules.
- * Core does not select or update that column.
+ * `workspaces.monitoring_card_settings` is read and written only by
+ * `monitoring/repository.ts` (card-settings API), not by the workspace row mapper.
  */
 const WORKSPACE_SELECT_COLUMNS =
   "id, name, owner_id, plan_tier, plan_custom_override, plan_feature_overrides, deleted_items_retention_days, allowed_file_extensions, max_file_size_mb, files_in_items_enabled, capsule_policies, tile_color, logo_vault_id, logo_attachment_id, logo_key_version, logo_updated_at, client_settings_key_version, client_settings_ciphertext, plan_change_request_sent_at, created_at, updated_at";
@@ -1164,9 +1164,12 @@ async function deleteSessionsForDevices(
 
 /** Presented public key does not match the trusted device that already owns this fingerprint. */
 export class TrustedDeviceKeyConflictError extends Error {
-  constructor() {
+  readonly deviceId: string;
+
+  constructor(deviceId: string) {
     super("trusted device keys cannot be replaced");
     this.name = "TrustedDeviceKeyConflictError";
+    this.deviceId = deviceId;
   }
 }
 
@@ -1189,8 +1192,50 @@ export class PendingDeviceLimitError extends Error {
 }
 
 /**
- * Drop pending rows for this fingerprint whose public key differs.
- * Sessions on those rows are deleted first: removing the device would only
+ * A pending recovery binding already belongs to another session.
+ * The caller must not reuse or attach to that row.
+ */
+export class PendingRecoveryBindingSessionError extends Error {
+  constructor() {
+    super("pending recovery binding belongs to another session");
+    this.name = "PendingRecoveryBindingSessionError";
+  }
+}
+
+function sameSessionId(left: string, right: string): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!/^\d+$/.test(left) || !/^\d+$/.test(right)) {
+    return false;
+  }
+  try {
+    return BigInt(left) === BigInt(right);
+  } catch {
+    return false;
+  }
+}
+
+function pendingRowOwnedBySession(
+  creatingSessionId: string | null | undefined,
+  callerSessionId: string | undefined,
+): boolean {
+  const owner = creatingSessionId?.trim() ?? "";
+  if (owner.length === 0) {
+    return true;
+  }
+  const caller = callerSessionId?.trim() ?? "";
+  if (caller.length === 0) {
+    return false;
+  }
+  return sameSessionId(owner, caller);
+}
+
+/**
+ * Drop pending rows for this fingerprint whose public key differs and that this
+ * session may replace. Rows owned by another session are left alone so the
+ * caller gets its own pending row instead of attaching to theirs.
+ * Sessions on replaced rows are deleted first: removing the device would only
  * detach them (`sessions.device_id` is `ON DELETE SET NULL`). The caller's
  * session is left so that delete detaches it and register can bind the new row.
  * Returns whether a same-key pending row was kept, and how many other pending rows were removed.
@@ -1202,11 +1247,16 @@ async function replacePendingRowsForFingerprint(
     deviceFingerprint: string;
     devicePublicKey: string;
     preserveSessionTokenHash?: string;
+    creatingSessionId?: string;
   },
-): Promise<{ keptSameKey: boolean; removed: number }> {
-  const pending = await tx.query<{ id: string; device_public_key: string }>(
+): Promise<{ keptSameKey: boolean; removed: number; foreignSameKey: boolean }> {
+  const pending = await tx.query<{
+    id: string;
+    device_public_key: string;
+    creating_session_id: string | null;
+  }>(
     `
-      SELECT id, device_public_key
+      SELECT id, device_public_key, creating_session_id::text AS creating_session_id
       FROM devices
       WHERE user_id = $1::bigint
         AND device_fingerprint = $2
@@ -1216,9 +1266,18 @@ async function replacePendingRowsForFingerprint(
     [input.userId, input.deviceFingerprint],
   );
   const nextKey = input.devicePublicKey.trim();
-  const keptSameKey = pending.some((row) => row.device_public_key.trim() === nextKey);
+  const sameKeyRows = pending.filter((row) => row.device_public_key.trim() === nextKey);
+  const foreignSameKey = sameKeyRows.some(
+    (row) => !pendingRowOwnedBySession(row.creating_session_id, input.creatingSessionId),
+  );
+  const keptSameKey =
+    !foreignSameKey &&
+    sameKeyRows.some((row) =>
+      pendingRowOwnedBySession(row.creating_session_id, input.creatingSessionId),
+    );
   const doomed = pending
     .filter((row) => row.device_public_key.trim() !== nextKey)
+    .filter((row) => pendingRowOwnedBySession(row.creating_session_id, input.creatingSessionId))
     .map((row) => row.id);
   await deleteSessionsForDevices(tx, doomed, {
     exceptTokenHash: input.preserveSessionTokenHash,
@@ -1234,7 +1293,7 @@ async function replacePendingRowsForFingerprint(
       [doomed, input.userId],
     );
   }
-  return { keptSameKey, removed: doomed.length };
+  return { keptSameKey, removed: doomed.length, foreignSameKey };
 }
 
 /**
@@ -1667,7 +1726,8 @@ export class DevicesRepository {
     /**
      * Recovery restore on a browser that lost its signing key. Insert a pending
      * row for the new public key without changing the trusted row. A previous
-     * pending row for this fingerprint with a different public key is replaced.
+     * pending row for this fingerprint with a different public key is replaced
+     * when owned by this session.
      */
     allowPendingAlongsideTrusted?: boolean;
     /**
@@ -1675,6 +1735,11 @@ export class DevicesRepository {
      * except this one, which the device delete detaches so register can bind it.
      */
     preserveSessionTokenHash?: string;
+    /**
+     * Session that owns a pending recovery binding. Required when
+     * `allowPendingAlongsideTrusted` is set so another session cannot reuse the row.
+     */
+    creatingSessionId?: string;
   }): Promise<DeviceRecord & { sendApprovalEmail: boolean; created: boolean }> {
     try {
       return await withUserDeviceLock(input.userId, () => this.db.transaction(async (tx) => {
@@ -1764,14 +1829,22 @@ export class DevicesRepository {
         if (current.status === "trusted") {
           if (current.device_public_key.trim() !== input.devicePublicKey.trim()) {
             if (!input.allowPendingAlongsideTrusted) {
-              throw new TrustedDeviceKeyConflictError();
+              throw new TrustedDeviceKeyConflictError(current.id);
+            }
+            const creatingSessionId = input.creatingSessionId?.trim() ?? "";
+            if (creatingSessionId.length === 0) {
+              throw new PendingRecoveryBindingSessionError();
             }
             const replaced = await replacePendingRowsForFingerprint(tx, {
               userId: input.userId,
               deviceFingerprint: input.deviceFingerprint,
               devicePublicKey: input.devicePublicKey,
               preserveSessionTokenHash: input.preserveSessionTokenHash,
+              creatingSessionId,
             });
+            if (replaced.foreignSameKey) {
+              throw new PendingRecoveryBindingSessionError();
+            }
             // Replacing an existing pending row does not consume another slot,
             // including when the account is already at the cap.
             if (!replaced.keptSameKey && replaced.removed === 0) {
@@ -1822,7 +1895,8 @@ export class DevicesRepository {
                   ip_first,
                   ip_last,
                   status,
-                  created_at
+                  created_at,
+                  creating_session_id
                 )
                 VALUES (
                   $1,
@@ -1840,7 +1914,8 @@ export class DevicesRepository {
                   $13,
                   $13,
                   'pending',
-                  $14::timestamptz
+                  $14::timestamptz,
+                  $15::bigint
                 )
                 ON CONFLICT (user_id, device_fingerprint, device_public_key)
                 DO UPDATE SET
@@ -1855,7 +1930,16 @@ export class DevicesRepository {
                   status = CASE
                     WHEN devices.status = 'revoked' THEN 'pending'
                     ELSE devices.status
-                  END
+                  END,
+                  creating_session_id = COALESCE(
+                    devices.creating_session_id,
+                    EXCLUDED.creating_session_id
+                  )
+                WHERE devices.status <> 'trusted'
+                  AND (
+                    devices.creating_session_id IS NULL
+                    OR devices.creating_session_id = EXCLUDED.creating_session_id
+                  )
                 RETURNING
                   id,
                   user_id,
@@ -1896,11 +1980,15 @@ export class DevicesRepository {
                 input.userAgent,
                 input.requestIp,
                 input.now,
+                creatingSessionId,
               ],
             );
             const row = sibling[0];
-            if (!row || row.status === "trusted") {
-              throw new TrustedDeviceKeyConflictError();
+            if (!row) {
+              throw new PendingRecoveryBindingSessionError();
+            }
+            if (row.status === "trusted") {
+              throw new TrustedDeviceKeyConflictError(current.id);
             }
             return {
               ...mapDevice(row),
@@ -2327,7 +2415,8 @@ export class DevicesRepository {
     } catch (error) {
       if (
         error instanceof TrustedDeviceKeyConflictError ||
-        error instanceof PendingDeviceLimitError
+        error instanceof PendingDeviceLimitError ||
+        error instanceof PendingRecoveryBindingSessionError
       ) {
         throw error;
       }
@@ -2377,8 +2466,10 @@ export class DevicesRepository {
   }
 
   /**
-   * Mark a pending device trusted with the share the client unwrapped locally.
-   * Does not read or copy any other row's device_share.
+   * Mark a pending device trusted with the share the client unwrapped locally
+   * (passkey) or with a plugin-supplied hybrid share-B envelope
+   * (`approvalMethod: "plugin"`). Does not read or copy any other row's
+   * device_share. Callers must not pass the registration placeholder.
    */
   async approvePendingWithClientShare(input: {
     userId: string;
@@ -2387,7 +2478,13 @@ export class DevicesRepository {
     now: string;
     /** Pending rows created before this instant are expired. */
     pendingCreatedBefore: string;
+    /**
+     * How this trust was granted. Defaults to `passkey` (PRF unwrap path).
+     * `plugin` is enterprise `onDevicePendingApproval` auto-approve.
+     */
+    approvalMethod?: "passkey" | "plugin";
   }): Promise<"approved" | "not_found" | "not_pending" | "expired"> {
+    const approvalMethod = input.approvalMethod === "plugin" ? "plugin" : "passkey";
     return withUserDeviceLock(input.userId, () => this.db.transaction(async (tx) => {
       await lockUserDevices(tx, input.userId);
       const rows = await tx.query<{
@@ -2433,7 +2530,7 @@ export class DevicesRepository {
           SET
             status = 'trusted',
             device_share = $4,
-            approval_method = 'passkey',
+            approval_method = $5,
             approved_by = $2,
             approved_at = $3::timestamptz,
             last_seen_at = $3::timestamptz,
@@ -2445,7 +2542,7 @@ export class DevicesRepository {
             AND status = 'pending'
           RETURNING id
         `,
-        [input.deviceId, input.userId, input.now, Buffer.from(input.deviceShare)],
+        [input.deviceId, input.userId, input.now, Buffer.from(input.deviceShare), approvalMethod],
       );
       return updated[0] ? "approved" : "not_pending";
     }));
@@ -4769,35 +4866,64 @@ export class SessionsRepository {
     };
     return withUserDeviceLock(input.userId, () => db.transaction(async (tx) => {
       await lockUserDevices(tx, input.userId);
-      const devices = await tx.query<{ status: string }>(
+      const devices = await tx.query<{
+        status: string;
+        creating_session_id: string | null;
+      }>(
         `
-          SELECT status
+          SELECT status, creating_session_id::text AS creating_session_id
           FROM devices
           WHERE id = $1 AND user_id = $2
           FOR UPDATE
         `,
         [input.deviceId, input.userId],
       );
-      const status = devices[0]?.status;
+      const device = devices[0];
+      const status = device?.status;
       if (status !== "trusted" && status !== "pending") {
+        return false;
+      }
+      const sessionRows = await tx.query<{ id: string; device_id: string | null }>(
+        `
+          SELECT id, device_id::text AS device_id
+          FROM sessions
+          WHERE token_hash = $1
+            AND user_id = $2
+            AND expires_at > now()
+          FOR UPDATE
+        `,
+        [input.tokenHash, input.userId],
+      );
+      const session = sessionRows[0];
+      if (!session) {
+        return false;
+      }
+      const replaceExisting = input.replaceExistingDevice === true;
+      const boundDeviceId = session.device_id?.trim() ?? "";
+      if (
+        !replaceExisting &&
+        boundDeviceId.length > 0 &&
+        !sameDeviceId(boundDeviceId, input.deviceId)
+      ) {
+        return false;
+      }
+      // Pending recovery bindings stay with the creating session only.
+      if (
+        status === "pending" &&
+        !pendingRowOwnedBySession(device?.creating_session_id, session.id)
+      ) {
         return false;
       }
       const rows = await tx.query<{ id: string }>(
         `
           UPDATE sessions
           SET device_id = $3
-          WHERE token_hash = $1
+          WHERE id = $1
             AND user_id = $2
             AND expires_at > now()
-            AND ($4::boolean OR device_id IS NULL OR device_id = $3)
           RETURNING id
         `,
-        [
-          input.tokenHash,
-          input.userId,
-          input.deviceId,
-          input.replaceExistingDevice === true,
-        ],
+        [session.id, input.userId, input.deviceId],
       );
       return rows.length > 0;
     }));

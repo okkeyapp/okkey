@@ -1,11 +1,29 @@
 {
   "schemaVersion": 1,
   "pageId": "my.modulbank.ru__38c6122e",
-  "url": "https://my.modulbank.ru/",
+  "url": "https://my.modulbank.ru/#/signin",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#\\:r1\\:",
+          "role": "username",
+          "hints": {
+            "type": "tel",
+            "name": "phone",
+            "id": ":r1:",
+            "autocomplete": "tel-national",
+            "placeholder": "Телефон"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

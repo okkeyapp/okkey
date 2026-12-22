@@ -1,11 +1,40 @@
 {
   "schemaVersion": 1,
   "pageId": "login.squarespace.com__748e54d4",
-  "url": "https://login.squarespace.com/",
+  "url": "https://login.squarespace.com/api/1/login/oauth/provider/authorize?client_id=wAHMs0yNCd2CyyoI0Eclva4GmZ1qqRPx&redirect_uri=https%3A%2F%2Faccount.squarespace.com%2Foauth-connect&state=v2.local.HmgG2uWlSFyx5pgBQ98h4DTMXKsoUSdEt5snDBGCrMH3fWGzri2J8aAF-Wq2Vw7IMrpSCZJIxig5iRoc-t0HzsrCfPKR-AE536SOJd_mKmSDLTGSv6HsUnZ9DpgzJNJQN3I1iyGmcjU8TIymK3P0eqUfMEPrxdvASQ02hmhUVFsiO9J7fXbN-qHSd6GBILZeFL0LrDzpDCSCNY8Nyjx0hZ402XR-DlCKtOd4aY3GXQEunisQ&options=%7B%22isCloseVisible%22%3Afalse%2C%22isCreateAccountViewActive%22%3Afalse%7D&force_login=false",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "#e40f69ea-140f-462c-85bf-3d1f8ade8063",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "email",
+            "id": "e40f69ea-140f-462c-85bf-3d1f8ade8063",
+            "placeholder": "name@example.com",
+            "labelText": "Email address"
+          }
+        },
+        {
+          "selector": "#_r_1_",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "password",
+            "id": "_r_1_",
+            "placeholder": "Password",
+            "labelText": "Password"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

@@ -214,6 +214,49 @@ describe("resolveDeviceTrust", () => {
     expect(snapshot.deviceId).toBe("d-me");
   });
 
+  it("registers and binds when the unbound device list is empty for a known install", async () => {
+    listDevices
+      .mockResolvedValueOnce({ devices: [], pending: [], blocked: [] })
+      .mockResolvedValueOnce({
+        devices: [
+          {
+            device_id: "d-me",
+            device_fingerprint: fingerprint,
+            status: "trusted",
+          },
+        ],
+        pending: [],
+        blocked: [],
+      });
+    registerDevice.mockResolvedValue({ device_id: "d-me", status: "trusted" });
+
+    const snapshot = await resolveDeviceTrust(coreClient(), "u1");
+
+    expect(registerDevice).toHaveBeenCalledOnce();
+    expect(createDeviceBindChallenge).toHaveBeenCalledWith("d-me");
+    expect(bindDeviceSession).toHaveBeenCalled();
+    expect(snapshot.status).toBe("trusted");
+    expect(snapshot.deviceId).toBe("d-me");
+  });
+
+  it("reports blocked from register when the unbound device list is empty", async () => {
+    listDevices.mockResolvedValue({ devices: [], pending: [], blocked: [] });
+    registerDevice.mockResolvedValue({
+      device_id: "d-blocked",
+      status: "blocked",
+      blocked_until: null,
+    });
+
+    const snapshot = await resolveDeviceTrust(coreClient(), "u1");
+
+    expect(registerDevice).toHaveBeenCalledOnce();
+    expect(createDeviceBindChallenge).not.toHaveBeenCalled();
+    expect(clearDeviceSigningKey).toHaveBeenCalled();
+    expect(snapshot.status).toBe("blocked");
+    expect(snapshot.deviceId).toBe("d-blocked");
+    expect(snapshot.blockedUntil).toBeNull();
+  });
+
   it("does not demote a trusted device when the browser has no seed and no vault share", async () => {
     hasDeviceSigningKey.mockResolvedValue(false);
     listDevices
@@ -507,6 +550,63 @@ describe("resolveDeviceTrust", () => {
     expect(snapshot.status).toBe("pending");
     expect(snapshot.needsRecovery).toBeUndefined();
   });
+
+  it("binds via wrap proof when register returns DEVICE_FINGERPRINT_ALREADY_TRUSTED", async () => {
+    // Sign-out wiped the signing key; unbound GET /devices is empty; register
+    // mints a new key that conflicts with the trusted row.
+    hasDeviceSigningKey.mockResolvedValue(true);
+    readVaultBundle.mockReturnValue(vaultBundle());
+    listDevices
+      .mockResolvedValueOnce({ devices: [], pending: [], blocked: [] })
+      .mockResolvedValueOnce({
+        devices: [
+          {
+            device_id: "d-trusted",
+            device_fingerprint: fingerprint,
+            status: "trusted",
+          },
+        ],
+        pending: [],
+      });
+    registerDevice.mockRejectedValue(
+      new ApiRequestError(409, {
+        error: "DEVICE_FINGERPRINT_ALREADY_TRUSTED",
+        message: "trusted device keys cannot be replaced",
+        requestId: "req-1",
+        details: { device_id: "d-trusted" },
+      }),
+    );
+    rotateDeviceSigningKey.mockResolvedValue(btoa("new-pub-key-32-bytes-pad!!!!"));
+    bindDeviceSession.mockResolvedValue({ device_id: "d-trusted", status: "trusted" });
+
+    const snapshot = await resolveDeviceTrust(coreClient(), "u1");
+
+    expect(clearDeviceSigningKey).toHaveBeenCalled();
+    expect(createDeviceBindChallenge).toHaveBeenCalledWith("d-trusted");
+    expect(bindDeviceSession).toHaveBeenCalledWith(
+      "d-trusted",
+      expect.objectContaining({
+        challenge_id: "ch-1",
+        share_proof: expect.any(String),
+        new_device_public_key: btoa("new-pub-key-32-bytes-pad!!!!"),
+      }),
+    );
+    expect(bindDeviceSession.mock.calls[0]?.[1]?.signature).toBeUndefined();
+    expect(snapshot.status).toBe("trusted");
+    expect(snapshot.deviceId).toBe("d-trusted");
+    expect(snapshot.needsRecovery).toBeUndefined();
+  });
+
+  it("does not treat register network failures as denied", async () => {
+    listDevices.mockResolvedValue({ devices: [], pending: [], blocked: [] });
+    registerDevice.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const snapshot = await resolveDeviceTrust(coreClient(), "u1");
+
+    expect(snapshot.status).toBe("error");
+    expect(snapshot.deviceId).toBeNull();
+    expect(snapshot.errorMessage).toMatch(/Failed to fetch/i);
+  });
 });
 
 describe("pollDeviceTrust", () => {
@@ -636,6 +736,20 @@ describe("pollDeviceTrust", () => {
     expect(snapshot.status).toBe("rejected");
     expect(snapshot.deviceId).toBe("d-new");
     expect(clearDeviceSigningKey).not.toHaveBeenCalled();
+  });
+
+  it("treats an empty unbound list without a pending id as error, not denied", async () => {
+    listDevices.mockResolvedValue({
+      devices: [],
+      pending: [],
+      blocked: [],
+    });
+
+    const snapshot = await pollDeviceTrust(coreClient(), fingerprint, null);
+
+    expect(snapshot.status).toBe("error");
+    expect(snapshot.deviceId).toBeNull();
+    expect(snapshot.errorMessage).toBe("DEVICE_TRUST_STATUS_UNKNOWN");
   });
 
   it("keeps error when bind proof fails so recovery gate cannot open unbound", async () => {

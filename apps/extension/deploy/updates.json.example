@@ -1,0 +1,12 @@
+{
+  "addons": {
+    "extension-selfhost@okkey.io": {
+      "updates": [
+        {
+          "version": "REPLACE_WITH_MANIFEST_VERSION",
+          "update_link": "https://extensions.example.com/okkey.xpi"
+        }
+      ]
+    }
+  }
+}

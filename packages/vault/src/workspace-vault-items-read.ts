@@ -9,12 +9,18 @@ import {
 } from "@okkey/sync";
 import {
   buildItemCreateAppendRequest,
+  buildItemDeleteAppendRequest,
   buildItemPurgeAppendRequest,
   buildItemSyncMetadataFromPlaintext,
   buildItemUpdateAppendRequest,
 } from "@okkey/sync/item-sync";
 import type { ItemPlaintextV2, SyncAppendEventRequestDto, SyncEventWireDto, Vault } from "@okkey/types";
-import { PLAN_QUOTA_EXCEEDED, generateEntityId, parseAndNormalizeItemPlaintextUtf8 } from "@okkey/types";
+import {
+  PLAN_LICENSE_LAPSED,
+  PLAN_QUOTA_EXCEEDED,
+  generateEntityId,
+  parseAndNormalizeItemPlaintextUtf8,
+} from "@okkey/types";
 
 import { base64ToBytes } from "./base64.js";
 import { resolveVaultItemEncryptionKey } from "./resolve-vault-item-key.js";
@@ -304,7 +310,7 @@ export type WorkspaceVaultItemsReadController = {
   getItemById: (itemId: string) => ItemPlaintextV2 | null;
   getItemActivityById: (itemId: string) => VaultItemActivityWireEntry[];
   getItemCreatedByUserId: (itemId: string) => string | null | undefined;
-  /** Soft-delete / archive / field updates via ITEM_UPDATE append. */
+  /** Soft-delete via ITEM_DELETE; archive / restore / field updates via ITEM_UPDATE. */
   updateItem: (item: ItemPlaintextV2) => Promise<string>;
   /** Create login (and other) items via ITEM_CREATE append. */
   createItem: (item: ItemPlaintextV2) => Promise<string>;
@@ -454,6 +460,14 @@ export function createWorkspaceVaultItemsReadController(input: {
             : "This workspace has reached its storage limit. Delete something or upgrade the plan to save more.",
         );
       }
+      if (remaining.lastErrorCode === PLAN_LICENSE_LAPSED) {
+        const lapseMessage = remaining.lastErrorMessage?.trim();
+        throw new Error(
+          lapseMessage && !/^[A-Z0-9_]+$/.test(lapseMessage)
+            ? lapseMessage
+            : "Your paid plan has expired. You can still view and delete existing items, but edits require renewing the plan.",
+        );
+      }
       throw new Error(
         remaining.lastErrorCode
           ? `OUTBOX_ENTRY_NOT_APPENDED:${remaining.lastErrorCode}`
@@ -517,6 +531,19 @@ export function createWorkspaceVaultItemsReadController(input: {
     updateItem: async (item) => {
       const state = ensureVaultState(item.vaultId);
       const vaultKey = await resolveVaultKey(item.vaultId);
+      // Soft-delete uses ITEM_DELETE (tombstone), never ITEM_UPDATE + new blob.
+      // After plan lapse the API rejects all ITEM_UPDATE on shared vaults; this path stays allowed.
+      if (item.deleted === true) {
+        const request = await buildItemDeleteAppendRequest(
+          vaultKey,
+          item.vaultId,
+          item.itemId,
+          state.lastAppliedVersion,
+          generateEntityId(),
+        );
+        await enqueue(request, item.vaultId);
+        return item.itemId;
+      }
       const request = buildItemSyncMetadataFromPlaintext(
         await buildItemUpdateAppendRequest(
           vaultKey,

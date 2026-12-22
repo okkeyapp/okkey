@@ -1,11 +1,30 @@
 {
   "schemaVersion": 1,
   "pageId": "online.vtb.ru__e5d9bd01",
-  "url": "https://online.vtb.ru/",
+  "url": "https://online.vtb.ru/login",
   "lang": "RU",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "page.goto: net::ERR_CERT_AUTHORITY_INVALID at https://online.vtb.ru/\nCall log:\n  - navigating to \"https://online.vtb.ru/\", waiting until \"domcontentloaded\"\n"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#_qthiudfey",
+          "role": "username",
+          "hints": {
+            "type": "tel",
+            "name": "PHONE",
+            "id": "_qthiudfey",
+            "autocomplete": "webauthn",
+            "ariaLabel": " ",
+            "inputMode": "numeric"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

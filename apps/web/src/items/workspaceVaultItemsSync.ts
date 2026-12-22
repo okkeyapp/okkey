@@ -2,6 +2,7 @@ import type { CoreClient } from "@okkey/api";
 import { decryptVaultItemPayload } from "@okkey/crypto";
 import type { ItemPlaintextV2, SyncAppendEventRequestDto, SyncEventWireDto, Vault } from "@okkey/types";
 import {
+  PLAN_LICENSE_LAPSED,
   PLAN_QUOTA_EXCEEDED,
   SYNC_EVENTS_BATCH_MAX,
   generateEntityId,
@@ -16,6 +17,7 @@ import {
 } from "@okkey/sync";
 import {
   buildItemCreateAppendRequest,
+  buildItemDeleteAppendRequest,
   buildItemPurgeAppendRequest,
   buildItemSyncMetadataFromPlaintext,
   buildItemUpdateAppendRequest,
@@ -423,6 +425,12 @@ export function createWorkspaceVaultItemsSyncController(input: {
         ? quotaMessage
         : "This workspace has reached its storage limit. Delete something or upgrade the plan to save more.";
     }
+    if (lastErrorCode === PLAN_LICENSE_LAPSED) {
+      const lapseMessage = lastErrorMessage?.trim();
+      return lapseMessage && !/^[A-Z0-9_]+$/.test(lapseMessage)
+        ? lapseMessage
+        : "Your paid plan has expired. You can still view and delete existing items, but edits require renewing the plan.";
+    }
     return lastErrorCode
       ? `OUTBOX_ENTRY_NOT_APPENDED:${lastErrorCode}`
       : "OUTBOX_ENTRY_NOT_APPENDED";
@@ -600,6 +608,19 @@ export function createWorkspaceVaultItemsSyncController(input: {
     updateItem: async (item) => {
       const state = ensureVaultState(item.vaultId);
       const vaultKey = await resolveVaultKey(item.vaultId);
+      // Soft-delete uses ITEM_DELETE (tombstone), never ITEM_UPDATE + new blob.
+      // After plan lapse the API rejects all ITEM_UPDATE on shared vaults; this path stays allowed.
+      if (item.deleted === true) {
+        const request = await buildItemDeleteAppendRequest(
+          vaultKey,
+          item.vaultId,
+          item.itemId,
+          state.lastAppliedVersion,
+          generateEntityId(),
+        );
+        await enqueue(request, item.vaultId);
+        return item.itemId;
+      }
       const request = buildItemSyncMetadataFromPlaintext(
         await buildItemUpdateAppendRequest(
           vaultKey,

@@ -1,6 +1,6 @@
 # Contributing
 
-Okkey accepts bug fixes, tests, and documentation in this public repository. Pull requests use [Conventional Commits](https://www.conventionalcommits.org/) so release notes can be generated from them. See [CHANGELOG.md](CHANGELOG.md).
+Okkey accepts bug fixes, tests, and documentation in this public repository. Pull requests use [Conventional Commits](https://www.conventionalcommits.org/) so release notes can be drafted from them; [CHANGELOG.md](CHANGELOG.md) is filled from the approved `docs/releases/v<version>.md` file, not from raw commit titles.
 
 Be kind to other people in the project. [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) is the community standard. Report vulnerabilities in private, using [SECURITY.md](SECURITY.md). Do not open a public issue for a vulnerability.
 
@@ -73,7 +73,7 @@ If you do not have `psql` or `redis-cli` installed, the repo wrappers talk to th
 ./scripts/redis-cli --help
 ```
 
-The browser extension is in `apps/extension`. It is not part of the v1.0.0-beta.4 container release. Local commands that exist today:
+The browser extension is in `apps/extension`. It is not part of the v1.0.0-beta.5 container release. Local commands that exist today:
 
 ```bash
 yarn dev:extension

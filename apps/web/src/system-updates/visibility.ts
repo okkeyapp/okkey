@@ -22,7 +22,8 @@ export type SystemUpdateCheckError =
   | "FEED_UNAUTHORIZED"
   | "FEED_REDIRECT_FORBIDDEN"
   | "FEED_TOO_MANY_REDIRECTS"
-  | "LICENSE_EXPIRED";
+  | "LICENSE_EXPIRED"
+  | "LICENSE_KEY_MISSING";
 
 export type SystemUpdateComponentStatus = {
   component: SystemUpdateComponent;

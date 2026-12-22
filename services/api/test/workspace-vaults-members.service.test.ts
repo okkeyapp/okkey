@@ -282,6 +282,137 @@ test("WorkspaceSharedVaultsService.deleteVault rejects personal vault", async ()
   );
 });
 
+test("WorkspaceSharedVaultsService.getVaultAccess rejects personal vault", async () => {
+  const service = new WorkspaceSharedVaultsService({
+    vaults: {
+      findById: async () => ({
+        id: "v-personal",
+        workspaceId: "w1",
+        name: "Personal",
+        description: "",
+        icon: "🏠",
+        isPersonal: true,
+        ownerId: "u1",
+        cryptoVersion: 2,
+        createdAt: "",
+        updatedAt: "",
+      }),
+      listAccessibleByWorkspace: async () => [],
+      listByWorkspace: async () => [],
+      canReadVault: async () => true,
+      canManageVaultSettings: async () => true,
+      create: async () => {
+        throw new Error("not used");
+      },
+      updateMetadata: async () => null,
+      deleteById: async () => false,
+    },
+    workspaces: {
+      findById: async () => ({
+        id: "w1",
+        name: "WS",
+        ownerId: "u1",
+        planTier: "FREE",
+        createdAt: "",
+        updatedAt: "",
+      }),
+      hasAccess: async () => true,
+      listAccessibleByUser: async () => [],
+    },
+    db: {
+      query: async () => {
+        throw new Error("personal vault must not query shared access rows");
+      },
+    },
+    config: entitlementConfig(),
+  });
+
+  await assert.rejects(
+    () => service.getVaultAccess("v-personal", "u1"),
+    (error: unknown) => {
+      assert.ok(error instanceof WorkspaceSharedVaultsServiceError);
+      assert.equal(error.code, "BAD_REQUEST");
+      assert.equal(error.statusCode, 400);
+      assert.match(error.message, /personal vault has no shared access list/i);
+      return true;
+    },
+  );
+});
+
+test("WorkspaceSharedVaultsService.updateVaultAccess rejects personal vault", async () => {
+  const service = new WorkspaceSharedVaultsService({
+    vaults: {
+      findById: async () => ({
+        id: "v-personal",
+        workspaceId: "w1",
+        name: "Personal",
+        description: "",
+        icon: "🏠",
+        isPersonal: true,
+        ownerId: "u1",
+        cryptoVersion: 2,
+        createdAt: "",
+        updatedAt: "",
+      }),
+      listAccessibleByWorkspace: async () => [],
+      listByWorkspace: async () => [],
+      canReadVault: async () => true,
+      canManageVaultSettings: async () => true,
+      create: async () => {
+        throw new Error("not used");
+      },
+      updateMetadata: async () => null,
+      deleteById: async () => false,
+    },
+    workspaces: {
+      findById: async () => ({
+        id: "w1",
+        name: "WS",
+        ownerId: "u1",
+        planTier: "FREE",
+        createdAt: "",
+        updatedAt: "",
+      }),
+      hasAccess: async () => true,
+      listAccessibleByUser: async () => [],
+    },
+    db: {
+      query: async () => {
+        throw new Error("personal vault must not mutate shared access");
+      },
+    },
+    vaultSharing: {
+      replaceMembers: async () => {
+        throw new Error("should not replace members on personal vault");
+      },
+    } as never,
+    config: entitlementConfig(),
+  });
+
+  await assert.rejects(
+    () =>
+      service.updateVaultAccess("v-personal", "u1", {
+        grants: [
+          {
+            userId: "u2",
+            profileId: "1000000000000000001",
+            encryptedVaultKey: { v: 1, alg: "none", ciphertext: "wrapped" },
+          },
+        ],
+        profileUpdates: [],
+        revokes: [],
+        baseVersion: 0,
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof WorkspaceSharedVaultsServiceError);
+      assert.equal(error.code, "BAD_REQUEST");
+      assert.equal(error.statusCode, 400);
+      assert.match(error.message, /personal vault access cannot be updated/i);
+      return true;
+    },
+  );
+});
+
 function freeMembersService(): WorkspaceMembersService {
   return new WorkspaceMembersService({
     deploymentMode: "saas",

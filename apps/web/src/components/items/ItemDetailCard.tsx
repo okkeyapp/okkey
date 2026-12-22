@@ -53,6 +53,8 @@ import { downloadKeyFieldFileAttachment } from "../../api/key-field-files";
 import { useClientWebsiteIconSrc } from "../../items/faviconMode";
 import { useItemFaviconAttachmentUrl } from "../../items/useItemFaviconAttachmentUrl";
 import { useResolvedVaultEncryptionKey } from "../../items/useResolvedVaultEncryptionKey";
+import LapsedLicenseNote from "../../plan/LapsedLicenseNote";
+import { webSharedVaultItemsReadOnly } from "../../workspace/planEntitlements";
 import { useWorkspaceMemberDisplayNames } from "../../workspace/useWorkspaceMemberDisplayNames";
 
 type ItemDetailCardProps = {
@@ -239,18 +241,22 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
   }, [item, profile, userId, getItemActivityById, resolveMemberDisplayName, syncVersion]);
 
   const handleToggleDelete = useCallback(() => {
-    if (!canDelete && !(listRecord?.deleted ?? false)) {
-      return;
-    }
-    const nextDeleted = !(listRecord?.deleted ?? false);
-    if (!nextDeleted) {
+    const isDeleted = listRecord?.deleted ?? false;
+    // Restore is an ITEM_UPDATE edit — blocked after plan lapse (canEdit already soft-locks).
+    if (isDeleted) {
+      if (!canEdit) {
+        return;
+      }
       void (async () => {
         await setItemDeleted(itemId, false);
       })();
       return;
     }
+    if (!canDelete) {
+      return;
+    }
     setDeleteConfirmOpen(true);
-  }, [canDelete, itemId, listRecord?.deleted, setItemDeleted]);
+  }, [canDelete, canEdit, itemId, listRecord?.deleted, setItemDeleted]);
 
   const handlePurgeItem = useCallback(() => {
     if (!canDelete || !(listRecord?.deleted ?? false)) {
@@ -477,6 +483,10 @@ export default function ItemDetailCard({ itemId, vaults, workspaceId: workspaceI
             />
             <h1 className="min-w-0 flex-1 text-xl font-semibold leading-7 text-foreground">{item.title}</h1>
           </div>
+
+          {webSharedVaultItemsReadOnly() && vault && !vault.isPersonal ? (
+            <LapsedLicenseNote t={t} variant="sharedVault" />
+          ) : null}
 
           <KeyFormEditor
             key={item.itemId}

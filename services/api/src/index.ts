@@ -2,6 +2,8 @@ import { AuthService } from "./auth/service.ts";
 import { EmailChangeService } from "./account/email-change.ts";
 import { whenCapsuleAccessSettingsBound } from "./capsule/access-settings-provider.ts";
 import { CapsuleDefaultsService } from "./capsule-defaults/service.ts";
+import { MonitoringCardSettingsRepository } from "./monitoring/repository.ts";
+import { MonitoringService } from "./monitoring/service.ts";
 import { CapsuleService } from "./capsule/service.ts";
 import { MmdbGeoIpLookup } from "./capsule/geoip.ts";
 import { RegistrationService } from "./registration/service.ts";
@@ -60,8 +62,10 @@ import {
   type InviteRegistrationResolve,
 } from "./workspace-members/service.ts";
 import { WorkspaceSharedVaultsService } from "./workspace-shared-vaults/service.ts";
+import { createAuditEventEmitter } from "./plugins/audit-events.ts";
 import { loadEnterprisePlugins } from "./plugins/load-enterprise-plugins.ts";
 import { notifyPluginsOutboundMailActivated } from "./plugins/outbound-mail.ts";
+import type { ApiEnterprisePlugin } from "./plugins/types.ts";
 import {
   KeyFieldFileStorage,
   loadKeyFieldFileStorageConfigFromEnv,
@@ -135,11 +139,18 @@ async function main(): Promise<void> {
   let resolvePendingInstanceInviteTokenHash:
     | ((email: string) => Promise<string | null>)
     | null = null;
+  // Filled after enterprise plugins load; emitter reads this list at emit time.
+  const auditPlugins: ApiEnterprisePlugin[] = [];
+  const auditEvents = createAuditEventEmitter({
+    plugins: auditPlugins,
+    logger,
+  });
   const authService = new AuthService({
     redis: storage.redis,
     users: storage.repositories.users,
     emailTemplates,
     config,
+    auditEvents,
     resolveEmailDeliverable: () => mailSettings.isOutboundActive(),
     resolveRegistrationAllowed: async (email) => {
       if (!(await storage.repositories.users.hasAnyUsers())) {
@@ -212,6 +223,10 @@ async function main(): Promise<void> {
     config,
     resolvePublicAppBaseUrl: () => mailSettings.publicAppBaseUrl(),
     emailTemplates,
+    auditEvents,
+    // Same mutable list as audit: filled after enterprise plugins load.
+    enrollmentPolicyPlugins: auditPlugins,
+    log: logger,
   });
   const webauthnService = new WebAuthnService({
     redis: storage.redis,
@@ -226,6 +241,7 @@ async function main(): Promise<void> {
     devices: storage.repositories.devices,
     config,
     log: logger,
+    auditEvents,
   });
   const registrationService = new RegistrationService({
     authService,
@@ -241,6 +257,7 @@ async function main(): Promise<void> {
     vaults: storage.repositories.vaults,
     config: pickVaultSharingRuntimeConfig(config),
     log: logger,
+    auditEvents,
   });
   const vaultService = new VaultService({
     vaults: storage.repositories.vaults,
@@ -256,6 +273,12 @@ async function main(): Promise<void> {
   const capsuleDefaultsService = new CapsuleDefaultsService({
     defaults: storage.repositories.workspaceMemberCapsuleDefaults,
     workspaces: storage.repositories.workspaces,
+    config,
+  });
+  const monitoringService = new MonitoringService({
+    repository: new MonitoringCardSettingsRepository(storage.postgres),
+    workspaces: storage.repositories.workspaces,
+    db: storage.postgres,
     config,
   });
   const storageQuota = new WorkspaceStorageQuotaService({ db: storage.postgres, config });
@@ -344,6 +367,7 @@ async function main(): Promise<void> {
     config.enterpriseModulesEnabled = false;
   }
   const enterprisePlugins = enterpriseLoad.plugins;
+  auditPlugins.push(...enterprisePlugins);
   notifyOutboundMailActivated = async () => {
     await notifyPluginsOutboundMailActivated(enterprisePlugins, logger);
   };
@@ -403,6 +427,7 @@ async function main(): Promise<void> {
     config,
     deploymentMode: () => effectiveDeploymentMode(config),
     workspaceKeys: workspaceKeyService,
+    auditEvents,
   });
   resolveInviteRegistration = (rawToken, email) =>
     workspaceMembersService.resolveInviteForRegistration(rawToken, email);
@@ -486,6 +511,13 @@ async function main(): Promise<void> {
     log: logger,
     bindChallenges: new RedisDeviceBindChallengeStore(storage.redis),
     approvalStatus: deviceApprovalStatus,
+    auditEvents,
+    // Same plugin list as audit: filled before this constructor runs.
+    pendingApprovalPlugins: enterprisePlugins,
+    resolveOrganizationId: async (userId) => {
+      const workspaces = await storage.repositories.workspaces.listAccessibleByUser(userId);
+      return workspaces[0]?.id ?? null;
+    },
   });
   deviceApprovalStatus.onRetry((device, requestIp) =>
     deviceService.notifyReopenedApproval(device, requestIp),
@@ -575,6 +607,7 @@ async function main(): Promise<void> {
     vaultService,
     itemCategoryPreferencesService,
     capsuleDefaultsService,
+    monitoringService,
     itemTemplatesService,
     workspaceSettingsService,
     planChangeRequestService,
@@ -633,6 +666,13 @@ async function main(): Promise<void> {
       enterpriseModulesActive: enterpriseModulesActive(),
       enterpriseLicenseManagementAvailable: enterpriseLicenseManagementAvailable(),
       deploymentMode: publicDeploymentMode(),
+      // Soft-lock + expiry for client banners / shared-vault read-only UI.
+      // Expiry is null until the enterprise plugin publishes a date (updates-until).
+      enterpriseLicenseLapsed: config.enterpriseLicenseLapsed === true,
+      enterpriseLicenseExpiresAt: config.enterpriseLicenseExpiresAt,
+      // Self-hosted: build released after updates-until → Free mode (not soft-lock).
+      enterpriseLicenseBuildPastUpdatesUntil:
+        config.enterpriseLicenseBuildPastUpdatesUntil === true,
       requestId: ctx.requestId,
     });
   });

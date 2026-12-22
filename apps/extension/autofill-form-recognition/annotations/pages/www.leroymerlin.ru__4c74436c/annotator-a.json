@@ -4,8 +4,8 @@
   "url": "https://www.leroymerlin.ru/",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "uncapturable",
   "pageKind": "login",
   "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "notes": "page.goto: net::ERR_NAME_NOT_RESOLVED at https://www.leroymerlin.ru/\nCall log:\n  - navigating to \"https://www.leroymerlin.ru/\", waiting until \"domcontentloaded\"\n"
 }

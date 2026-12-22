@@ -212,11 +212,16 @@ export function signatureFailure(image: string, detail?: string): SystemUpdateEr
  * OCI layout to the docker-loaded image and return a pin Docker can start.
  *
  * - Reads config + manifest (+ ancestor index) digests from the verified layout.
- * - Requires docker image Id === OCI config digest (fail closed on mismatch).
- * - When RepoDigests is present, accept the platform manifest digest **or** an
- *   ancestor image-index digest that links to that platform manifest (sha256-
- *   verified in the layout). Never accept an unbound digest.
- * - Pins by the matching RepoDigest when present; otherwise by verified image Id.
+ * - When the package image is `repo@sha256:…`, that digest must equal the
+ *   verified platform manifest or a linked ancestor index digest.
+ * - Requires a local docker image whose Id equals the OCI config digest
+ *   (fail closed on mismatch / missing image). After `docker load`, RepoDigests
+ *   are often empty, so digest refs are resolved by config Id — not RepoDigest.
+ * - When a same-repo RepoDigest is present, accept the platform manifest digest
+ *   **or** an ancestor image-index digest that links to that platform manifest
+ *   (sha256-verified in the layout). Never accept an unbound digest.
+ * - Pins by the matching same-repo RepoDigest when present; otherwise by
+ *   verified image Id (other-repo RepoDigests are ignored).
  */
 export async function bindVerifiedLocalImage(input: {
   engine: UpdateApplyEngine;
@@ -234,21 +239,18 @@ export async function bindVerifiedLocalImage(input: {
     throw signatureFailure(input.image, "verified image digests unavailable");
   }
 
+  const packageDigest = packageImageDigest(input.image);
+  if (packageDigest && !ociRepoDigestMatchesLayout(oci, packageDigest)) {
+    throw signatureFailure(
+      input.image,
+      "package digest does not match the verified cosign-save manifest",
+    );
+  }
+
   if (!input.engine.resolveLocalImageId) {
     throw signatureFailure(input.image, "local image Id could not be resolved after offline verify");
   }
-  let localId: string;
-  try {
-    localId = normalizeImageIdDigest(await input.engine.resolveLocalImageId(input.image));
-  } catch (error) {
-    if (error instanceof SystemUpdateError) {
-      throw error;
-    }
-    throw signatureFailure(input.image, "local image Id could not be resolved after offline verify");
-  }
-  if (!localId) {
-    throw signatureFailure(input.image, "local image Id could not be resolved after offline verify");
-  }
+  const localId = await resolveVerifiedLocalImageId(input.engine, input.image, oci.configDigest);
   if (localId !== oci.configDigest) {
     throw signatureFailure(
       input.image,
@@ -256,33 +258,82 @@ export async function bindVerifiedLocalImage(input: {
     );
   }
 
-  // When RepoDigests exists, require a digest linked to the verified layout.
+  // When a same-repo RepoDigest exists, require a digest linked to the verified layout.
   if (input.engine.resolveImageDigest) {
     try {
       const digestRef = (await input.engine.resolveImageDigest(input.image)).trim();
       const at = digestRef.lastIndexOf("@");
+      const digestRepo = at > 0 ? digestRef.slice(0, at) : "";
       const repoDigest = at > 0 ? normalizeDigest(digestRef.slice(at + 1)) : "";
-      if (repoDigest && !ociRepoDigestMatchesLayout(oci, repoDigest)) {
-        throw signatureFailure(
-          input.image,
-          "loaded image RepoDigest does not match the verified cosign-save manifest",
-        );
-      }
-      if (repoDigest) {
+      const repo = imageRepository(input.image);
+      // Only pin by RepoDigest when the repository matches the package image
+      // (TSK-507). Other-repo digests fall through to the verified image Id.
+      if (digestRepo === repo && repoDigest) {
+        if (!ociRepoDigestMatchesLayout(oci, repoDigest)) {
+          throw signatureFailure(
+            input.image,
+            "loaded image RepoDigest does not match the verified cosign-save manifest",
+          );
+        }
         // Pin to the RepoDigest Docker already has (index or platform manifest).
-        const repo = imageRepository(input.image);
         return `${repo}@${repoDigest}`;
       }
     } catch (error) {
       if (error instanceof SystemUpdateError && error.code === "IMAGE_SIGNATURE_INVALID") {
         throw error;
       }
-      // Empty RepoDigests after docker load is expected — pin by verified Id.
+      // Empty RepoDigests after docker load, or only other-repo digests — pin by Id.
     }
   }
 
   // Docker Engine accepts the image Id (config digest) as the create Image.
   return localId;
+}
+
+/** `sha256:…` from a package digest ref, or empty when the image is tag-based. */
+export function packageImageDigest(image: string): string {
+  const at = image.lastIndexOf("@");
+  if (at <= 0) {
+    return "";
+  }
+  return normalizeDigest(image.slice(at + 1));
+}
+
+/**
+ * Resolve the docker-loaded image Id that must match the verified OCI config digest.
+ * Prefer inspect by the package ref (tag or RepoDigest). When that fails — typical
+ * after `docker load` with empty RepoDigests and a digest-pinned package ref —
+ * look up the image by the verified config digest (Docker image Id) instead.
+ */
+async function resolveVerifiedLocalImageId(
+  engine: UpdateApplyEngine,
+  image: string,
+  configDigest: string,
+): Promise<string> {
+  const resolve = engine.resolveLocalImageId!;
+  try {
+    const localId = normalizeImageIdDigest(await resolve(image));
+    if (localId) {
+      return localId;
+    }
+  } catch (error) {
+    if (error instanceof SystemUpdateError && error.code === "IMAGE_SIGNATURE_INVALID") {
+      throw error;
+    }
+    // Fall through to config-digest Id lookup.
+  }
+
+  try {
+    const byId = normalizeImageIdDigest(await resolve(configDigest));
+    if (byId) {
+      return byId;
+    }
+  } catch (error) {
+    if (error instanceof SystemUpdateError && error.code === "IMAGE_SIGNATURE_INVALID") {
+      throw error;
+    }
+  }
+  throw signatureFailure(image, "local image Id could not be resolved after offline verify");
 }
 
 /** @deprecated Use bindVerifiedLocalImage — kept name for older tests importing the helper. */

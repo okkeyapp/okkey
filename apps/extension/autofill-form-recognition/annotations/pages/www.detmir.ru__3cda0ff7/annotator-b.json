@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.detmir.ru__3cda0ff7",
-  "url": "https://www.detmir.ru/",
+  "url": "https://www.detmir.ru/profile/",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
+  "status": "annotated",
+  "pageKind": "other",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

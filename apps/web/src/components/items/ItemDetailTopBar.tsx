@@ -364,7 +364,8 @@ export default function ItemDetailTopBar({
             const showPrimaryMenu =
               !archived && !deleted && Boolean(onCopy || canFavorite || canCreateCapsule);
             const showArchiveMenu = !deleted && canArchive;
-            const showDeleteMenu = canDelete;
+            // Restore is an edit; soft-delete / purge keep using canDelete.
+            const showDeleteMenu = deleted ? canEdit : canDelete;
             const showPurgeMenu = Boolean(canDelete && deleted && onPurge);
             const showMoreMenu = showPrimaryMenu || showArchiveMenu || showDeleteMenu || showPurgeMenu;
             if (!showMoreMenu) {

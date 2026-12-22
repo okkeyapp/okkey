@@ -426,13 +426,30 @@ export function createRegisterDeviceRoute(
       const accessToken = getBearerToken(ctx.req);
       let sessionDeviceId: string | null = null;
       let sessionUnbound = false;
+      let creatingSessionId: string | undefined;
       if (accessToken && sessionService?.resolveAccessToken) {
         const resolved = await sessionService.resolveAccessToken(accessToken);
         if (resolved && resolved.userId === userId) {
           const bound = resolved.deviceId?.trim() ?? "";
           sessionDeviceId = bound.length > 0 ? bound : null;
           sessionUnbound = bound.length === 0;
+          const resolvedSessionId = resolved.sessionId?.trim() ?? "";
+          if (resolvedSessionId.length > 0) {
+            creatingSessionId = resolvedSessionId;
+          }
         }
+      }
+      if (recoveryPending && !creatingSessionId) {
+        json(
+          ctx.res,
+          400,
+          errorPayload(
+            "DEVICE_BAD_REQUEST",
+            "recovery_pending requires an access-token session",
+            ctx.requestId,
+          ),
+        );
+        return;
       }
       // Kept across a pending-row replacement so this session can bind to the new row.
       const preserveSessionTokenHash =
@@ -461,6 +478,7 @@ export function createRegisterDeviceRoute(
         provedDeviceId,
         recoveryPending,
         preserveSessionTokenHash,
+        creatingSessionId,
         oneTimeX25519PublicKey:
           typeof body.one_time_x25519_public_key === "string"
             ? body.one_time_x25519_public_key
@@ -476,8 +494,8 @@ export function createRegisterDeviceRoute(
       // Rebind only the new pending row. Never attach this session to the existing trusted device.
       const bindRecoveryPending = recoveryPending && result.status === "pending_approval";
       // Reject unbinds the Bearer (device_id NULL). "Request approval again" reopens the
-      // same pending row (created=false); without a rebind, GET /devices stays fingerprint-
-      // only and passkey approval options return 403.
+      // same pending row (created=false); without a rebind, GET /devices stays empty for
+      // unbound sessions and passkey approval options return 403.
       const bindUnboundPending =
         sessionUnbound && result.status === "pending_approval";
       if (
@@ -842,13 +860,11 @@ export function createListDevicesRoute(
         sessionDeviceId !== "" &&
         result.devices.some((row) => sameDeviceId(row.deviceId, sessionDeviceId));
       const ownDeviceOnly = realBearer && sessionDeviceId !== "" && !sessionDeviceIsTrusted;
-      const fingerprint = (currentFingerprint ?? "").trim().toLowerCase();
       const visible = <T extends { deviceId: string; deviceFingerprint: string }>(rows: T[]): T[] => {
+        // Unbound Bearer: fingerprint in the query is not proof of ownership.
+        // Clients must register / complete bind-challenge before device rows are visible.
         if (unboundBearer) {
-          if (!fingerprint) {
-            return [];
-          }
-          return rows.filter((row) => row.deviceFingerprint.trim().toLowerCase() === fingerprint);
+          return [];
         }
         if (ownDeviceOnly) {
           return rows.filter((row) => sameDeviceId(row.deviceId, sessionDeviceId));
@@ -1133,9 +1149,12 @@ export function createGetShareDeliveryRoute(
       }
       assertOwnDevice(ctx, deviceId, await resolveCallerDeviceId(ctx.req, resolveSession));
       const delivery = await deviceService.readShareDelivery(userId, deviceId);
+      // 200 + null fields (not 404): clients poll this until an approver seals a share.
       json(ctx.res, 200, {
-        share_delivery_envelope: Buffer.from(delivery.envelope).toString("base64"),
-        expires_at: delivery.expiresAt,
+        share_delivery_envelope: delivery
+          ? Buffer.from(delivery.envelope).toString("base64")
+          : null,
+        expires_at: delivery?.expiresAt ?? null,
       });
     } catch (error) {
       handleDeviceError(ctx.requestId, ctx.res, error);

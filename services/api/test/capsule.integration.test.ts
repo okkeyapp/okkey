@@ -153,6 +153,86 @@ test("integration: capsule create/open with password and view limit", async (t) 
   );
 });
 
+test("integration: concurrent opens of one capsule complete and leave the pool usable", async (t) => {
+  const config = hostedTestConfig({
+    ...loadConfig(),
+    capsuleOpenRateLimitPerIp: 200,
+  });
+  const storage = await createIntegrationStorage(t, config);
+  if (!storage) {
+    return;
+  }
+  await applyMigrations(storage);
+
+  const email = `capsule-concurrent-${testEntityId()}@okkey.local`;
+  t.after(async () => {
+    try {
+      await cleanupUserData(storage, email);
+    } finally {
+      await storage.close();
+    }
+  });
+
+  const { userId } = await registerUser(storage, config, email);
+  const workspaceRows = await storage.postgres.query<{ id: string }>(
+    "SELECT id FROM workspaces WHERE owner_id = $1 LIMIT 1",
+    [userId],
+  );
+  const workspaceId = workspaceRows[0]?.id;
+  assert.ok(workspaceId);
+  await storage.postgres.query("UPDATE workspaces SET plan_tier = 'ENTERPRISE' WHERE id = $1", [workspaceId]);
+
+  const capsules = new CapsuleService({
+    db: storage.postgres,
+    redis: storage.redis,
+    objectStorage: storage.objectStorage,
+    config,
+  });
+
+  registerPassthroughAccess(t);
+  const created = await capsules.createCapsule(workspaceId, userId, {
+    type: "item",
+    keyTransportMode: "fragment",
+    encryptedPayload: mkBlob("concurrent-open-payload"),
+    maxViews: 1,
+    viewLimitAction: "deactivate",
+  });
+
+  const parallel = 50;
+  const outcomes = await Promise.all(
+    Array.from({ length: parallel }, (_, index) =>
+      capsules
+        .openCapsule(created.capsuleId, `127.0.0.${(index % 250) + 1}`, undefined, undefined, "fragment")
+        .then((opened) => ({ ok: true as const, opened }))
+        .catch((error: unknown) => ({ ok: false as const, error })),
+    ),
+  );
+
+  const successes = outcomes.filter((row) => row.ok);
+  const failures = outcomes.filter((row) => !row.ok);
+  assert.equal(successes.length, 1, "exactly one open should succeed under maxViews=1");
+  assert.equal(failures.length, parallel - 1);
+  for (const failure of failures) {
+    assert.ok(failure.error instanceof CapsuleServiceError);
+    assert.ok(
+      failure.error.code === "CAPSULE_VIEW_LIMIT_EXCEEDED" ||
+        failure.error.code === "CAPSULE_INACTIVE",
+      `unexpected failure code: ${failure.error.code}`,
+    );
+  }
+  assert.equal(successes[0]?.opened.viewCount, 1);
+
+  const meta = await capsules.getCapsuleMetadata(created.capsuleId);
+  assert.equal(meta.viewCount, 1);
+  assert.equal(meta.state, "inactive");
+
+  // Another DB-backed call must still complete after the parallel opens.
+  const ping = await storage.postgres.query<{ ok: number }>("SELECT 1 AS ok");
+  assert.equal(ping[0]?.ok, 1);
+  const listed = await capsules.listOwnerCapsules(workspaceId, userId, 1, 10);
+  assert.ok(listed.capsules.some((row) => row.capsuleId === created.capsuleId));
+});
+
 test("integration: file capsule persists encrypted blob in object storage", async (t) => {
   const config = hostedTestConfig(loadConfig());
   const storage = await createIntegrationStorage(t, config);

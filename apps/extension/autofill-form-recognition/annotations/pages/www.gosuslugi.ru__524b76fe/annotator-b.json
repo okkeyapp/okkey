@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "pageId": "www.gosuslugi.ru__524b76fe",
-  "url": "https://www.gosuslugi.ru/",
+  "url": "https://esia.gosuslugi.ru/login/registration?",
   "lang": "RU",
   "annotator": "B",
-  "status": "empty",
-  "pageKind": "login",
+  "status": "uncapturable",
+  "pageKind": "register",
   "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged."
 }

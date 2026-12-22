@@ -21,10 +21,34 @@ vi.mock("./members/WorkspaceSettingsMembersSection", () => ({ default: () => nul
 
 vi.mock("@okkey-enterprise/workspace-plan", () => ({
   default: {
-    PlanSection: ({ planTier }: { planTier?: string | null }) => (
-      <div data-testid="ee-plan-section">ee-plan:{planTier}</div>
+    PlanSection: ({
+      planTier,
+      onEnterpriseLicenseChanged,
+    }: {
+      planTier?: string | null;
+      onEnterpriseLicenseChanged?: () => void | Promise<void>;
+    }) => (
+      <div data-testid="ee-plan-section">
+        <span>ee-plan:{planTier}</span>
+        <button
+          type="button"
+          data-testid="ee-plan-upload"
+          onClick={() => {
+            void onEnterpriseLicenseChanged?.();
+          }}
+        >
+          upload
+        </button>
+      </div>
     ),
   },
+}));
+
+vi.mock("../../../workspace/syncBackendEnterpriseModules", () => ({
+  syncBackendEnterpriseModules: vi.fn(async () => {
+    const { setBackendEnterpriseModulesActive } = await import("../../../workspace/planEntitlements");
+    setBackendEnterpriseModulesActive(true);
+  }),
 }));
 
 vi.mock("../../../locale/LocaleContext", () => ({
@@ -183,5 +207,22 @@ describe("workspace settings plan section", () => {
 
     expect(screen.getByTestId("ee-plan-section")).toHaveTextContent("ee-plan:FREE");
     expect(screen.queryByRole("button", { name: licenseCtaName })).not.toBeInTheDocument();
+  });
+
+  it("refreshes displayed plan after onEnterpriseLicenseChanged (license upload)", async () => {
+    vi.stubEnv("VITE_DEPLOYMENT_MODE", "self_hosted");
+    setBackendDeploymentMode("self_hosted");
+    vi.stubEnv("VITE_ENTERPRISE_MODULES_ACTIVE", "true");
+    setBackendEnterpriseModulesActive(false);
+    setBackendEnterpriseLicenseManagementAvailable(true);
+
+    renderPlanPage("FREE");
+    expect(screen.getByTestId("ee-plan-section")).toHaveTextContent("ee-plan:FREE");
+
+    fireEvent.click(screen.getByTestId("ee-plan-upload"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ee-plan-section")).toHaveTextContent("ee-plan:ENTERPRISE");
+    });
   });
 });

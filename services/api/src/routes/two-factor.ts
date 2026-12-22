@@ -1,4 +1,5 @@
 import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { sanitizeAuditClient } from "../plugins/audit-events.ts";
 import { requestClientIp } from "../request-ip.ts";
 import { SessionServiceError } from "../session/service.ts";
 import { TwoFactorError, type TwoFactorService } from "../two-factor/service.ts";
@@ -70,6 +71,7 @@ export function createTwoFactorVerifyRoute(
         authStateId,
         code,
         requestIp: requestClientIp(ctx.req, trustedProxyHops),
+        client: sanitizeAuditClient(getHeader(ctx.req, "user-agent")),
       });
       json(ctx.res, 200, {
         access_token: result.accessToken,
@@ -100,6 +102,7 @@ export function createTwoFactorStatusRoute(
         backupCodesRemaining: status.backupCodesRemaining,
         backupCodesGeneratedAt: status.backupCodesGeneratedAt,
         backupCodesExportedAt: status.backupCodesExportedAt,
+        enrollmentAllowed: status.enrollmentAllowed,
       });
     } catch (error) {
       handleTwoFactorError(ctx.requestId, ctx.res, error);
@@ -124,6 +127,7 @@ export function createBackupCodesAckExportRoute(
         backupCodesRemaining: status.backupCodesRemaining,
         backupCodesGeneratedAt: status.backupCodesGeneratedAt,
         backupCodesExportedAt: status.backupCodesExportedAt,
+        enrollmentAllowed: status.enrollmentAllowed,
       });
     } catch (error) {
       handleTwoFactorError(ctx.requestId, ctx.res, error);

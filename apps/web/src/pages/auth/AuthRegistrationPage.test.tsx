@@ -270,4 +270,55 @@ describe("AuthRegistrationPage recovery key", () => {
     });
     expect(ackAccountRecoveryKeyExport).toHaveBeenCalledTimes(1);
   });
+
+  it("stays on the enroll-failed step without navigating when recovery enroll fails", async () => {
+    enrollAccountRecoveryKey.mockRejectedValue(new Error("enroll failed"));
+    renderPage();
+    await submitRegistration();
+
+    expect(
+      await screen.findByRole("button", { name: "auth.registration.recovery.retryEnroll" }),
+    ).toBeTruthy();
+    expect(screen.getAllByText("auth.registration.recovery.errorEnroll").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "auth.registration.recovery.next" })).toBeNull();
+    expect(screen.queryByText("ABCD-EFGH-IJKM")).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("retries enroll-only and shows the recovery key after a successful retry", async () => {
+    enrollAccountRecoveryKey
+      .mockRejectedValueOnce(new Error("enroll failed"))
+      .mockResolvedValueOnce({});
+    renderPage();
+    await submitRegistration();
+
+    const retry = await screen.findByRole("button", {
+      name: "auth.registration.recovery.retryEnroll",
+    });
+    fireEvent.click(retry);
+
+    expect(await screen.findByText("ABCD-EFGH-IJKM")).toBeTruthy();
+    expect(enrollAccountRecoveryKey).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "auth.registration.recovery.next" })).toBeDisabled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps Try again available after a repeated enroll failure", async () => {
+    enrollAccountRecoveryKey.mockRejectedValue(new Error("enroll failed"));
+    renderPage();
+    await submitRegistration();
+
+    const retry = await screen.findByRole("button", {
+      name: "auth.registration.recovery.retryEnroll",
+    });
+    fireEvent.click(retry);
+
+    await waitFor(() => {
+      expect(enrollAccountRecoveryKey).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      await screen.findByRole("button", { name: "auth.registration.recovery.retryEnroll" }),
+    ).toBeEnabled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });

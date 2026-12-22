@@ -282,7 +282,7 @@ test("POST /auth/login/master-password accepts only the login key", async () => 
   assert.equal(payload.nextStep, "device_check");
   assert.equal(payload.access_token, undefined);
   assert.equal(seen.length, 1);
-  assert.deepEqual(Object.keys(seen[0]).sort(), ["email", "loginKey", "requestIp"]);
+  assert.deepEqual(Object.keys(seen[0]).sort(), ["client", "email", "loginKey", "requestIp"]);
   assert.equal(JSON.stringify(seen[0]).includes(masterPassword), false);
   assert.notEqual(seen[0].loginKey, Buffer.from(password).toString("base64"));
 });

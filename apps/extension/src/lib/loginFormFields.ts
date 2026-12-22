@@ -2,6 +2,8 @@ import {
   formatKeyFieldAddressCopyValue,
   type KeyFieldAddressValue,
 } from "@okkey/ui/lib/key-field-address";
+import { resolveCountryAutofillValue } from "@okkey/ui/lib/key-field-countries";
+import { splitPersonFullName } from "@okkey/vault/item-autofill-extract";
 
 import {
   attrBlob,
@@ -20,9 +22,13 @@ import {
   SEGMENTED_OTP_MIN_FIELDS,
 } from "./autofillDictionaries.ts";
 import {
+  assertFrameFillAllowed,
   assertSameOriginFillAllowed,
   isElementVisiblyFillable,
+  resolveLogicalAutofillInputs,
+  type FrameFillGateOptions,
 } from "./autofillDomLayers.ts";
+import { isCurrentPasswordField, resolvePasswordFieldRole } from "./autofillFormDetect.ts";
 
 export type LoginFieldKind = "username" | "password" | "otp";
 
@@ -40,7 +46,10 @@ export {
   extractAutofillFieldGroups,
   isElementVisiblyFillable,
   isForeignOriginFrame,
+  assertFrameFillAllowed,
   assertSameOriginFillAllowed,
+  resolveLogicalAutofillInputs,
+  type FrameFillGateOptions,
 } from "./autofillDomLayers.ts";
 
 export { SEGMENTED_OTP_MIN_FIELDS, SEGMENTED_OTP_MAX_FIELDS } from "./autofillDictionaries.ts";
@@ -49,8 +58,26 @@ export function classifyLoginInput(input: AutofillInputHints): LoginFieldKind | 
   return classifyLoginInputImpl(input);
 }
 
-export function isVisibleFillableElement(el: HTMLInputElement | HTMLTextAreaElement): boolean {
-  return isElementVisiblyFillable(el);
+export function isVisibleFillableElement(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  options?: { allowZeroOpacityParent?: boolean; allowReadonly?: boolean },
+): boolean {
+  return isElementVisiblyFillable(el, options);
+}
+
+/**
+ * Whether multi-step autofill may continue into this focused password/OTP field.
+ * Requires a visibly fillable target; optional trusted-focus gate for focus-driven continue.
+ */
+export function shouldContinueMultiStepFillOnFocus(
+  input: HTMLInputElement,
+  options?: { focusTrusted?: boolean },
+): boolean {
+  if (options?.focusTrusted === false) {
+    return false;
+  }
+  // allowReadonly: native-autocomplete suppress may briefly set readOnly on focus.
+  return isElementVisiblyFillable(input, { allowReadonly: true });
 }
 
 function isSingleDigitOtpCandidate(input: HTMLInputElement): boolean {
@@ -253,8 +280,53 @@ export function resolveAutofillAnchorInput(active: HTMLInputElement): HTMLInputE
   return active;
 }
 
+/** Duck-typed INPUT — Firefox content-script Xrays can fail `instanceof HTMLInputElement`. */
+export function isDomHtmlInputElement(el: unknown): el is HTMLInputElement {
+  if (!el || typeof el !== "object") {
+    return false;
+  }
+  if (el instanceof HTMLInputElement) {
+    return true;
+  }
+  const tag = (el as { tagName?: string }).tagName;
+  return typeof tag === "string" && tag.toUpperCase() === "INPUT";
+}
+
+function isDomTextAreaElement(el: unknown): el is HTMLTextAreaElement {
+  if (!el || typeof el !== "object") {
+    return false;
+  }
+  if (el instanceof HTMLTextAreaElement) {
+    return true;
+  }
+  const tag = (el as { tagName?: string }).tagName;
+  return typeof tag === "string" && tag.toUpperCase() === "TEXTAREA";
+}
+
+/**
+ * Open (or same-tree) shadow root detection without relying on `instanceof ShadowRoot`,
+ * which fails across Firefox Xray realms for page shadow trees.
+ */
+export function isAutofillShadowRoot(node: unknown): node is ShadowRoot {
+  if (!node || typeof node !== "object") {
+    return false;
+  }
+  if (typeof ShadowRoot !== "undefined" && node instanceof ShadowRoot) {
+    return true;
+  }
+  const candidate = node as { nodeType?: number; host?: { nodeType?: number } | null };
+  // DocumentFragment nodeType 11 + host element ⇒ ShadowRoot.
+  return candidate.nodeType === 11 && candidate.host != null && candidate.host.nodeType === 1;
+}
+
 function nativeValueSetter(el: HTMLInputElement | HTMLTextAreaElement): ((v: string) => void) | undefined {
-  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  // Prefer the page realm's prototype (ownerDocument.defaultView) so setters notify
+  // framework listeners the same way a user edit would — important inside open shadow.
+  const view = el.ownerDocument?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
+  const useTextArea = isDomTextAreaElement(el);
+  const proto = useTextArea
+    ? (view?.HTMLTextAreaElement?.prototype ?? HTMLTextAreaElement.prototype)
+    : (view?.HTMLInputElement?.prototype ?? HTMLInputElement.prototype);
   const desc = Object.getOwnPropertyDescriptor(proto, "value");
   return desc?.set
     ? (value) => {
@@ -331,15 +403,20 @@ function dispatchFillEvents(el: HTMLInputElement | HTMLTextAreaElement, value: s
   } catch {
     /* older engines may lack beforeinput InputEvent fields */
   }
-  el.dispatchEvent(
-    new InputEvent("input", {
-      bubbles: true,
-      composed: true,
-      inputType,
-      data: value,
-    }),
-  );
-  el.dispatchEvent(new Event("change", { bubbles: true }));
+  try {
+    el.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        composed: true,
+        inputType,
+        data: value,
+      }),
+    );
+  } catch {
+    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  }
+  // composed: true so open-shadow hosts / light-DOM listeners see the fill.
+  el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
 }
 
 /**
@@ -418,21 +495,205 @@ function fillOtpFields(
   }
 }
 
-export type FillLoginFormOptions = Pick<AutofillFillTargetOptions, "onlyEmpty" | "forceFill">;
+export type FillLoginFormOptions = Pick<AutofillFillTargetOptions, "onlyEmpty" | "forceFill"> &
+  FrameFillGateOptions & {
+    /**
+     * When true (change-password current field), only write the vault password into
+     * current-password role fields — never into new/confirm generator fields.
+     */
+    currentPasswordOnly?: boolean;
+  };
+
+/**
+ * Fill scope for the focused field: open shadow root (same tree the detector used),
+ * else the owning `<form>`, else the document. Never re-resolve via light-DOM-only
+ * `document.querySelector` — shadow inputs are invisible to that API.
+ */
+export function resolveAutofillFillRoot(
+  active?: HTMLInputElement | HTMLTextAreaElement | null,
+  fallback: ParentNode = typeof document !== "undefined" ? document : (undefined as unknown as ParentNode),
+): ParentNode {
+  if (!active) {
+    return fallback;
+  }
+  try {
+    const rootNode = typeof active.getRootNode === "function" ? active.getRootNode() : null;
+    if (isAutofillShadowRoot(rootNode)) {
+      return rootNode;
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (isDomHtmlInputElement(active) && active.form) {
+      return active.form;
+    }
+  } catch {
+    /* ignore */
+  }
+  return active.ownerDocument ?? fallback;
+}
+
+function isConnectedFillableTarget(el: HTMLInputElement): boolean {
+  try {
+    return Boolean(el.isConnected);
+  } catch {
+    return false;
+  }
+}
+
+/** True when `el` shares the focused field's open shadow / document tree. */
+function isSameFillTreeAsForce(
+  el: HTMLInputElement,
+  force: HTMLInputElement | HTMLTextAreaElement | null | undefined,
+): boolean {
+  if (!isDomHtmlInputElement(force) || !isConnectedFillableTarget(el)) {
+    return false;
+  }
+  try {
+    return force.getRootNode() === el.getRootNode();
+  } catch {
+    return false;
+  }
+}
+
+function mayFillLoginTarget(
+  el: HTMLInputElement,
+  kind: "username" | "password",
+  options?: FillLoginFormOptions,
+): boolean {
+  const force = options?.forceFill;
+  // When forceFill points at a non-visible field, refuse the entire fill so
+  // neither that target nor sibling visible fields receive values.
+  if (
+    isDomHtmlInputElement(force) &&
+    !isElementVisiblyFillable(force, { allowReadonly: true })
+  ) {
+    return false;
+  }
+  if (isAutofillTargetElement(el, kind, options)) {
+    return true;
+  }
+  // Open-shadow / focus races: keep filling the focused ref and its same-tree siblings.
+  // Companions must still be visibly fillable.
+  if (!isConnectedFillableTarget(el)) {
+    return false;
+  }
+  if (!isElementVisiblyFillable(el, { allowReadonly: true })) {
+    return false;
+  }
+  return force === el || isSameFillTreeAsForce(el, force);
+}
+
+function pushUniqueLoginField(
+  list: HTMLInputElement[],
+  el: HTMLInputElement,
+): void {
+  if (!list.includes(el)) {
+    list.push(el);
+  }
+}
+
+/**
+ * Merge the focused field and its same open-shadow / form siblings into login
+ * target lists. Uses the live element references (not light-DOM querySelector).
+ * When the HTML parser left a password outside the closed `<form>`, logical
+ * grouping also pulls that nearby orphan companion (never search fields).
+ */
+function mergeForceTreeLoginFields(
+  fields: {
+    username: HTMLInputElement[];
+    password: HTMLInputElement[];
+    otp: HTMLInputElement[];
+  },
+  force: HTMLInputElement | HTMLTextAreaElement | null | undefined,
+  root: ParentNode,
+): void {
+  if (!isDomHtmlInputElement(force) || !isConnectedFillableTarget(force)) {
+    return;
+  }
+  const scope = resolveAutofillFillRoot(force, root);
+  // queryAutofillInputs walks nested open shadows under scope; when scope is already
+  // the open shadow root, querySelectorAll finds #su/#sp directly.
+  const scopedInputs = queryAutofillInputs(scope);
+  const logicalInputs = resolveLogicalAutofillInputs(force);
+  const merged = new Set<HTMLInputElement>([
+    ...(scopedInputs.length > 0 ? scopedInputs : [force]),
+    ...logicalInputs,
+  ]);
+  const candidates = merged.size > 0 ? Array.from(merged) : [force];
+  for (const el of candidates) {
+    if (!isDomHtmlInputElement(el) || !isConnectedFillableTarget(el)) {
+      continue;
+    }
+    if (isTypeHiddenInput(el) || el.disabled) {
+      continue;
+    }
+    // Focused ref may be briefly readOnly (native-autocomplete suppress) — still fill it.
+    // Siblings must be visibly fillable and not readOnly honeypots.
+    if (el !== force && (isDisabledOrReadonly(el) || !isVisibleFillableElement(el))) {
+      continue;
+    }
+    const kind = classifyLoginInput(collectInputHints(el));
+    if (kind === "username") {
+      pushUniqueLoginField(fields.username, el);
+    } else if (kind === "password") {
+      pushUniqueLoginField(fields.password, el);
+    } else if (kind === "otp") {
+      pushUniqueLoginField(fields.otp, el);
+    } else if (el === force) {
+      // Focused field with ambiguous hints — still treat as username/password by type.
+      const type = (el.type || "").toLowerCase();
+      if (type === "password") {
+        pushUniqueLoginField(fields.password, el);
+      } else {
+        pushUniqueLoginField(fields.username, el);
+      }
+    }
+  }
+}
+
+function safeFillInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  try {
+    fillInputValue(el, value);
+  } catch {
+    // Last resort: direct assign so open-shadow fields still receive the vault value.
+    try {
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    } catch {
+      /* ignore */
+    }
+  }
+}
 
 export function fillLoginForm(
   root: ParentNode,
   payload: { username: string; password: string; totp?: string },
   options?: FillLoginFormOptions,
 ): void {
-  // Foreign-origin iframe: never write values (allFrames content script must no-op).
-  const doc = root instanceof Document ? root : (root as Node).ownerDocument;
+  // Cross-origin iframe: only when credentials were matched to this frame's origin.
+  const doc =
+    root instanceof Document
+      ? root
+      : ((root as Node).ownerDocument ??
+        (isAutofillShadowRoot(root) ? root.host?.ownerDocument : null));
   const win = doc?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
-  if (!assertSameOriginFillAllowed(win)) {
+  if (
+    !assertFrameFillAllowed(win, {
+      credentialMatchedToFrameOrigin: options?.credentialMatchedToFrameOrigin,
+    })
+  ) {
     return;
   }
 
   const fields = findLoginFields(root);
+  // Ensure the focused element (same reference the overlay used) and its open-shadow
+  // siblings are in the target lists — never depend on light-DOM document.querySelector.
+  const force = options?.forceFill;
+  mergeForceTreeLoginFields(fields, force, root);
+
   // OTP first — never let password fill touch OTP digit / one-time-code boxes.
   if (payload.totp) {
     fillOtpFields(fields.otp, payload.totp, options);
@@ -442,35 +703,74 @@ export function fillLoginForm(
       if (shouldSkipNonEmptyField(el, options)) {
         continue;
       }
-      if (!isAutofillTargetElement(el, "username", options)) {
+      if (!mayFillLoginTarget(el, "username", options)) {
         continue;
       }
-      fillInputValue(el, payload.username);
+      safeFillInputValue(el, payload.username);
     }
   }
   if (payload.password) {
     // Security: never put a vault password into an OTP field.
     const otpSet = new Set(fields.otp);
-    for (const el of fields.password) {
-      if (otpSet.has(el)) {
-        continue;
-      }
+    const passwordTargets = fields.password.filter((el) => !otpSet.has(el));
+    const passwordHints = passwordTargets.map((el) => collectInputHints(el));
+    const roles = passwordTargets.map((el, index) => ({
+      el,
+      role: resolvePasswordFieldRole(collectInputHints(el), passwordHints, {
+        passwordIndex: index,
+        passwordCount: passwordTargets.length,
+      }),
+    }));
+    const hasDistinctCurrent = roles.some((entry) => entry.role === "current");
+    const focusedIsCurrent =
+      Boolean(options?.currentPasswordOnly) ||
+      (isDomHtmlInputElement(force) &&
+        isCurrentPasswordField(collectInputHints(force), passwordHints));
+
+    for (const { el, role } of roles) {
       const kind = classifyLoginInput(collectInputHints(el));
       if (kind === "otp") {
         continue;
       }
+      if (focusedIsCurrent) {
+        // Change-password: only the focused current-password field gets the saved login.
+        if (isDomHtmlInputElement(force)) {
+          if (el !== force) {
+            continue;
+          }
+        } else if (!isCurrentPasswordField(collectInputHints(el), passwordHints)) {
+          continue;
+        }
+      } else {
+        // Never write the vault password into confirm fields.
+        if (role === "confirm") {
+          continue;
+        }
+        // Skip new-password when a current field exists or the form has multiple
+        // password roles (change/register). Sole new-password (Shopify login) still fills.
+        if (role === "new" && (hasDistinctCurrent || passwordTargets.length > 1)) {
+          continue;
+        }
+      }
       if (shouldSkipNonEmptyField(el, options)) {
         continue;
       }
-      if (!isAutofillTargetElement(el, "password", options)) {
+      if (!mayFillLoginTarget(el, "password", options)) {
         continue;
       }
-      fillInputValue(el, payload.password);
+      safeFillInputValue(el, payload.password);
     }
   }
 }
 
-const CREDIT_CARD_FIELD_KINDS = new Set(["cc-number", "cc-exp", "cc-csc", "cc-name"]);
+const CREDIT_CARD_FIELD_KINDS = new Set([
+  "cc-number",
+  "cc-exp",
+  "cc-exp-month",
+  "cc-exp-year",
+  "cc-csc",
+  "cc-name",
+]);
 
 function isDisabledOrReadonly(el: HTMLInputElement | HTMLTextAreaElement): boolean {
   return el.disabled || el.readOnly;
@@ -572,17 +872,128 @@ export function applyPageLocaleAddressFormat(
   if (!hasPart) {
     return values;
   }
-  const formatted = formatKeyFieldAddressCopyValue(address, locale || resolvePageAddressLocale());
-  if (!formatted) {
+  try {
+    const formatted = formatKeyFieldAddressCopyValue(address, locale || resolvePageAddressLocale());
+    if (!formatted) {
+      return values;
+    }
+    return { ...values, address: formatted };
+  } catch {
+    // Free-text country (e.g. passport issuing country "Russia") must never abort fill.
     return values;
   }
-  return { ...values, address: formatted };
+}
+
+/**
+ * True when a stored name part looks like a full person name (FIO) rather than a
+ * single given / family / additional token — e.g. first-name mistakenly holds
+ * «Petr Sergeevich Sidorov».
+ */
+export function looksLikeFullPersonName(
+  value: string,
+  values?: Partial<Record<string, string>>,
+): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || !/\s/.test(trimmed)) {
+    return false;
+  }
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  if (tokens.length >= 3) {
+    return true;
+  }
+  const full = (values?.name ?? "").trim();
+  if (full && trimmed === full) {
+    return true;
+  }
+  const family = (values?.["family-name"] ?? "").trim();
+  if (family && trimmed !== family && trimmed.toLowerCase().includes(family.toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
+/** Resolve given / family / additional for page fields — never fill given-name with full FIO. */
+export function resolvePersonNamePartForKind(
+  kind: "given-name" | "family-name" | "additional-name",
+  values: Partial<Record<string, string>>,
+): string {
+  const direct = (values[kind] ?? "").trim();
+  const full = (values.name ?? "").trim();
+  if (direct && !looksLikeFullPersonName(direct, values)) {
+    return direct;
+  }
+  const splitSource = looksLikeFullPersonName(direct, values) ? direct : full;
+  const split = splitPersonFullName(splitSource);
+  if (kind === "given-name") {
+    return split.given || "";
+  }
+  if (kind === "family-name") {
+    return split.family || (!looksLikeFullPersonName(direct, values) ? direct : "") || "";
+  }
+  return split.additional || (!looksLikeFullPersonName(direct, values) ? direct : "") || "";
+}
+
+/** Parse vault `cc-exp` (`12/28`, `12 / 2028`, `12-28`) into month + year parts. */
+export function parseCardExpiryParts(raw: string): { month: string; year: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const match = trimmed.match(/^(\d{1,2})\s*[/\-.\s]\s*(\d{2}|\d{4})$/);
+  if (match) {
+    return { month: match[1]!.padStart(2, "0"), year: match[2]! };
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length === 4) {
+    return { month: digits.slice(0, 2), year: digits.slice(2) };
+  }
+  if (digits.length === 6) {
+    return { month: digits.slice(0, 2), year: digits.slice(2) };
+  }
+  return null;
+}
+
+/** Adapt expiry year to the target input (maxLength / placeholder / select options). */
+export function formatCardExpiryYearForInput(
+  year: string,
+  el?: HTMLInputElement | HTMLTextAreaElement | null,
+): string {
+  const raw = year.trim();
+  if (!raw) {
+    return "";
+  }
+  const two = raw.slice(-2);
+  const four = raw.length === 2 ? `20${raw}` : raw.length === 4 ? raw : two;
+  const maxLen = el && "maxLength" in el ? el.maxLength : -1;
+  if (maxLen === 2) {
+    return two;
+  }
+  if (maxLen === 4) {
+    return four;
+  }
+  const placeholder = (el?.placeholder || "").toLowerCase();
+  if (/yyyy|гггг/.test(placeholder)) {
+    return four;
+  }
+  if (/yy|гг/.test(placeholder)) {
+    return two;
+  }
+  if (el && "options" in el) {
+    const options = Array.from((el as HTMLSelectElement).options).map((opt) => opt.value || opt.text);
+    if (options.some((opt) => opt === four || opt.endsWith(four))) {
+      return four;
+    }
+    if (options.some((opt) => opt === two || opt.endsWith(two))) {
+      return two;
+    }
+  }
+  return raw.length <= 2 ? two : four;
 }
 
 function resolveAutofillValueForKind(
   kind: string,
   values: Partial<Record<string, string>>,
-  options?: { useFormattedAddress?: boolean },
+  options?: { useFormattedAddress?: boolean; target?: HTMLInputElement | HTMLTextAreaElement | null },
 ): string {
   if (
     options?.useFormattedAddress &&
@@ -603,23 +1014,54 @@ function resolveAutofillValueForKind(
     value = values.email || "";
   }
   if (!value && kind === "username") {
-    // Prefer nickname (mapped to username) over email; then phone (BW priority).
-    value = values.username || values.email || values.tel || "";
+    // Prefer nickname (mapped to username) over email; DB items store db-username.
+    value = values.username || values["db-username"] || values.email || values.tel || "";
+  }
+  if (!value && kind === "db-username") {
+    value = values["db-username"] || values.username || "";
   }
   if (!value && kind === "tel") {
     value = values.tel || "";
   }
   if (!value && kind === "name") {
     // autocomplete=name / full-name: prefer vault full-name, else join first + middle + last.
-    value = [values["given-name"], values["additional-name"], values["family-name"]]
-      .filter(Boolean)
-      .join(" ")
-      .trim();
+    value =
+      values.name ||
+      [values["given-name"], values["additional-name"], values["family-name"]]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+  }
+  if (kind === "given-name" || kind === "family-name" || kind === "additional-name") {
+    value = resolvePersonNamePartForKind(kind, values);
+  }
+  if (kind === "cc-exp") {
+    // autocomplete=cc-exp / single MM/YY field — always the combined vault value.
+    // Never infer month/year from placeholder "MM/YY" (that used to yield year-only "28").
+    value = values["cc-exp"] || value;
+  } else if (kind === "cc-exp-month" || kind === "cc-exp-year") {
+    const combined = values["cc-exp"] || "";
+    const parts = parseCardExpiryParts(combined || values[kind] || "");
+    const target = options?.target ?? null;
+    if (kind === "cc-exp-month") {
+      value = parts?.month || values["cc-exp-month"] || "";
+    } else {
+      value = formatCardExpiryYearForInput(parts?.year || values["cc-exp-year"] || "", target);
+    }
+  }
+  if (kind === "country" && value) {
+    const optionLabels =
+      options?.target && "options" in options.target
+        ? Array.from((options.target as HTMLSelectElement).options).map(
+            (opt) => opt.text || opt.value,
+          )
+        : undefined;
+    value = resolveCountryAutofillValue(value, resolvePageAddressLocale(), optionLabels);
   }
   return value;
 }
 
-export type FillAutofillValuesOptions = AutofillFillTargetOptions;
+export type FillAutofillValuesOptions = AutofillFillTargetOptions & FrameFillGateOptions;
 
 /**
  * Fill page inputs from a semantic value map (personal / card / bank / …).
@@ -635,7 +1077,11 @@ export function fillAutofillValues(
 ): number {
   const doc = root instanceof Document ? root : (root as Node).ownerDocument;
   const win = doc?.defaultView ?? (typeof window !== "undefined" ? window : undefined);
-  if (!assertSameOriginFillAllowed(win)) {
+  if (
+    !assertFrameFillAllowed(win, {
+      credentialMatchedToFrameOrigin: options?.credentialMatchedToFrameOrigin,
+    })
+  ) {
     return 0;
   }
 
@@ -654,25 +1100,32 @@ export function fillAutofillValues(
     soleAddressKind === "address" || soleAddressKind === "street-address";
 
   for (const node of nodes) {
-    const kind = classifyAutofillInput(collectInputHints(node));
-    if (!kind) {
-      continue;
-    }
-    if (!isAutofillTargetElement(node, kind, options)) {
-      continue;
-    }
-    const value = resolveAutofillValueForKind(kind, values, { useFormattedAddress });
-    if (!value) {
-      continue;
-    }
-    const before = node.value;
-    fillInputValue(node, value);
-    if (node.value !== before && node.value.length > 0) {
-      filled += 1;
-    } else if (node.value === value && value.length > 0) {
-      filled += 1;
-    } else if (digitsOnly(node.value) === digitsOnly(value) && digitsOnly(value).length > 0) {
-      filled += 1;
+    try {
+      const kind = classifyAutofillInput(collectInputHints(node));
+      if (!kind) {
+        continue;
+      }
+      if (!isAutofillTargetElement(node, kind, options)) {
+        continue;
+      }
+      const value = resolveAutofillValueForKind(kind, values, {
+        useFormattedAddress,
+        target: node,
+      });
+      if (!value) {
+        continue;
+      }
+      const before = node.value;
+      fillInputValue(node, value);
+      if (node.value !== before && node.value.length > 0) {
+        filled += 1;
+      } else if (node.value === value && value.length > 0) {
+        filled += 1;
+      } else if (digitsOnly(node.value) === digitsOnly(value) && digitsOnly(value).length > 0) {
+        filled += 1;
+      }
+    } catch {
+      // One bad field (e.g. free-text country) must never abort the rest of the fill.
     }
   }
   return filled;
@@ -694,7 +1147,9 @@ export function watchAndFillAutofillValues(
   options?: WatchAutofillFillOptions,
 ): () => void {
   const timeoutMs = options?.timeoutMs ?? 10_000;
-  const kindFilter = new Set(options?.kinds ?? ["cc-number", "cc-exp", "cc-csc", "cc-name"]);
+  const kindFilter = new Set(
+    options?.kinds ?? ["cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc", "cc-name"],
+  );
   const filteredValues: Partial<Record<string, string>> = {};
   for (const [key, value] of Object.entries(values)) {
     if (kindFilter.has(key) && value) {
@@ -760,6 +1215,11 @@ function inputFilled(el: HTMLInputElement): boolean {
 /** True when every visible login field on the page has a non-empty value. */
 export function loginFormReadyToSubmit(root: ParentNode): boolean {
   const fields = findLoginFields(root);
+  // Multi-step identifier page (username only): never auto-submit — the next
+  // step mounts password/OTP on the same origin after the user continues.
+  if (fields.password.length === 0 && fields.otp.length === 0) {
+    return false;
+  }
   const all = [...fields.username, ...fields.password, ...fields.otp];
   if (all.length === 0) {
     return false;

@@ -1,3 +1,4 @@
+import type { OkkeyRuntimeConfig } from "../runtime/okkeyRuntime";
 import { alignLoopbackApiBaseUrl } from "./loopbackHost";
 
 export type ResolveApiBaseUrlOptions = {
@@ -8,15 +9,7 @@ export type ResolveApiBaseUrlOptions = {
   fallback?: string;
 };
 
-type OkkeyRuntimeConfig = {
-  apiBaseUrl?: string;
-};
-
-declare global {
-  interface Window {
-    __OKKEY_RUNTIME__?: OkkeyRuntimeConfig;
-  }
-}
+export type { OkkeyRuntimeConfig };
 
 /**
  * Compile-time default: production → same-origin (`""`); development → local API.

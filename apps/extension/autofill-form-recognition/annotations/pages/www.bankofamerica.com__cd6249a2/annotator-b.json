@@ -1,11 +1,40 @@
 {
   "schemaVersion": 1,
   "pageId": "www.bankofamerica.com__cd6249a2",
-  "url": "https://www.bankofamerica.com/login/",
+  "url": "https://secure.bankofamerica.com/auth/signon/#/login",
   "lang": "EN",
   "annotator": "B",
-  "status": "empty",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Reserved for independent annotator B."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": null,
+      "fields": [
+        {
+          "selector": "#oid",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "oid",
+            "id": "oid",
+            "autocomplete": "off"
+          }
+        },
+        {
+          "selector": "#pass",
+          "role": "password",
+          "hints": {
+            "type": "password",
+            "name": "pass",
+            "id": "pass",
+            "autocomplete": "off",
+            "labelText": "Password *",
+            "maxLength": 20
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator B: blind labeling from screenshots only; selectors filled afterwards from a live field snapshot where available; roles, status and pageKind unchanged. Fields whose selector could not be resolved carry the placeholder selector 'unresolved:<role>'."
 }

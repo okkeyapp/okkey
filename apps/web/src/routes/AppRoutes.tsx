@@ -1,13 +1,11 @@
 import workspaceTenancyModule from "@okkey-enterprise/workspace-tenancy";
 import legalModule from "@okkey-enterprise/legal";
-import passwordMonitoringModule from "@okkey-enterprise/monitoring";
 import InviteLandingPage from "../pages/invite/InviteLandingPage";
 import { cn, minHAppClassName, Spinner } from "@okkey/ui";
 import { type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { useAuthVault } from "../auth/AuthVaultContext";
-import { visiblePasswordMonitoringPath } from "../monitoring-features/nav";
 import { hasExtensionAuthPending } from "../auth/extensionAuthPendingStorage";
 import AccountRestorePage from "../pages/account/AccountRestorePage";
 import DevicePendingPage from "../pages/account/DevicePendingPage";
@@ -46,6 +44,7 @@ import ToolsIndexRedirect from "../pages/workspace/ToolsIndexRedirect";
 import WorkspacesPage from "../pages/workspaces/WorkspacesPage";
 import ProtectedVaultLayout from "../auth/ProtectedVaultLayout";
 import WorkspaceRoutesLayout from "../workspace/WorkspaceRoutesLayout";
+import { useWebPlanEntitlementsRevision } from "../workspace/useWebPlanEntitlementsRevision";
 import PublicCapsulePage from "../pages/capsules/PublicCapsulePage";
 import {
   ACCOUNT_DEVICE_PENDING_PATH,
@@ -67,6 +66,7 @@ import {
   INVITE_PATH_PATTERN,
   ITEMS_PATH,
   LEGACY_WORKSPACE_DETAIL_PATH_PATTERN,
+  MONITORING_PATH,
   PRIVACY_POLICY_LEGACY_PATH,
   PRIVACY_POLICY_PATH,
   ROOT_PATH,
@@ -124,7 +124,9 @@ function LegacyNavigate({ to }: { to: string }) {
 }
 
 export default function AppRoutes() {
-  const monitoringRoutePath = visiblePasswordMonitoringPath(passwordMonitoringModule.monitoringPath);
+  // Re-render the route tree when `/public/features` entitlements change so
+  // optional module getters can mount routes without a full reload.
+  useWebPlanEntitlementsRevision();
   return (
     <Routes>
       <Route path={ROOT_PATH} element={<RootRedirect />} />
@@ -220,9 +222,7 @@ export default function AppRoutes() {
         <Route element={<WorkspaceRoutesLayout />}>
           <Route path={ITEMS_PATH} element={<WorkspaceSectionPage />} />
           <Route path={CAPSULES_PATH} element={<WorkspaceSectionPage />} />
-          {monitoringRoutePath ? (
-            <Route path={monitoringRoutePath} element={<WorkspaceSectionPage />} />
-          ) : null}
+          <Route path={MONITORING_PATH} element={<WorkspaceSectionPage />} />
           <Route path={TOOLS_PATH} element={<ToolsIndexRedirect />} />
           <Route path={`${TOOLS_PATH}/:sectionSlug`} element={<WorkspaceSectionPage />} />
           <Route path={SETTINGS_PATH} element={<SettingsIndexRedirect />} />

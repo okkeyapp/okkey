@@ -1,9 +1,11 @@
 import type { QueryExecutor } from "../storage/postgres.ts";
-import { SystemUpdateError } from "./errors.ts";
+import { licenseKeyMissingError, SystemUpdateError } from "./errors.ts";
 import { downloadSignedPackage, fetchUpdateFeed, type FeedFetch } from "./feed.ts";
 import { createUpdateFeedCache } from "./feed-cache.ts";
 import {
-  readRegistryCredentials,
+  readRegistryAccessHint,
+  readRegistryAuth,
+  type RegistryAccessHint,
   type RegistryPullCredentials,
   type SignedOfflinePackage,
   type UpdateComponent,
@@ -30,7 +32,8 @@ export type ComponentCheckError =
   | "FEED_UNAUTHORIZED"
   | "FEED_REDIRECT_FORBIDDEN"
   | "FEED_TOO_MANY_REDIRECTS"
-  | "LICENSE_EXPIRED";
+  | "LICENSE_EXPIRED"
+  | "LICENSE_KEY_MISSING";
 
 const COMPONENT_CHECK_ERRORS = new Set<string>([
   "FEED_FETCH_FAILED",
@@ -39,6 +42,7 @@ const COMPONENT_CHECK_ERRORS = new Set<string>([
   "FEED_REDIRECT_FORBIDDEN",
   "FEED_TOO_MANY_REDIRECTS",
   "LICENSE_EXPIRED",
+  "LICENSE_KEY_MISSING",
 ]);
 
 /** One component in the system-update popup. A check failure stays on this row. */
@@ -79,7 +83,8 @@ export type SystemUpdateStatus = {
   enterpriseLicenseLapsed: boolean;
   /**
    * Combined offline archives are listed in the popup.
-   * True when POST /system/updates/apply accepts an okkey-offline-bundle document.
+   * True when POST /system/updates/apply accepts an okkey-offline-bundle document
+   * and POST /system/updates/apply-archive accepts a raw release zip.
    */
   offlineArchiveSupported: boolean;
 };
@@ -108,6 +113,8 @@ export type UpdateJob = {
   toVersion: string;
   errorCode?: string;
   errorMessage?: string;
+  /** Optional machine-readable stage when the job failed (e.g. replace, pull). */
+  errorStage?: string;
   /** Set for an offline bundle. Core is first. */
   components?: UpdateComponentResult[];
   /** Final scope and versions. Set when the job succeeds or ends as a partial bundle. */
@@ -117,8 +124,16 @@ export type UpdateJob = {
 export type UpdateAgentClient = {
   start(
     document: unknown,
-    options?: { registryCredentials?: RegistryPullCredentials },
+    options?: {
+      registryCredentials?: RegistryPullCredentials;
+      registryAccess?: RegistryAccessHint;
+    },
   ): Promise<UpdateJob>;
+  /**
+   * Start an apply from a raw offline release zip (air-gap / streaming path).
+   * Optional: agents that only support JSON documents may omit this.
+   */
+  startArchive?(archive: Buffer | { path: string }): Promise<UpdateJob>;
   get(jobId: string): Promise<UpdateJob | null>;
 };
 
@@ -244,10 +259,34 @@ export function createSystemUpdateService(options: SystemUpdateServiceOptions) {
         throw new SystemUpdateError(403, "NOT_ADMIN", "Only a workspace owner can apply updates");
       }
       const resolved = await resolveApplyDocument(input, options, fetchImpl);
-      return options.agent.start(
-        resolved.document,
-        resolved.registryCredentials ? { registryCredentials: resolved.registryCredentials } : undefined,
-      );
+      const startOptions =
+        resolved.registryCredentials || resolved.registryAccess
+          ? {
+              ...(resolved.registryCredentials
+                ? { registryCredentials: resolved.registryCredentials }
+                : {}),
+              ...(resolved.registryAccess ? { registryAccess: resolved.registryAccess } : {}),
+            }
+          : undefined;
+      return options.agent.start(resolved.document, startOptions);
+    },
+
+    /**
+     * Apply a streamed offline release archive (raw zip bytes or staged file path).
+     * Forwards the archive to the update agent without base64 JSON wrapping.
+     */
+    async applyArchive(userId: string, archive: Buffer | { path: string }): Promise<UpdateJob> {
+      if (!(await isAdmin(userId))) {
+        throw new SystemUpdateError(403, "NOT_ADMIN", "Only a workspace owner can apply updates");
+      }
+      if (typeof options.agent.startArchive !== "function") {
+        throw new SystemUpdateError(
+          503,
+          "UPDATE_AGENT_UNAVAILABLE",
+          "The update agent does not support offline archive upload. Nothing was applied",
+        );
+      }
+      return options.agent.startArchive(archive);
     },
 
     async job(jobId: string): Promise<UpdateJob | null> {
@@ -297,6 +336,22 @@ export function buildFeedRequestHeaders(
     return undefined;
   }
   return { "X-Okkey-License-Key": licenseKey };
+}
+
+/**
+ * Fail closed before contacting the configured enterprise license feed when
+ * `OKKEY_LICENSE_KEY` is unset. Avoids a misleading FEED_UNAUTHORIZED (502)
+ * from an anonymous request that the license host rejects.
+ */
+export function assertEnterpriseFeedLicenseKey(
+  options: Pick<SystemUpdateServiceOptions, "enterpriseFeedUrl" | "enterpriseLicenseKey">,
+): void {
+  if ((options.enterpriseFeedUrl ?? "").trim() === "") {
+    return;
+  }
+  if ((options.enterpriseLicenseKey ?? "").trim() === "") {
+    throw licenseKeyMissingError();
+  }
 }
 
 function licenseHostOrigin(enterpriseFeedUrl: string): string | null {
@@ -360,6 +415,9 @@ async function readFeed(
     return { component, configured, document: null, error: null };
   }
   try {
+    if (component === "enterprise") {
+      assertEnterpriseFeedLicenseKey(options);
+    }
     const headers = buildFeedRequestHeaders(feedUrl, options);
     const document = await load(feedUrl, headers);
     return { component, configured: true, document, error: null };
@@ -502,19 +560,30 @@ async function resolveApplyDocument(
   input: { source: "feed" | "file"; component?: UpdateComponent; document?: unknown },
   options: SystemUpdateServiceOptions,
   fetchImpl: FeedFetch,
-): Promise<{ document: unknown; registryCredentials?: RegistryPullCredentials }> {
+): Promise<{
+  document: unknown;
+  registryCredentials?: RegistryPullCredentials;
+  registryAccess?: RegistryAccessHint;
+}> {
   if (input.source === "file") {
     if (!input.document || typeof input.document !== "object" || Array.isArray(input.document)) {
       throw new SystemUpdateError(400, "PACKAGE_INVALID", "A package file is required");
     }
     const record = { ...(input.document as Record<string, unknown>) };
-    const registryCredentials = readRegistryCredentials(record.registryCredentials, "PACKAGE_INVALID");
+    const registryAuth = readRegistryAuth(record.registryCredentials, "PACKAGE_INVALID");
     delete record.registryCredentials;
+    const registryAccess =
+      readRegistryAccessHint(record.registryAccess, "PACKAGE_INVALID") ?? registryAuth.access;
+    delete record.registryAccess;
     const document = record as SignedOfflinePackage;
     if (document.payload?.component !== "enterprise") {
       return { document };
     }
-    return { document, registryCredentials };
+    return {
+      document,
+      registryCredentials: registryAuth.credentials,
+      registryAccess,
+    };
   }
   if (input.component !== "okkey" && input.component !== "enterprise") {
     throw new SystemUpdateError(400, "PACKAGE_INVALID", "A package component is required");
@@ -526,6 +595,9 @@ async function resolveApplyDocument(
       "FEED_UNAVAILABLE",
       "No update feed is configured. Select an offline package file.",
     );
+  }
+  if (input.component === "enterprise") {
+    assertEnterpriseFeedLicenseKey(options);
   }
   const feedHeaders = buildFeedRequestHeaders(feedUrl, options);
   const feed = await fetchUpdateFeed(feedUrl, options.isolated, fetchImpl, feedHeaders);
@@ -542,9 +614,12 @@ async function resolveApplyDocument(
     fetchImpl,
     packageHeaders,
   );
-  const registryCredentials =
-    input.component === "enterprise" ? (match.registryCredentials ?? feed.registryCredentials) : undefined;
-  return { document, registryCredentials };
+  if (input.component !== "enterprise") {
+    return { document };
+  }
+  const registryCredentials = match.registryCredentials ?? feed.registryCredentials;
+  const registryAccess = match.registryAccess ?? feed.registryAccess;
+  return { document, registryCredentials, registryAccess };
 }
 
 function feedUrlForComponent(

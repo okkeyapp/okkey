@@ -223,6 +223,8 @@ test("buildPluginConfig allowlists only non-secret fields", () => {
     "enterpriseModulesEnabled",
     "enterpriseLicenseVerified",
     "enterpriseLicenseLapsed",
+    "enterpriseLicenseExpiresAt",
+    "enterpriseLicenseBuildPastUpdatesUntil",
     "publicAppBaseUrl",
     "defaultEmailLocale",
     "trustedProxyHops",

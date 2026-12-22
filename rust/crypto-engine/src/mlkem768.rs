@@ -61,6 +61,18 @@ pub fn decapsulate_shared_secret(decapsulation_key: &[u8], ciphertext: &[u8]) ->
     .map_err(|_| "mlkem768 decapsulation failed".to_string())
 }
 
+/// Recover the encapsulation key encoded inside an ML-KEM-768 decapsulation key.
+pub fn encapsulation_key_from_decapsulation_key(decapsulation_key: &[u8]) -> Result<Vec<u8>, String> {
+  if decapsulation_key.len() != DECAPSULATION_KEY_LEN {
+    return Err("invalid mlkem768 decapsulation key length".into());
+  }
+  let encoded_key: Encoded<<MlKem768 as KemCore>::DecapsulationKey> = decapsulation_key
+    .try_into()
+    .map_err(|_| "invalid mlkem768 decapsulation key bytes".to_string())?;
+  let key = <MlKem768 as KemCore>::DecapsulationKey::from_bytes(&encoded_key);
+  Ok(key.encapsulation_key().as_bytes().to_vec())
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -80,5 +92,12 @@ mod tests {
     assert_eq!(ss_send, ss_recv);
     assert_eq!(ct.len(), CIPHERTEXT_LEN);
     assert_eq!(ss_send.len(), SHARED_SECRET_LEN);
+  }
+
+  #[test]
+  fn encapsulation_key_roundtrips_from_decapsulation_key() {
+    let (dk, ek) = generate_keypair();
+    let recovered = encapsulation_key_from_decapsulation_key(&dk).expect("ek from dk");
+    assert_eq!(recovered, ek);
   }
 }

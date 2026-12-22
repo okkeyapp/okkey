@@ -1,3 +1,5 @@
+import { getRuntimeDeviceChannel } from "../runtime/okkeyRuntime";
+
 /** Re-export shared device environment helpers (source of truth: `@okkey/ui`). */
 export {
   buildDefaultDeviceName,
@@ -15,3 +17,36 @@ export {
   type ParseBrowserEnvironmentOptions,
   type ParsedBrowserEnvironment,
 } from "@okkey/ui";
+
+import {
+  parseBrowserEnvironment,
+  type ParseBrowserEnvironmentOptions,
+  type ParsedBrowserEnvironment,
+} from "@okkey/ui";
+
+/**
+ * Parse UA with optional runtime channel (desktop webview injects Desktop).
+ * Prefer this over bare `parseBrowserEnvironment` in app code paths.
+ */
+export function parseClientBrowserEnvironment(
+  userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "",
+  options: ParseBrowserEnvironmentOptions = {},
+): ParsedBrowserEnvironment {
+  const channel = options.channel ?? getRuntimeDeviceChannel();
+  return parseBrowserEnvironment(userAgent, channel ? { ...options, channel } : options);
+}
+
+/** `app_version` field for device registration / bootstrap. */
+export function clientAppVersion(): string {
+  const channel = getRuntimeDeviceChannel();
+  if (channel === "Desktop") {
+    return "desktop";
+  }
+  if (channel === "Extension") {
+    return "extension";
+  }
+  if (channel === "Mobile") {
+    return "mobile";
+  }
+  return "web";
+}

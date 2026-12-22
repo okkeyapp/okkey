@@ -1,11 +1,30 @@
 {
   "schemaVersion": 1,
   "pageId": "x.com__dcabe2a5",
-  "url": "https://x.com/i/flow/login",
+  "url": "https://x.com/i/jf/onboarding/web?mode=login",
   "lang": "EN",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "HTTP 403"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#jf-input-username_or_email",
+          "role": "username",
+          "hints": {
+            "type": "text",
+            "name": "username_or_email",
+            "id": "jf-input-username_or_email",
+            "autocomplete": "username webauthn",
+            "labelText": "Email or usernameEmail or username",
+            "inputMode": "text"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

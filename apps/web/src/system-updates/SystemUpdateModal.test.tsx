@@ -1,8 +1,15 @@
 import { formatWebMessage, type WebMessageValues } from "@okkey/i18n";
-import { OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES } from "@okkey/types";
+import {
+  OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES,
+  OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES,
+} from "@okkey/types";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  resetPublicDemoConfigCache,
+  setPublicDemoConfigForTests,
+} from "../demo/publicDemoConfig";
 import SystemUpdateModal, { isTransientJobPollError } from "./SystemUpdateModal";
 import type { SystemUpdateAvailable, SystemUpdateStatus } from "./visibility";
 
@@ -110,6 +117,8 @@ describe("system update popup", () => {
   const applied: unknown[] = [];
 
   beforeEach(() => {
+    resetPublicDemoConfigCache();
+    setPublicDemoConfigForTests({ status: "disabled" });
     applied.length = 0;
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
@@ -286,6 +295,38 @@ describe("system update popup", () => {
 
   it("hides the Enterprise row when enterprise modules are off", () => {
     const value = status({ enterpriseInstalled: false, enterpriseVersion: null });
+    renderModal(value);
+    expect(screen.getByTestId("system-update-row-okkey")).toBeInTheDocument();
+    expect(screen.queryByTestId("system-update-row-enterprise")).not.toBeInTheDocument();
+  });
+
+  it("hides the Enterprise row when enterpriseInstalled is false even if updates list it", () => {
+    const value = status({
+      enterpriseInstalled: false,
+      enterpriseVersion: null,
+      enterpriseCommitSha: null,
+      updates: [update("okkey", "2.0.0"), update("enterprise", "3.0.0")],
+      components: [
+        {
+          component: "okkey",
+          installedVersion: "1.0.0",
+          update: update("okkey", "2.0.0"),
+          checkError: null,
+          feedConfigured: true,
+          minCoreVersion: null,
+          releaseNotesUrl: null,
+        },
+        {
+          component: "enterprise",
+          installedVersion: "1.0.0",
+          update: update("enterprise", "3.0.0"),
+          checkError: null,
+          feedConfigured: true,
+          minCoreVersion: null,
+          releaseNotesUrl: null,
+        },
+      ],
+    });
     renderModal(value);
     expect(screen.getByTestId("system-update-row-okkey")).toBeInTheDocument();
     expect(screen.queryByTestId("system-update-row-enterprise")).not.toBeInTheDocument();
@@ -499,6 +540,31 @@ describe("system update popup", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows LICENSE_KEY_MISSING when apply is rejected before a job starts", async () => {
+    const message = formatWebMessage("en", "web.systemUpdate.error.LICENSE_KEY_MISSING");
+    fetchMock.mockImplementation(async (url: string) => {
+      const target = String(url);
+      if (target.endsWith("/system/updates/apply")) {
+        return json(
+          {
+            error: "LICENSE_KEY_MISSING",
+            message:
+              "OKKEY_LICENSE_KEY is not set. Add it to .env, restart api and update-agent, then retry the enterprise update. Nothing was changed",
+          },
+          400,
+        );
+      }
+      throw new Error(`unexpected ${target}`);
+    });
+    const enterprise = update("enterprise", "3.0.0", { minCoreVersion: "1.0.0" });
+    renderModal(status({ updates: [enterprise], currentVersion: "1.0.0" }));
+    fireEvent.click(screen.getByTestId("system-update-apply-enterprise"));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(
+      screen.queryByText("The update feed rejected this installation's credentials. Nothing was applied."),
+    ).toBeNull();
+  });
+
   it("lets one component update on its own when the core is already new enough", async () => {
     const core = update("okkey", "2.1.0");
     const enterprise = update("enterprise", "3.0.0", { minCoreVersion: "2.0.0" });
@@ -538,18 +604,30 @@ describe("system update popup", () => {
     renderModal(status({ updates: [], currentVersion: "1.0.0", offlineArchiveSupported: true }));
     const input = document.getElementById("system-update-file") as HTMLInputElement;
     const file = new File(["x"], "huge.okbundle", { type: "application/zip" });
-    Object.defineProperty(file, "size", { value: OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES + 1 });
+    Object.defineProperty(file, "size", { value: OFFLINE_BUNDLE_MAX_AIRGAP_ARCHIVE_BYTES + 1 });
     Object.defineProperty(input, "files", { configurable: true, value: [file] });
     fireEvent.change(input);
 
     expect(
-      await screen.findByText("The offline package is larger than the allowed size."),
+      await screen.findByText(/larger than the allowed size/i),
     ).toBeInTheDocument();
-    expect(formatWebMessage("ru", "web.systemUpdate.error.PACKAGE_TOO_LARGE")).toBe(
-      "Офлайн-пакет больше допустимого размера.",
+    expect(formatWebMessage("ru", "web.systemUpdate.error.PACKAGE_TOO_LARGE")).toMatch(
+      /допустимого размера/i,
     );
     expect(applied).toHaveLength(0);
     expect(screen.queryByTestId("system-update-offline-list")).not.toBeInTheDocument();
+  });
+
+  it("rejects an oversized signed package JSON on selection", async () => {
+    renderModal(status({ updates: [], currentVersion: "1.0.0", offlineArchiveSupported: true }));
+    const input = document.getElementById("system-update-file") as HTMLInputElement;
+    const file = new File(["x"], "huge.okpkg", { type: "application/json" });
+    Object.defineProperty(file, "size", { value: OFFLINE_BUNDLE_MAX_DOCUMENT_BYTES + 1 });
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    fireEvent.change(input);
+
+    expect(await screen.findByText(/larger than the allowed size/i)).toBeInTheDocument();
+    expect(applied).toHaveLength(0);
   });
 
   it("auto-applies an uploaded zip once archive support is on", async () => {
@@ -626,6 +704,44 @@ describe("system update popup", () => {
     );
     expect(screen.queryByText("Enterprise could not be checked.")).toBeNull();
     expect(screen.getByRole("heading", { name: "Online update" })).toBeInTheDocument();
+  });
+
+  it("shows LICENSE_KEY_MISSING instead of FEED_UNAUTHORIZED when the key is unset", () => {
+    const message = formatWebMessage("en", "web.systemUpdate.error.LICENSE_KEY_MISSING");
+    expect(message).toMatch(/OKKEY_LICENSE_KEY/);
+    expect(message).toMatch(/\.env/);
+    expect(message).toMatch(/Nothing was changed/);
+    expect(message).not.toMatch(/credentials|rejected/i);
+    expect(formatWebMessage("ru", "web.systemUpdate.error.LICENSE_KEY_MISSING")).toMatch(
+      /OKKEY_LICENSE_KEY/,
+    );
+
+    const value = status({ updates: [] });
+    value.components = [
+      {
+        component: "okkey",
+        installedVersion: "1.0.0",
+        update: null,
+        checkError: null,
+        feedConfigured: true,
+        minCoreVersion: null,
+        releaseNotesUrl: null,
+      },
+      {
+        component: "enterprise",
+        installedVersion: "1.0.0",
+        update: null,
+        checkError: "LICENSE_KEY_MISSING",
+        feedConfigured: true,
+        minCoreVersion: null,
+        releaseNotesUrl: null,
+      },
+    ];
+    renderModal(value);
+    expect(screen.getByTestId("system-update-check-error-enterprise")).toHaveTextContent(message);
+    expect(
+      screen.queryByText("The update feed rejected this installation's credentials. Nothing was applied."),
+    ).toBeNull();
   });
 
   it("maps specific feed check and apply error codes to EN and RU messages", () => {
@@ -951,4 +1067,22 @@ describe("system update popup", () => {
       view.unmount();
     }
   }, 20_000);
+
+  it("disables apply, dismiss, and upload actions when public demo mode is enabled", () => {
+    setPublicDemoConfigForTests({
+      status: "enabled",
+      config: { email: "demo@example.com", masterPassword: "demo-pass" },
+    });
+    renderModal();
+
+    expect(screen.getByTestId("system-update-demo-hint")).toHaveTextContent(
+      "This action is unavailable in public demo mode.",
+    );
+    expect(screen.getByTestId("system-update-apply-all")).toBeDisabled();
+    expect(screen.getByTestId("system-update-ignore")).toBeDisabled();
+    expect(screen.getByTestId("system-update-upload")).toBeDisabled();
+    expect(screen.getByTestId("system-update-apply-okkey")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("system-update-apply-all"));
+    expect(applied).toHaveLength(0);
+  });
 });

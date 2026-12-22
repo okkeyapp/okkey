@@ -138,7 +138,7 @@ function MarkdownCodeBlock({
   return (
     <div
       className={cn(
-        "relative my-1 w-full max-w-full rounded-md",
+        "relative my-3 w-full max-w-full rounded-md first:mt-0 last:mb-0",
         surface === "additional" ? "bg-background" : "bg-muted",
       )}
     >
@@ -348,19 +348,20 @@ export function splitHtmlByPreBlocks(html: string): HtmlSegment[] {
 function previewProseClassName(surface: MarkdownHtmlPreviewSurface): string {
   return cn(
     "min-w-0 text-sm leading-5 text-foreground",
-    "[&_p]:my-1 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0",
+    "[&_p]:my-2",
     "[&_p:empty]:min-h-5",
-    "[&_h1]:mb-1 [&_h1]:mt-2 [&_h1]:text-[20px] [&_h1]:font-semibold [&_h1]:leading-6",
-    "[&_h2]:mb-1 [&_h2]:mt-2 [&_h2]:text-[17px] [&_h2]:font-semibold [&_h2]:leading-[22px]",
-    "[&_h3]:mb-1 [&_h3]:mt-2 [&_h3]:text-[15px] [&_h3]:font-semibold [&_h3]:leading-5",
-    "[&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5",
-    "[&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5",
-    "[&_li]:my-0.5",
-    "[&_blockquote]:my-1 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground",
+    "[&_h1]:mb-2 [&_h1]:mt-5 [&_h1]:text-[20px] [&_h1]:font-semibold [&_h1]:leading-6",
+    "[&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-[17px] [&_h2]:font-semibold [&_h2]:leading-[22px]",
+    "[&_h3]:mb-1.5 [&_h3]:mt-4 [&_h3]:text-[15px] [&_h3]:font-semibold [&_h3]:leading-5",
+    "[&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5",
+    "[&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5",
+    "[&_li]:my-1 [&_li_p]:my-0",
+    "[&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground",
     "[&_code]:rounded [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs",
     surface === "additional" ? "[&_code]:bg-background" : "[&_code]:bg-muted",
     "[&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2",
     "[&_mark]:rounded-sm [&_mark]:bg-primary [&_mark]:px-0.5 [&_mark]:text-primary-foreground",
+    "[&>:first-child]:mt-0 [&>:last-child]:mb-0",
     "[&_u]:underline",
   );
 }

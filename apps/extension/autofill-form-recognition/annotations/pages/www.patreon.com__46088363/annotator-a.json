@@ -1,11 +1,30 @@
 {
   "schemaVersion": 1,
   "pageId": "www.patreon.com__46088363",
-  "url": "https://www.patreon.com/",
+  "url": "https://www.patreon.com/login",
   "lang": "EN",
   "annotator": "A",
-  "status": "uncapturable",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "#_R_qcklujabsdqbtb_",
+          "role": "username",
+          "hints": {
+            "type": "email",
+            "name": "email",
+            "id": "_R_qcklujabsdqbtb_",
+            "autocomplete": "email",
+            "placeholder": "Email",
+            "labelText": "Email * Email *"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "pageId": "account.adobe.com__d1e34424",
-  "url": "https://auth.services.adobe.com/en_US/index.html",
+  "url": "https://auth.services.adobe.com/en_US/index.html#/",
   "lang": "EN",
   "annotator": "A",
   "status": "annotated",
@@ -25,5 +25,5 @@
       ]
     }
   ],
-  "notes": "Annotator A drafted from HTML5/semantic rules on captured DOM (independent of classifier)."
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

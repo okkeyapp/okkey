@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "properties": {
+    "ServerUrl": {
+      "title": "Okkey server URL",
+      "description": "Preset web base URL for the Okkey server (origin). Applied from enterprise policy via chrome.storage.managed.",
+      "type": "string"
+    },
+    "DenyExternalServerUrls": {
+      "title": "Deny external server URLs",
+      "description": "When true, the extension refuses to save or use any server URL other than ServerUrl, and never offers or falls back to the SaaS host.",
+      "type": "boolean"
+    }
+  }
+}

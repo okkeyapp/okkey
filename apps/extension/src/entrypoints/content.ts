@@ -50,6 +50,8 @@ import {
   isCurrentPasswordField,
   isSaveOfferFormType,
   isUsernameGeneratorField,
+  resolveAutofillQueryFormType,
+  shouldAutoExpandRegisterPasswordGenerator,
   shouldOpenPasswordGenerator,
   type AutofillFormType,
 } from "../lib/autofillFormDetect";
@@ -73,7 +75,6 @@ import {
 } from "../lib/autofillSaveUrls";
 import {
   applyPageLocaleAddressFormat,
-  assertSameOriginFillAllowed,
   captureLoginCredentials,
   classifyAutofillInput,
   suggestionFieldKindsForFocus,
@@ -83,10 +84,13 @@ import {
   fillInputValue,
   fillLoginFormAndMaybeSubmit,
   findLoginFields,
+  isDomHtmlInputElement,
   isVisibleFillableElement,
   resolveAutofillAnchorInput,
+  resolveAutofillFillRoot,
   resolveAutofillKindForElement,
   resolvePageAddressLocale,
+  shouldContinueMultiStepFillOnFocus,
   submitLoginFormIfReady,
   watchAndFillAutofillValues,
 } from "../lib/loginFormFields";
@@ -164,8 +168,8 @@ function msg(
 /** Overlay copy via web i18n; English literals are emergency fallbacks only. */
 function overlayStrings(locale: WebLocale) {
   return {
-    unlockCta: msg(locale, "extension.autofill.unlockCta", "Unlock Okkey"),
-    unlockTooltip: msg(locale, "extension.autofill.unlockTooltip", "Unlock Okkey"),
+    unlockCta: msg(locale, "extension.autofill.unlockCta", "Unlock"),
+    unlockTooltip: msg(locale, "extension.autofill.unlockTooltip", "Vault locked"),
     saveTitle: msg(locale, "extension.autofill.saveTitle", "Save this login?"),
     updateTitle: msg(locale, "extension.autofill.updateTitle", "Update account"),
     saveBody: msg(
@@ -183,7 +187,7 @@ function overlayStrings(locale: WebLocale) {
     saveUnlockBody: msg(
       locale,
       "extension.autofill.saveUnlockBody",
-      "To save this login, unlock Okkey first.",
+      "Unlock the vault to save the login",
     ),
     updateUnlockBody: msg(
       locale,
@@ -280,12 +284,14 @@ async function queryMatches(
 async function fillItem(
   itemId: string,
   fillOverrides?: Record<string, string>,
+  options?: { otpOnly?: boolean },
 ): Promise<AutofillFillResponse> {
   return browser.runtime.sendMessage({
     type: AUTOFILL_MSG.fill,
     itemId,
     pageUrl: pageUrl(),
     ...(fillOverrides && Object.keys(fillOverrides).length > 0 ? { fillOverrides } : {}),
+    ...(options?.otpOnly ? { otpOnly: true } : {}),
   });
 }
 
@@ -404,10 +410,10 @@ export default defineContentScript({
     function eventComposedInputTarget(event: Event): HTMLInputElement | null {
       const path = typeof event.composedPath === "function" ? event.composedPath() : [];
       const first = path[0];
-      if (first instanceof HTMLInputElement) {
+      if (isDomHtmlInputElement(first)) {
         return first;
       }
-      return event.target instanceof HTMLInputElement ? event.target : null;
+      return isDomHtmlInputElement(event.target) ? event.target : null;
     }
 
     function isDeepFocusedInput(input: HTMLInputElement): boolean {
@@ -574,19 +580,15 @@ export default defineContentScript({
     }
 
     /**
-     * Like isVisibleFillableElement, but ignores readOnly — suppressNativeAutocomplete
-     * briefly sets readOnly on focus, which must not abort generator / overlay paint.
+     * Full visibility gate (opacity / off-screen / aria-hidden / zero-size), but
+     * ignores readOnly — suppressNativeAutocomplete briefly sets readOnly on focus.
      */
     function isPageVisibleAutofillInput(el: HTMLInputElement): boolean {
-      if (el.disabled) {
-        return false;
-      }
-      const style = el.ownerDocument.defaultView?.getComputedStyle(el);
-      if (style && (style.visibility === "hidden" || style.display === "none")) {
-        return false;
-      }
-      return el.getClientRects().length > 0;
+      return isVisibleFillableElement(el, { allowReadonly: true });
     }
+
+    /** Last focusin that activated autofill — used to gate multi-step auto-continue. */
+    let lastAutofillFocusTrusted = false;
 
     /** True when focus landed on the page shell (body/main) after dialog teardown. */
     function isNonFieldFocusTarget(el: Element | null): boolean {
@@ -603,7 +605,7 @@ export default defineContentScript({
     /** Pierce open shadow roots — autofocus may land inside a custom element. */
     function deepActiveElement(root: Document | ShadowRoot = document): Element | null {
       let active: Element | null = root.activeElement;
-      while (active instanceof Element) {
+      while (active && active.nodeType === 1) {
         const shadow = "shadowRoot" in active ? (active as HTMLElement).shadowRoot : null;
         if (shadow?.activeElement) {
           active = shadow.activeElement;
@@ -688,6 +690,8 @@ export default defineContentScript({
       if (!input) {
         return;
       }
+      // MutationObserver / unlock re-bind is not a user focus gesture.
+      lastAutofillFocusTrusted = false;
       activateAutofillForInput(input);
     }
 
@@ -715,6 +719,14 @@ export default defineContentScript({
           hints,
           findLoginFields(input.ownerDocument).password.map((el) => collectInputHints(el)),
         );
+      // Keep the page token for later classify/fill (overlay click runs after we set off).
+      const originalAc = suppressedFields.get(input)?.autocomplete?.trim();
+      if (originalAc && originalAc !== "on" && originalAc !== "off") {
+        input.setAttribute("data-okkey-autocomplete", originalAc);
+      } else if (kind && kind !== "password" && kind !== "otp") {
+        // Fallback when the page had no autocomplete: still remember the resolved kind token.
+        input.setAttribute("data-okkey-autocomplete", kind);
+      }
       if (isCurrentPassword) {
         // Keep current-password so generators / heuristics still see the login role.
         input.setAttribute("autocomplete", "current-password");
@@ -767,6 +779,7 @@ export default defineContentScript({
           input.setAttribute("autocomplete", orig.autocomplete);
         }
         input.readOnly = orig.readonly;
+        input.removeAttribute("data-okkey-autocomplete");
         input.removeAttribute("data-lpignore");
         input.removeAttribute("data-1p-ignore");
         input.removeAttribute("data-bwignore");
@@ -2840,6 +2853,21 @@ export default defineContentScript({
       }
     }
 
+    /**
+     * Vault query form type: current-password on change-password/register maps to
+     * `login` so saved logins are offered (generators stay on new/confirm).
+     */
+    function resolveQueryFormType(
+      formType: AutofillFormType,
+      focused?: HTMLInputElement | null,
+    ): AutofillFormType {
+      try {
+        return resolveAutofillQueryFormType(formType, focused);
+      } catch {
+        return formType;
+      }
+    }
+
     function isRegisterUsernameField(
       input: HTMLInputElement,
       formType: AutofillFormType,
@@ -2949,7 +2977,10 @@ export default defineContentScript({
       const queryGen = ++overlayQueryGeneration;
       let response: AutofillQueryResponse;
       try {
-        response = await queryMatches(fieldKindsForQuery(activeInput), formType);
+        response = await queryMatches(
+          fieldKindsForQuery(activeInput),
+          resolveQueryFormType(formType, activeInput),
+        );
       } catch {
         return;
       }
@@ -3011,11 +3042,28 @@ export default defineContentScript({
         hideOverlay();
         return;
       }
-      // Register password/username generators must open even after a personal_data fill
+      // Register password generators must open even after a personal_data fill
       // (suggestionsListSuppressed only blocks vault suggestion lists, not generators).
-      if (maybeOpenRegisterGenerator(input, formType)) {
-        toggleVaultStatus = "ready";
-        return;
+      // Empty field → auto-expand; non-empty (typed or after insert) → toggle only.
+      // Manual toggle click still opens via onToggleClick → maybeOpenRegisterGenerator.
+      if (shouldAutoExpandRegisterPasswordGenerator(input.value)) {
+        if (maybeOpenRegisterGenerator(input, formType)) {
+          toggleVaultStatus = "ready";
+          return;
+        }
+      } else {
+        const kind = resolveAutofillKindForElement(
+          input,
+          `${location.pathname}${location.search}`,
+        );
+        if (kind !== "otp" && shouldOpenPasswordGenerator(formType, kind, input)) {
+          toggleVaultStatus = "ready";
+          listOpen = false;
+          overlayMode = "hidden";
+          generatorState = null;
+          await paintOverlay({ showToggleOnly: true });
+          return;
+        }
       }
       // After Okkey fill: keep the toggle, do not auto-open the list until clear/toggle.
       if (suggestionsListSuppressed()) {
@@ -3028,7 +3076,10 @@ export default defineContentScript({
       const queryGen = ++overlayQueryGeneration;
       let response: AutofillQueryResponse;
       try {
-        response = await queryMatches(fieldKindsForQuery(input), formType);
+        response = await queryMatches(
+          fieldKindsForQuery(input),
+          resolveQueryFormType(formType, input),
+        );
       } catch {
         // Do not repaint if focus left for Select / datepicker while the query failed.
         if (
@@ -3081,6 +3132,27 @@ export default defineContentScript({
         return;
       }
       cachedSuggestions = response.suggestions;
+      // Multi-step continuation: prior same-origin user gesture preferred this item.
+      // Only on a visibly fillable field with a trusted focus (SPA step-2 uses the
+      // MutationObserver watcher instead of programmatic focus).
+      const preferred = cachedSuggestions.find((row) => row.preferredForMultiStep);
+      const focusedKindForContinue = resolveAutofillKindForElement(
+        input,
+        `${location.pathname}${location.search}`,
+      );
+      if (
+        preferred &&
+        input.value.trim().length === 0 &&
+        (focusedKindForContinue === "password" || focusedKindForContinue === "otp") &&
+        shouldContinueMultiStepFillOnFocus(input, {
+          focusTrusted: lastAutofillFocusTrusted,
+        })
+      ) {
+        void applyFillForItem(preferred.itemId, preferred.fillOverrides, {
+          requireVisibleTarget: true,
+        });
+        return;
+      }
       if (isRegisterUsernameField(input, formType)) {
         applyRegisterUsernameSuggestions(cachedSuggestions);
         toggleVaultStatus = "ready";
@@ -3391,7 +3463,12 @@ export default defineContentScript({
         fillLoginFormAndMaybeSubmit(
           document,
           { username: "", password: "", totp },
-          { onlyEmpty: true, forceFill: activeInput },
+          {
+            onlyEmpty: true,
+            forceFill: activeInput,
+            // Same document as the user-gesture fill; frame origin already matched.
+            credentialMatchedToFrameOrigin: true,
+          },
         );
         markFilledByOkkey();
         listOpen = false;
@@ -3410,15 +3487,80 @@ export default defineContentScript({
       }, 30_000);
     }
 
+    let multiStepObserver: MutationObserver | null = null;
+    let multiStepWatchItemId: string | null = null;
+
+    /**
+     * After a user-gesture fill on a username-only step, continue into a later
+     * password/OTP field on the same origin (SPA swap or next page in this frame).
+     */
+    function watchForMultiStepContinue(itemId: string): void {
+      multiStepObserver?.disconnect();
+      multiStepWatchItemId = itemId;
+      const tryContinue = () => {
+        if (multiStepWatchItemId !== itemId) {
+          return;
+        }
+        const fields = findLoginFields(document);
+        const emptyPassword = fields.password.find(
+          (el) => isVisibleFillableElement(el) && el.value.trim().length === 0,
+        );
+        const emptyOtp = fields.otp.find(
+          (el) => isVisibleFillableElement(el) && el.value.trim().length === 0,
+        );
+        const target = emptyPassword ?? emptyOtp;
+        if (!target) {
+          return;
+        }
+        multiStepObserver?.disconnect();
+        multiStepObserver = null;
+        multiStepWatchItemId = null;
+        activeInput = target;
+        void applyFillForItem(itemId, undefined, { requireVisibleTarget: true });
+      };
+      tryContinue();
+      multiStepObserver = new MutationObserver(() => tryContinue());
+      multiStepObserver.observe(document.documentElement, { childList: true, subtree: true });
+      setTimeout(() => {
+        if (multiStepWatchItemId === itemId) {
+          multiStepObserver?.disconnect();
+          multiStepObserver = null;
+          multiStepWatchItemId = null;
+        }
+      }, 60_000);
+    }
+
     async function applyFillForItem(
       itemId: string,
       fillOverrides?: Record<string, string>,
+      options?: { requireVisibleTarget?: boolean },
     ): Promise<void> {
-      // allFrames content script: never write into a foreign-origin iframe.
-      if (!assertSameOriginFillAllowed(window)) {
+      // Capture before await — blur / overlay paint must not drop the open-shadow ref.
+      const deepFocused = deepActiveElement();
+      const fillTarget =
+        activeInput && isPageConnected(activeInput)
+          ? activeInput
+          : isDomHtmlInputElement(deepFocused) && isPageConnected(deepFocused)
+            ? deepFocused
+            : null;
+      // Auto-continue paths must not fill when the anchor target is not visible
+      // (and must not fill sibling visible fields on that trigger either).
+      if (
+        options?.requireVisibleTarget &&
+        (!fillTarget || !isVisibleFillableElement(fillTarget, { allowReadonly: true }))
+      ) {
         return;
       }
-      const result = await fillItem(itemId, fillOverrides);
+      const focusedKind = fillTarget
+        ? resolveAutofillKindForElement(
+            fillTarget,
+            `${location.pathname}${location.search}`,
+          )
+        : null;
+      // Broker matches credentials to this frame's pageUrl (never the top page URL).
+      const result = await fillItem(itemId, fillOverrides, {
+        otpOnly: focusedKind === "otp",
+      });
       if (result.status !== "ok") {
         if (result.status === "locked") {
           void browser.runtime.sendMessage({ type: AUTOFILL_MSG.unlock });
@@ -3431,48 +3573,60 @@ export default defineContentScript({
       // Keep toggle on the filled field (do not hideOverlay).
       void paintOverlay({ showToggleOnly: true });
       // Focused field always overwrites; other form fields only when empty.
+      // Open shadow: fill inside the same shadow root the detector used (not light-DOM query).
+      const fillRoot = resolveAutofillFillRoot(fillTarget, document);
+      const passwordHints =
+        fillTarget && (fillTarget.type || "").toLowerCase() === "password"
+          ? findLoginFields(fillRoot).password.map((el) => collectInputHints(el))
+          : [];
+      const currentPasswordOnly = Boolean(
+        fillTarget &&
+          isCurrentPasswordField(collectInputHints(fillTarget), passwordHints),
+      );
       const fillOpts = {
         onlyEmpty: true as const,
-        forceFill: activeInput,
+        forceFill: fillTarget,
+        // Fill response already passed loginItemMatchesTab(frame pageUrl).
+        credentialMatchedToFrameOrigin: true as const,
+        ...(currentPasswordOnly ? { currentPasswordOnly: true as const } : {}),
       };
       const isLogin = !result.fill.categoryId || result.fill.categoryId === "login";
       if (isLogin) {
-        const focusedKind = activeInput
-          ? resolveAutofillKindForElement(
-              activeInput,
-              `${location.pathname}${location.search}`,
-            )
-          : null;
         // OTP / email one-time field: fill TOTP only — never vault password.
         if (focusedKind === "otp") {
           if (!result.fill.totp) {
             return;
           }
           fillLoginFormAndMaybeSubmit(
-            document,
+            fillRoot,
             { username: "", password: "", totp: result.fill.totp },
             fillOpts,
           );
           setTimeout(() => {
-            submitLoginFormIfReady(document);
+            submitLoginFormIfReady(fillRoot);
           }, 120);
           return;
         }
-        const outcome = fillLoginFormAndMaybeSubmit(document, result.fill, fillOpts);
+        const outcome = fillLoginFormAndMaybeSubmit(fillRoot, result.fill, fillOpts);
         if (outcome.submitted) {
           listOpen = false;
           overlayMode = "hidden";
           void paintOverlay({ showToggleOnly: true });
         }
+        const fieldsAfter = findLoginFields(fillRoot);
+        const visiblePasswords = fieldsAfter.password.filter((el) => isVisibleFillableElement(el));
+        const passwordFilled = visiblePasswords.some((el) => el.value.trim().length > 0);
         if (result.fill.totp) {
-          const fields = findLoginFields(document);
-          if (fields.otp.length === 0) {
+          if (fieldsAfter.otp.length === 0) {
             watchForOtp(itemId, result.fill.totp);
           } else {
             setTimeout(() => {
-              submitLoginFormIfReady(document);
+              submitLoginFormIfReady(fillRoot);
             }, 120);
           }
+        } else if (!passwordFilled && visiblePasswords.length === 0) {
+          // Username-only step: continue when a password field mounts on this origin.
+          watchForMultiStepContinue(itemId);
         }
         return;
       }
@@ -3500,7 +3654,7 @@ export default defineContentScript({
         stopCreditCardFillWatch?.();
         stopCreditCardFillWatch = watchAndFillAutofillValues(document, fillValues, {
           timeoutMs: 12_000,
-          kinds: ["cc-number", "cc-exp", "cc-csc", "cc-name"],
+          kinds: ["cc-number", "cc-exp", "cc-exp-month", "cc-exp-year", "cc-csc", "cc-name"],
         });
       }
     }
@@ -3763,6 +3917,9 @@ export default defineContentScript({
         }
         const target = eventComposedInputTarget(event);
         if (!target || !isPageVisibleAutofillInput(target)) {
+          // Non-visible / non-input focus must not keep a prior trusted flag for
+          // multi-step continue (e.g. script focus on a clipped honeypot).
+          lastAutofillFocusTrusted = false;
           // Focus moved to body/main/non-input (e.g. dialog closed) — drop any orphan toggle.
           const raw = event.target;
           if (raw instanceof Element && isNonFieldFocusTarget(raw)) {
@@ -3771,6 +3928,7 @@ export default defineContentScript({
           }
           return;
         }
+        lastAutofillFocusTrusted = event.isTrusted;
         activateAutofillForInput(target);
       },
       true,
@@ -4133,6 +4291,7 @@ export default defineContentScript({
       bootstrapFocusedAutofillField();
     };
     window.addEventListener("popstate", onPossibleNavigation);
+    window.addEventListener("hashchange", onPossibleNavigation);
     window.addEventListener("pageshow", (event) => {
       // Always try restore on pageshow (incl. bfcache) — URL may be unchanged after POST redirect.
       scheduleRestorePendingSaveOffer();

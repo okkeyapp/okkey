@@ -2,6 +2,7 @@ import {
   getPlanQuotaLimits,
   hasPlanFeature,
   planEntitlementOptionsFromWorkspace,
+  planFeatureReadable,
   planFeatureWriteDecision,
   type PlanEntitlementOptions,
   type PlanFeature,
@@ -30,9 +31,9 @@ export type PlanEntitlementRuntimeConfig = Pick<
    */
   enterpriseLicenseVerified?: boolean;
   /**
-   * Self-hosted license lapse reported by the plugin (soft-lock).
+   * License / SaaS subscription lapse reported by the plugin (soft-lock).
    * Independent of {@link enterpriseLicenseVerified}: expired licenses may clear
-   * verification while keeping this set so enterprise-module writes return 402.
+   * verification while keeping this set so paid-feature writes return 402.
    * Default unset/false → not lapsed. `plan_tier` is not a lapse.
    */
   enterpriseLicenseLapsed?: boolean;
@@ -106,6 +107,23 @@ export function workspaceHasPlanFeature(
   feature: PlanFeature,
 ): boolean {
   return hasPlanFeature(
+    workspace.planTier,
+    feature,
+    workspacePlanEntitlementOptions(config, workspace),
+  );
+}
+
+/**
+ * True for granted and soft-locked (lapsed) features — list / manage existing
+ * rows. Creates still use {@link workspaceHasPlanFeature} /
+ * {@link workspacePlanFeatureWriteDecision}.
+ */
+export function workspacePlanFeatureReadable(
+  config: PlanEntitlementRuntimeConfig,
+  workspace: WorkspacePlanEntitlementSource,
+  feature: PlanFeature,
+): boolean {
+  return planFeatureReadable(
     workspace.planTier,
     feature,
     workspacePlanEntitlementOptions(config, workspace),

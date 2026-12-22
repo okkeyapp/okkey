@@ -70,7 +70,13 @@ test("scan jobs sit between digest builds and manifest tags / cosign", () => {
   assert.match(workflow, /cron: "17 3 \* \* \*"/);
   assert.doesNotMatch(workflow, /pull_request:/);
   assert.doesNotMatch(workflow, /branches:\s*\n\s*- dev\b/);
-  assert.doesNotMatch(workflow, /continue-on-error/);
+  // Scan, merge, and sign stay fail-closed. The only continue-on-error uses
+  // are the first digest-build attempts, which exist so one retry can run.
+  assert.equal(workflow.split("continue-on-error").length - 1, 2);
+  assert.doesNotMatch(scanAmd, /continue-on-error/);
+  assert.doesNotMatch(scanArm, /continue-on-error/);
+  assert.doesNotMatch(merge, /continue-on-error/);
+  assert.doesNotMatch(gc, /continue-on-error/);
 });
 
 test("shared Trivy action fails on CRITICAL and HIGH and loads generated ignores", () => {
@@ -136,6 +142,14 @@ test("PR image scan builds local amd64 tars and reuses the shared Trivy action",
   assert.match(prWorkflow, /push:\s*false/);
   assert.match(prWorkflow, /type=docker,dest=\/tmp\/okkey-\$\{\{ matrix\.image \}\}\.tar/);
   assert.doesNotMatch(prWorkflow, /docker\/login-action/);
+  // Top-level stays read-only; actions:write is job-scoped for buildx cache.
+  {
+    const topPerms = prWorkflow.match(/^permissions:\n((?:  .*\n)*)/m);
+    assert.ok(topPerms, "expected top-level permissions block");
+    assert.match(topPerms[1], /contents:\s*read/);
+    assert.match(topPerms[1], /pull-requests:\s*read/);
+    assert.doesNotMatch(topPerms[1], /actions:\s*write/);
+  }
   assert.match(
     prWorkflow,
     /permissions:\s*\n\s*contents: read\s*\n\s*actions: write/,

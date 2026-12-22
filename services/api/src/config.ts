@@ -112,6 +112,33 @@ export interface ApiConfig {
   logLevel: string;
   corsOrigin: string;
   databaseUrl: string;
+  /**
+   * pg Pool: how long to wait for a free client (`connectionTimeoutMillis`).
+   * Env: `PG_POOL_CONNECTION_TIMEOUT_MS` (default 10000).
+   */
+  pgPoolConnectionTimeoutMillis: number;
+  /**
+   * Postgres `idle_in_transaction_session_timeout` for pool clients (ms).
+   * Env: `PG_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS` (default 60000).
+   * Migrations clear this with SET LOCAL for the migration transaction.
+   */
+  pgIdleInTransactionSessionTimeoutMs: number;
+  /**
+   * Postgres `statement_timeout` for pool clients (ms). `0` disables.
+   * Env: `PG_STATEMENT_TIMEOUT_MS` (default 120000).
+   * Migrations clear this with SET LOCAL for the migration transaction.
+   */
+  pgStatementTimeoutMs: number;
+  /**
+   * Enable TCP keepalive on pg Pool sockets.
+   * Env: `PG_POOL_KEEPALIVE` (default true).
+   */
+  pgPoolKeepAlive: boolean;
+  /**
+   * Delay before the first TCP keepalive probe (ms).
+   * Env: `PG_POOL_KEEPALIVE_INITIAL_DELAY_MS` (default 10000).
+   */
+  pgPoolKeepAliveInitialDelayMillis: number;
   redisUrl: string;
   authCodeTtlSeconds: number;
   authResendCooldownSeconds: number;
@@ -185,13 +212,28 @@ export interface ApiConfig {
    */
   enterpriseLicenseVerified: boolean;
   /**
-   * Self-hosted license lapse reported by the plugin (soft-lock).
+   * License / SaaS subscription lapse reported by the plugin (soft-lock).
    * Independent of {@link enterpriseLicenseVerified}: expired licenses may clear
-   * verification while setting this so enterprise-module reads stay allowed and
-   * writes return 402. Default `false` (fail-closed when an older plugin never
-   * calls `setEnterpriseLicenseLapsed`). Not read from the environment.
+   * verification while setting this so paid-feature reads stay allowed and
+   * create/update return 402. Default `false` (fail-closed when an older plugin
+   * never calls `setEnterpriseLicenseLapsed`). Not read from the environment.
    */
   enterpriseLicenseLapsed: boolean;
+  /**
+   * ISO-8601 license / subscription end instant reported by the plugin.
+   * On self-hosted this is the Enterprise updates-until date. Used for
+   * pre-expiry admin banners on self-hosted and SaaS. Null until the plugin
+   * publishes a date. Not read from the environment; never log the raw license
+   * payload.
+   */
+  enterpriseLicenseExpiresAt: string | null;
+  /**
+   * Self-hosted: signed license is present but this Enterprise build was released
+   * after updates-until. Modules stay off (Free / 403), not soft-locked (402).
+   * Default `false` when an older plugin never calls
+   * `setEnterpriseLicenseBuildPastUpdatesUntil`. Not read from the environment.
+   */
+  enterpriseLicenseBuildPastUpdatesUntil: boolean;
   defaultEmailLocale: string;
   /** Base URL for links in transactional email (e.g. https://app.example.com); empty = text-only hints */
   publicAppBaseUrl: string;
@@ -256,7 +298,10 @@ export interface ApiConfig {
   /** WebAuthn relying party ID (e.g. localhost or app.okkey.app). */
   webauthnRpId: string;
   webauthnRpName: string;
-  /** Allowed browser origins for WebAuthn ceremonies (comma-separated env). */
+  /**
+   * Allowed browser/desktop origins for WebAuthn ceremonies (comma-separated env).
+   * Include Tauri webview origins when the desktop client enrolls or asserts passkeys.
+   */
   webauthnOrigins: string[];
   webauthnChallengeTtlSeconds: number;
   /**
@@ -596,6 +641,8 @@ export function loadConfig(): ApiConfig {
     enterpriseLicenseKey: (process.env.OKKEY_LICENSE_KEY ?? "").trim(),
     enterpriseLicenseVerified: false,
     enterpriseLicenseLapsed: false,
+    enterpriseLicenseExpiresAt: null,
+    enterpriseLicenseBuildPastUpdatesUntil: false,
     updateIsolated: parseBoolean(process.env.OKKEY_UPDATE_ISOLATED, false),
     updateAgentUrl: (process.env.OKKEY_UPDATE_AGENT_URL ?? "").trim(),
     updateAgentToken: (process.env.OKKEY_UPDATE_AGENT_TOKEN ?? "").trim(),
@@ -605,10 +652,28 @@ export function loadConfig(): ApiConfig {
     defaultWorkspacePlanTier,
     port: parsePort(process.env.PORT),
     logLevel: process.env.LOG_LEVEL ?? "info",
-    /** Comma-separated browser origins, or `*` (reflects request Origin when listed). */
+    /**
+     * Comma-separated browser/desktop origins, or `*` (dev only).
+     * For the Tauri desktop client include `tauri://localhost`,
+     * `http://tauri.localhost`, and `https://tauri.localhost` as needed.
+     */
     corsOrigin: process.env.CORS_ORIGIN ?? "*",
     databaseUrl:
       process.env.DATABASE_URL ?? "postgresql://okkey:okkey@localhost:5432/okkey",
+    pgPoolConnectionTimeoutMillis: parsePositiveInt(
+      process.env.PG_POOL_CONNECTION_TIMEOUT_MS,
+      10_000,
+    ),
+    pgIdleInTransactionSessionTimeoutMs: parseNonNegativeInt(
+      process.env.PG_IDLE_IN_TRANSACTION_SESSION_TIMEOUT_MS,
+      60_000,
+    ),
+    pgStatementTimeoutMs: parseNonNegativeInt(process.env.PG_STATEMENT_TIMEOUT_MS, 120_000),
+    pgPoolKeepAlive: parseBoolean(process.env.PG_POOL_KEEPALIVE, true),
+    pgPoolKeepAliveInitialDelayMillis: parseNonNegativeInt(
+      process.env.PG_POOL_KEEPALIVE_INITIAL_DELAY_MS,
+      10_000,
+    ),
     redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
     authCodeTtlSeconds: parsePositiveInt(process.env.AUTH_CODE_TTL_SECONDS, 300),
     authResendCooldownSeconds: parsePositiveInt(

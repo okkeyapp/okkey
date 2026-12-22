@@ -51,6 +51,8 @@ export {
   getKeyFieldCountries,
   getKeyFieldCountryName,
   keyFieldCountries,
+  resolveCountryAutofillValue,
+  resolveKeyFieldCountryCode,
   type KeyFieldCountryOption,
 } from "./lib/key-field-countries.js";
 export {
@@ -392,6 +394,7 @@ export { KeyFieldDatePickerPanel, type KeyFieldDatePickerPanelProps } from "./co
 export {
   KeyFieldOverlayPanel,
   keyFieldOverlayPanelClassName,
+  keyFieldOverlayPanelPortaledScrollClassName,
   type KeyFieldOverlayPanelProps,
 } from "./components/ui/key-field-overlay-panel.js";
 export {

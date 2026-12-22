@@ -30,6 +30,7 @@ import { sealLocalShareForPendingDevice } from "../../auth/deviceShareDelivery";
 import { readVaultBundle } from "../../auth/localVaultBundle";
 import { formatDeviceClientOs, formatDeviceTitle } from "../../auth/browserEnvironment";
 import { getOrCreateDeviceFingerprint } from "../../auth/deviceFingerprint";
+import { useDemoModeEnabled } from "../../demo/useDemoModeEnabled";
 import ListScrollSentinel from "../../lists/ListScrollSentinel";
 import { useListWindow } from "../../lists/useListWindow";
 import {
@@ -162,6 +163,8 @@ export default function SettingsDevicesContent({ t }: SettingsDevicesContentProp
   const core = useAuthenticatedCoreClient();
   const { currentDeviceId: sessionDeviceId, userId } = useAuthVault();
   const { locale } = useLocale();
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const fingerprint = useMemo(() => getOrCreateDeviceFingerprint(), []);
   const mapDevicesError = useCallback((err: unknown) => devicesErrorMessage(err, t), [t]);
   const ensureDevices = useCallback(async () => {
@@ -405,7 +408,7 @@ export default function SettingsDevicesContent({ t }: SettingsDevicesContentProp
   };
 
   const revokeTrusted = async (deviceId: string) => {
-    if (!core) {
+    if (!core || demoEnabled) {
       return;
     }
     setBusyId(deviceId);
@@ -489,6 +492,11 @@ export default function SettingsDevicesContent({ t }: SettingsDevicesContentProp
       aria-label={t("web.settingsPopup.devices.title")}
     >
       <p className="text-sm text-muted-foreground">{t("web.settingsPopup.devices.description")}</p>
+      {demoEnabled ? (
+        <p className="text-sm text-muted-foreground" data-testid="settings-devices-demo-hint">
+          {demoHint}
+        </p>
+      ) : null}
 
       {error && !initialLoading ? (
         <p className="text-sm text-destructive">{error}</p>
@@ -679,7 +687,16 @@ export default function SettingsDevicesContent({ t }: SettingsDevicesContentProp
                       {!current ? (
                         <DropdownMenuItem
                           className="gap-2 text-destructive data-[highlighted]:bg-destructive/15 data-[highlighted]:text-destructive"
-                          onSelect={() => void revokeTrusted(device.device_id)}
+                          disabled={demoEnabled}
+                          title={demoEnabled ? demoHint : undefined}
+                          data-testid="settings-device-revoke"
+                          onSelect={(event) => {
+                            if (demoEnabled) {
+                              event.preventDefault();
+                              return;
+                            }
+                            void revokeTrusted(device.device_id);
+                          }}
                         >
                           <IconDelete16 className="size-4 shrink-0" />
                           <span>{t("web.settingsPopup.devices.actions.revoke")}</span>

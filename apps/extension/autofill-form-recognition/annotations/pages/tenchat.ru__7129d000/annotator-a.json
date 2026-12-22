@@ -1,11 +1,25 @@
 {
   "schemaVersion": 1,
   "pageId": "tenchat.ru__7129d000",
-  "url": "https://tenchat.ru/",
+  "url": "https://oauth.tenchat.ru/auth/sign-in?client_id=vbc-gostinder&response_type=code&redirect_uri=https://tenchat.ru/auth/callback&state=OncxW-EUm6fF79faL-WHkO-gHKW0SALSWMvxMxMFuQc",
   "lang": "RU",
   "annotator": "A",
-  "status": "blocked",
+  "status": "annotated",
   "pageKind": "login",
-  "forms": [],
-  "notes": "known bot-block/timeout from corpus notes"
+  "forms": [
+    {
+      "formId": "form-1",
+      "selector": "form",
+      "fields": [
+        {
+          "selector": "input:nth-of-type(1)",
+          "role": "username",
+          "hints": {
+            "type": "tel"
+          }
+        }
+      ]
+    }
+  ],
+  "notes": "Annotator A re-labeled from fresh capture snapshots (HTML5/semantic conventions; independent of annotator B and of the classifier)."
 }

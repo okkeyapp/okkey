@@ -204,7 +204,7 @@ test("GET /account/profile with auth returns profile", async () => {
   assert.equal(payload.product_tour_step, 1);
 });
 
-test("GET /account/profile works for an untrusted device session", async () => {
+test("GET /account/profile for a pending session returns only the display name", async () => {
   const res = await dispatch({
     method: "GET",
     url: "/account/profile",
@@ -217,9 +217,73 @@ test("GET /account/profile works for an untrusted device session", async () => {
   });
 
   assert.equal(res.statusCode, 200);
-  const payload = JSON.parse(res.body) as { first_name: string | null; last_name: string | null };
+  const payload = JSON.parse(res.body) as Record<string, unknown>;
   assert.equal(payload.first_name, "Ann");
   assert.equal(payload.last_name, "Bee");
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "email"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "locale"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "billing_region"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "vault_idle_lock_seconds"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "master_password_changed_at"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "product_tour_completed"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "product_tour_step"), false);
+  assert.deepEqual(Object.keys(payload).sort(), ["first_name", "last_name"]);
+});
+
+test("GET /account/profile for an unbound session returns only the display name", async () => {
+  const res = await dispatch({
+    method: "GET",
+    url: "/account/profile",
+    sessionService: {
+      async resolveAccessToken(token: string) {
+        if (token.trim() === "tok-unbound") {
+          return { userId: "u1", deviceId: null, scope: null, tokenHash: "hash:unbound" };
+        }
+        return null;
+      },
+    } as unknown as SessionService,
+    usersRepository: createUsersRepositoryStub(),
+    deviceService: {
+      isSessionDeviceTrusted: async () => false,
+    },
+    headers: { authorization: "Bearer tok-unbound" },
+  });
+
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as {
+    first_name: string | null;
+    last_name: string | null;
+    email?: string;
+  };
+  assert.equal(payload.first_name, "Ann");
+  assert.equal(payload.last_name, "Bee");
+  assert.equal(Object.prototype.hasOwnProperty.call(payload, "email"), false);
+  assert.deepEqual(Object.keys(payload).sort(), ["first_name", "last_name"]);
+});
+
+test("GET /account/profile for a trusted bound session returns the full profile", async () => {
+  const res = await dispatch({
+    method: "GET",
+    url: "/account/profile",
+    sessionService: createSessionServiceStub(),
+    usersRepository: createUsersRepositoryStub(),
+    deviceService: {
+      isSessionDeviceTrusted: async () => true,
+    },
+    headers: { authorization: "Bearer test-access-token" },
+  });
+
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as {
+    email: string;
+    first_name: string | null;
+    last_name: string | null;
+    locale: string | null;
+  };
+  assert.equal(payload.email, "user@example.com");
+  assert.equal(payload.first_name, "Ann");
+  assert.equal(payload.last_name, "Bee");
+  assert.equal(payload.locale, "en");
 });
 
 test("PATCH /account/profile requires a trusted device", async () => {

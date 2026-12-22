@@ -71,7 +71,6 @@ import DeviceApprovalController from "../components/devices/DeviceApprovalContro
 import DeviceRecoveryApprovalController from "../components/devices/DeviceRecoveryApprovalController";
 import ContactsShareReleaseController from "../components/devices/ContactsShareReleaseController";
 import accountRecoveryModule from "@okkey-enterprise/account-recovery";
-import passwordMonitoringModule from "@okkey-enterprise/monitoring";
 import NewVaultPopup from "../components/workspace/settings/vaults/NewVaultPopup";
 import {
   buildPopupQueryValue,
@@ -105,6 +104,7 @@ import {
   itemsPathAllWorkspaceMerged,
   itemsPathWithFolderMerged,
   itemsPathWithVaultMerged,
+  MONITORING_PATH,
   SEARCH_QUERY_PARAM,
   SETTINGS_MAIN_PATH,
   SETTINGS_PATH,
@@ -120,12 +120,10 @@ import {
   WORKSPACES_PATH,
   type WorkspaceAppShellPath,
 } from "../routes/paths";
-import {
-  mergePasswordMonitoringNavItem,
-  visiblePasswordMonitoringPath,
-} from "../monitoring-features/nav";
+import { mergePasswordMonitoringNavItem } from "../monitoring/nav";
 import { webDisplayPlanTier } from "./planEntitlements";
 import { planTierLabel } from "./planTierLabel";
+import { useWebPlanEntitlementsRevision } from "./useWebPlanEntitlementsRevision";
 
 function SharedVaultMembersIcon({ className }: { className?: string }) {
   return (
@@ -171,8 +169,7 @@ function ShellChevrons({ className }: { className?: string }) {
 }
 
 function resolveWorkspaceShellPath(pathname: string): WorkspaceAppShellPath | "monitoring" | null {
-  const monitoringPath = visiblePasswordMonitoringPath(passwordMonitoringModule.monitoringPath);
-  if (monitoringPath && pathname === monitoringPath) {
+  if (pathname === MONITORING_PATH) {
     return "monitoring";
   }
   if ((WORKSPACE_APP_SHELL_PATHS as readonly string[]).includes(pathname)) {
@@ -221,6 +218,7 @@ export default function WorkspaceRoutesLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const pathname = location.pathname;
+  const planEntitlementsRevision = useWebPlanEntitlementsRevision();
 
   const workspaceParam = searchParams.get(WORKSPACE_QUERY_PARAM)?.trim() ?? "";
   const vaultQ = searchParams.get(VAULT_QUERY_PARAM)?.trim() ?? "";
@@ -376,16 +374,13 @@ export default function WorkspaceRoutesLayout() {
       addRecords: t("web.items.createRecord"),
       addCapsule: t("web.nav.addCapsule"),
     };
-    const monitoringPath = visiblePasswordMonitoringPath(passwordMonitoringModule.monitoringPath);
     const workspaceForNav = workspaceList.find((workspace) => workspace.id === resolvedWorkspaceId);
-    const monitoringNav = monitoringPath
-      ? {
-          id: "mon",
-          to: monitoringPath,
-          icon: <OkkeyNavMonitoringIcon />,
-          label: t("web.nav.monitoring"),
-        }
-      : null;
+    const monitoringNav = {
+      id: "mon",
+      to: MONITORING_PATH,
+      icon: <OkkeyNavMonitoringIcon />,
+      label: t("web.nav.monitoring"),
+    };
     const base = mergePasswordMonitoringNavItem(okkeyWorkspaceShellNavItems(navPaths, labels), monitoringNav);
     const firstSettings = firstAllowedSettingsSection(workspacePermissions);
     const hideSettings = workspacePermissionsReady && !firstSettings;
@@ -446,6 +441,7 @@ export default function WorkspaceRoutesLayout() {
     workspaceList,
     resolvedWorkspaceId,
     userId,
+    planEntitlementsRevision,
   ]);
 
   // Vault rows: each link is `/items?vault=…`. Active when that vault id matches the query and we are not in folder-only mode (`folder` is cleared if both were set).
@@ -783,7 +779,7 @@ export default function WorkspaceRoutesLayout() {
         {expanded && isMultiWorkspaceUi ? <ShellChevrons /> : null}
       </>
     );
-  }, [shownWorkspace, isMultiWorkspaceUi, t]);
+  }, [shownWorkspace, isMultiWorkspaceUi, t, planEntitlementsRevision]);
 
   const workspaceSwitcherDropdown = useMemo(() => {
     if (!userId || !isMultiWorkspaceUi) {
@@ -852,6 +848,7 @@ export default function WorkspaceRoutesLayout() {
     setPhase,
     isMultiWorkspaceUi,
     shownWorkspace,
+    planEntitlementsRevision,
   ]);
 
   if (phase === "loading" || !resolvedWorkspaceId) {
@@ -1180,8 +1177,7 @@ function WorkspaceShellWithItems({
               isSettingsPathname(pathname) ||
               isToolsPathname(pathname) ||
               pathname === CAPSULES_PATH ||
-              (visiblePasswordMonitoringPath(passwordMonitoringModule.monitoringPath) != null &&
-                pathname === passwordMonitoringModule.monitoringPath)
+              pathname === MONITORING_PATH
             }
             mainColumnLayout={pathname === ITEMS_PATH ? "items-two-pane" : "single"}
             workspaceNavItems={permittedWorkspaceNavItems}

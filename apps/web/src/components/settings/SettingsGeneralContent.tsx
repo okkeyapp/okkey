@@ -12,12 +12,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okkey/ui";
-import { getWebLocaleNativeName, READY_WEB_LOCALES, type WebLocale, type WebMessageValues, isWebLocale } from "@okkey/i18n";
+import { getWebLocaleNativeName, READY_WEB_LOCALES, type WebLocale, type WebMessageValues } from "@okkey/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { useAuthVault, useAuthenticatedCoreClient } from "../../auth/AuthVaultContext";
 import { normalizeAccountProfileWire } from "../../auth/normalizeAccountProfileWire";
+import DemoDisabledControl from "../../demo/DemoDisabledControl";
+import { useDemoModeEnabled } from "../../demo/useDemoModeEnabled";
 import { useLocale } from "../../locale/LocaleContext";
 import {
   detectBrowserRegion,
@@ -85,6 +87,8 @@ export default function SettingsGeneralContent({ t }: SettingsGeneralContentProp
   const core = useAuthenticatedCoreClient();
   const { profile, updateLocalProfile } = useAuthVault();
   const { locale, setLocale } = useLocale();
+  const demoEnabled = useDemoModeEnabled();
+  const demoHint = t("web.demo.actionUnavailable");
   const [firstName, setFirstName] = useState(profile?.firstName ?? "");
   const [lastName, setLastName] = useState(profile?.lastName ?? "");
   const [region, setRegion] = useState<RegionCode>(() => detectBrowserRegion());
@@ -118,10 +122,9 @@ export default function SettingsGeneralContent({ t }: SettingsGeneralContentProp
     }
     const savedRegion = normalizeRegionCode(cachedProfile.billing_region);
     setRegion(savedRegion ?? detectBrowserRegion());
-    if (isWebLocale(cachedProfile.locale)) {
-      setLocale(cachedProfile.locale);
-    }
-  }, [cachedProfile, setLocale]);
+    // Do not apply account profile locale here — preserve the visitor's active UI
+    // locale (browser or explicit choice). Locale changes go through updateLocale.
+  }, [cachedProfile]);
 
   useEffect(() => {
     if (!core || (!firstNameDirtyRef.current && !lastNameDirtyRef.current)) {
@@ -221,9 +224,21 @@ export default function SettingsGeneralContent({ t }: SettingsGeneralContentProp
           />
         </Row>
         <Row label="Email" description={profile?.email ?? ""} stackOnMobile={false}>
-          <Button type="button" className="shrink-0" onClick={() => setEmailChangeOpen(true)}>
-            {t("web.settingsPopup.general.changeEmail")}
-          </Button>
+          <DemoDisabledControl disabled={demoEnabled} hint={demoHint}>
+            <Button
+              type="button"
+              className="shrink-0"
+              data-testid="settings-change-email"
+              disabled={demoEnabled}
+              onClick={() => {
+                if (!demoEnabled) {
+                  setEmailChangeOpen(true);
+                }
+              }}
+            >
+              {t("web.settingsPopup.general.changeEmail")}
+            </Button>
+          </DemoDisabledControl>
         </Row>
       </section>
 
