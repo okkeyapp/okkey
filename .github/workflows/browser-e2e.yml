@@ -135,6 +135,12 @@ jobs:
             *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
           esac
           ZIG_VERSION=0.17.1
+          if command -v zig >/dev/null 2>&1 \
+            && [ "$(zig version 2>/dev/null)" = "${ZIG_VERSION}" ] \
+            && [ -x /usr/local/bin/cc ] && [ -x /usr/local/bin/ar ]; then
+            echo "Using preinstalled zig ${ZIG_VERSION} and /usr/local/bin/{cc,ar}"
+            exit 0
+          fi
           ASSET="zig-${ARCH}-linux-${ZIG_VERSION}.tar.xz"
           SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
           # The Playwright image has no system xz/tar -J. Unpack with Python's
@@ -240,8 +246,18 @@ jobs:
         run: xvfb-run --auto-servernum yarn test:browser
 
       - name: Upload Playwright report
-        if: always()
+        if: ${{ always() && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: ignore
+
+      - name: Upload Playwright report (non-GitHub)
+        if: ${{ always() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
           name: playwright-report
           path: |

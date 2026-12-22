@@ -70,7 +70,16 @@ jobs:
         run: yarn verify:crypto:provenance
 
       - name: Upload crypto provenance artifact
+        if: ${{ success() && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: crypto-provenance
+          path: ${{ env.PROVENANCE_OUT_DIR }}
+          if-no-files-found: error
+
+      - name: Upload crypto provenance artifact (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
           name: crypto-provenance
           path: ${{ env.PROVENANCE_OUT_DIR }}

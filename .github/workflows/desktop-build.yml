@@ -116,7 +116,17 @@ jobs:
           echo "SHORT_SHA=${full_sha:0:7}" >> "$GITHUB_ENV"
 
       - name: Upload desktop Linux debug binary
+        if: ${{ success() && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-linux-debug-${{ env.SHORT_SHA }}
+          path: apps/desktop/src-tauri/target/debug/okkey-desktop
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload desktop Linux debug binary (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
           name: desktop-linux-debug-${{ env.SHORT_SHA }}
           path: apps/desktop/src-tauri/target/debug/okkey-desktop
