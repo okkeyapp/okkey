@@ -422,7 +422,17 @@ jobs:
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
+        if: ${{ success() && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: digests-${{ matrix.image }}-linux-amd64
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload digest (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
           name: digests-${{ matrix.image }}-linux-amd64
           path: /tmp/digests/*
@@ -617,7 +627,17 @@ jobs:
           touch "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
+        if: ${{ success() && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: digests-${{ matrix.image }}-linux-arm64
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload digest (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
           name: digests-${{ matrix.image }}-linux-arm64
           path: /tmp/digests/*
@@ -652,7 +672,15 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download digest
+        if: ${{ success() && github.server_url == 'https://github.com' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: digests-${{ matrix.image }}-linux-amd64
+          path: /tmp/digests
+
+      - name: Download digest (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/download-artifact@ad191675b41f6a5b46da9a048cb6893812da158b # v3.1.0-node20
         with:
           name: digests-${{ matrix.image }}-linux-amd64
           path: /tmp/digests
@@ -734,7 +762,15 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download digest
+        if: ${{ success() && github.server_url == 'https://github.com' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: digests-${{ matrix.image }}-linux-arm64
+          path: /tmp/digests
+
+      - name: Download digest (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/download-artifact@ad191675b41f6a5b46da9a048cb6893812da158b # v3.1.0-node20
         with:
           name: digests-${{ matrix.image }}-linux-arm64
           path: /tmp/digests
@@ -846,11 +882,33 @@ jobs:
           esac
 
       - name: Download digests
+        if: ${{ success() && github.server_url == 'https://github.com' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: /tmp/digests
           pattern: digests-${{ matrix.image }}-*
           merge-multiple: true
+
+      # download-artifact@v3 has no pattern or merge-multiple inputs, so it fetches
+      # every run artifact into per-artifact subdirectories that are flattened below.
+      - name: Download digests (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/download-artifact@ad191675b41f6a5b46da9a048cb6893812da158b # v3.1.0-node20
+        with:
+          path: /tmp/digests-all
+
+      - name: Flatten digests (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        shell: bash
+        env:
+          IMAGE_KEY: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/digests
+          shopt -s nullglob
+          for f in /tmp/digests-all/digests-${IMAGE_KEY}-*/*; do
+            cp "$f" /tmp/digests/
+          done
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -1399,7 +1457,16 @@ jobs:
             --out dist/okkey-offline.okbundle
 
       - name: Upload offline bundle
+        if: ${{ success() && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: okkey-offline-bundle
+          path: dist/okkey-offline.okbundle
+          if-no-files-found: error
+
+      - name: Upload offline bundle (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
           name: okkey-offline-bundle
           path: dist/okkey-offline.okbundle

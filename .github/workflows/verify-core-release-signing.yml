@@ -123,8 +123,19 @@ jobs:
           NODE
 
       - name: Upload signed test package artifact
-        if: steps.require-key.outputs.available == 'true'
+        if: ${{ success() && steps.require-key.outputs.available == 'true' && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: core-update-signing-test
+          path: |
+            ${{ steps.build.outputs.out_dir }}/okkey-0.0.0-ci.signing.okpkg
+            ${{ steps.build.outputs.out_dir }}/feed.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload signed test package artifact (non-GitHub)
+        if: ${{ success() && steps.require-key.outputs.available == 'true' && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
           name: core-update-signing-test
           path: |

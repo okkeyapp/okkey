@@ -240,8 +240,18 @@ jobs:
         run: xvfb-run --auto-servernum yarn test:browser
 
       - name: Upload Playwright report
-        if: always()
+        if: ${{ always() && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: ignore
+
+      - name: Upload Playwright report (non-GitHub)
+        if: ${{ always() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
           name: playwright-report
           path: |
