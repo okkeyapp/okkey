@@ -900,8 +900,8 @@ test("feed apply forwards feed key statements to the update agent", async () => 
   };
   const agentRequests: unknown[] = [];
   const fetchImpl = async (input: string | URL | Request, init?: RequestInit) => {
-    const url = String(input instanceof Request ? input.url : input);
-    if (url.startsWith("http://agent.test")) {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.host === "agent.test") {
       agentRequests.push(JSON.parse(String(init?.body ?? "null")));
       return new Response(
         JSON.stringify({
@@ -910,7 +910,7 @@ test("feed apply forwards feed key statements to the update agent", async () => 
         { status: 202 },
       );
     }
-    if (url.endsWith(".okpkg")) {
+    if (url.pathname.endsWith(".okpkg")) {
       return new Response(raw, { status: 200 });
     }
     return new Response(JSON.stringify(feed), { status: 200 });
