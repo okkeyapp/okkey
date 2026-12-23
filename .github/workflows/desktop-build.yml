@@ -15,8 +15,13 @@ on:
       - "rust-toolchain.toml"
       - "package.json"
       - "yarn.lock"
-      - "scripts/**"
+      - "scripts/ci/**"
+      - "scripts/ensure-crypto-wasm-dist.mjs"
+      - "scripts/verify-crypto-bootstrap.mjs"
       - ".github/workflows/desktop-build.yml"
+      - "!**/*.md"
+      - "!apps/web/Dockerfile"
+      - "!apps/web/docker/**"
   push:
     branches:
       - dev
@@ -28,8 +33,13 @@ on:
       - "rust-toolchain.toml"
       - "package.json"
       - "yarn.lock"
-      - "scripts/**"
+      - "scripts/ci/**"
+      - "scripts/ensure-crypto-wasm-dist.mjs"
+      - "scripts/verify-crypto-bootstrap.mjs"
       - ".github/workflows/desktop-build.yml"
+      - "!**/*.md"
+      - "!apps/web/Dockerfile"
+      - "!apps/web/docker/**"
 
 permissions:
   contents: read

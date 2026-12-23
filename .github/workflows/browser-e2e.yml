@@ -24,8 +24,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  browser-e2e:
-    name: browser-e2e
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: bash scripts/ci/ci-path-filters.sh >> "$GITHUB_OUTPUT"
+
+  browser-e2e-run:
+    name: browser-e2e (run)
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Image tag tracks @playwright/test in yarn.lock (1.64.1). Chromium and its
@@ -272,3 +295,30 @@ jobs:
           tail -n 300 /tmp/okkey-api.log || true
           echo "===== Web preview log ====="
           tail -n 300 /tmp/okkey-web.log || true
+
+  browser-e2e:
+    name: browser-e2e
+    if: always()
+    needs:
+      - changes
+      - browser-e2e-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require path-filtered job result
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          JOB_RESULT: ${{ needs.browser-e2e-run.result }}
+        run: |
+          set -euo pipefail
+          echo "changes: $CHANGES_RESULT"
+          echo "browser-e2e-run: $JOB_RESULT"
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "::error::Path filter job did not succeed"
+            exit 1
+          fi
+          case "$JOB_RESULT" in
+            success|skipped) ;;
+            *) echo "::error::browser-e2e-run finished with $JOB_RESULT"; exit 1 ;;
+          esac

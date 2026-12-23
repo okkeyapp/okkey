@@ -13,8 +13,31 @@ permissions:
   contents: read
 
 jobs:
-  security-suite:
-    name: security-suite
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      security: ${{ steps.filter.outputs.security }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: bash scripts/ci/ci-path-filters.sh >> "$GITHUB_OUTPUT"
+
+  security-suite-run:
+    name: security-suite (run)
+    needs: changes
+    if: needs.changes.outputs.security == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -150,3 +173,30 @@ jobs:
           CRYPTO_ROLLOUT_STATE: resume
           CRYPTO_ROLLOUT_STOP_WRITE_PATHS: ""
         run: node --experimental-strip-types --test --test-force-exit --test-concurrency=1 services/api/test/security-qday-missing-pq-malformed-envelope.test.ts
+
+  security-suite:
+    name: security-suite
+    if: always()
+    needs:
+      - changes
+      - security-suite-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require path-filtered job result
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          JOB_RESULT: ${{ needs.security-suite-run.result }}
+        run: |
+          set -euo pipefail
+          echo "changes: $CHANGES_RESULT"
+          echo "security-suite-run: $JOB_RESULT"
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "::error::Path filter job did not succeed"
+            exit 1
+          fi
+          case "$JOB_RESULT" in
+            success|skipped) ;;
+            *) echo "::error::security-suite-run finished with $JOB_RESULT"; exit 1 ;;
+          esac
