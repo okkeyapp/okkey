@@ -22,7 +22,7 @@ jobs:
           POSTGRES_USER: okkey
           POSTGRES_PASSWORD: okkey
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U okkey -d okkey"
           --health-interval 5s
@@ -31,7 +31,7 @@ jobs:
       redis:
         image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
         ports:
-          - 6379:6379
+          - 6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -65,6 +65,18 @@ jobs:
       S3_SECRET_KEY: okkey-minio
       S3_FORCE_PATH_STYLE: "true"
     steps:
+      - name: Resolve service ports
+        shell: bash
+        env:
+          PG_PORT: ${{ github.server_url == 'https://github.com' && job.services.postgres.ports['5432'] || '5432' }}
+          REDIS_PORT: ${{ github.server_url == 'https://github.com' && job.services.redis.ports['6379'] || '6379' }}
+        run: |
+          set -euo pipefail
+          # Host-network jobs reach services via dynamic host ports; container jobs use service name + container port.
+          echo "PG_PORT=${PG_PORT}" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgresql://okkey:okkey@${{ github.server_url == 'https://github.com' && '127.0.0.1' || 'postgres' }}:${PG_PORT}/okkey" >> "$GITHUB_ENV"
+          echo "REDIS_PORT=${REDIS_PORT}" >> "$GITHUB_ENV"
+          echo "REDIS_URL=redis://${{ github.server_url == 'https://github.com' && '127.0.0.1' || 'redis' }}:${REDIS_PORT}" >> "$GITHUB_ENV"
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -114,8 +126,8 @@ jobs:
             echo "${name} is reachable at ${host}:${port}"
           }
 
-          wait_for_port "$PG_HOST" 5432 postgres 120
-          wait_for_port "$REDIS_HOST" 6379 redis 120
+          wait_for_port "$PG_HOST" "$PG_PORT" postgres 120
+          wait_for_port "$REDIS_HOST" "$REDIS_PORT" redis 120
 
       - name: Run API unit and integration tests
         run: yarn test:api

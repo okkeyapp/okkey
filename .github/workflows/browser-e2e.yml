@@ -42,7 +42,7 @@ jobs:
           POSTGRES_USER: okkey
           POSTGRES_PASSWORD: okkey
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U okkey -d okkey"
           --health-interval 5s
@@ -51,7 +51,7 @@ jobs:
       redis:
         image: redis:7@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738
         ports:
-          - 6379:6379
+          - 6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -60,8 +60,8 @@ jobs:
       mailpit:
         image: axllent/mailpit:v1.22.3@sha256:f7f7c31de4de59540ad6515a0ca057a77525bca2069b6e747d873ca66c10fe08
         ports:
-          - 1025:1025
-          - 8025:8025
+          - 1025
+          - 8025
     env:
       RUST_TOOLCHAIN: 1.86.0
       WASM_PACK_VERSION: 0.13.1
