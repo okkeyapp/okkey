@@ -1,0 +1,139 @@
+# Build the browser extension for Chromium and Firefox and upload the unpacked
+# builds as CI artifacts named chrome-mv3 and firefox-mv3.
+#
+# Chromium: load apps/extension/output/chrome-mv3 unpacked.
+# Firefox: load firefox-mv3/manifest.json as a temporary add-on.
+# The artifacts contain the directory contents, so manifest.json is at the root.
+name: Extension Artifacts
+
+on:
+  pull_request:
+    branches:
+      - dev
+      - "release/**"
+      - "hotfix/**"
+      - main
+    paths:
+      - "apps/extension/**"
+      - "packages/**"
+      - "rust/**"
+      - "rust-toolchain.toml"
+      - "package.json"
+      - "yarn.lock"
+      - "scripts/ci/**"
+      - "scripts/ensure-crypto-wasm-dist.mjs"
+      - "scripts/verify-crypto-bootstrap.mjs"
+      - ".github/workflows/extension-artifacts.yml"
+      - "!**/*.md"
+  push:
+    branches:
+      - dev
+      - "release/**"
+      - "hotfix/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel superseded PR runs. Pushes and manual runs are left running.
+concurrency:
+  group: extension-artifacts-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  extension-artifacts:
+    name: extension-artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUST_TOOLCHAIN: 1.86.0
+      WASM_PACK_VERSION: 0.13.1
+      CARGO_NET_RETRY: "10"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "25"
+          cache: yarn
+
+      - name: Bootstrap crypto-wasm path for Yarn
+        run: node scripts/ensure-crypto-wasm-dist.mjs
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: bash scripts/ci/install-wasm-pack.sh
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build crypto WASM
+        # The extension copies packages/crypto/dist/okkey_crypto_engine_bg.wasm
+        # into its public assets and fails when that file is missing.
+        run: yarn build:wasm
+
+      - name: Build Chromium extension
+        env:
+          NODE_ENV: production
+        run: yarn build:extension:chromium
+
+      - name: Build Firefox extension
+        env:
+          NODE_ENV: production
+        run: yarn build:extension:firefox
+
+      - name: Verify extension builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in chrome-mv3 firefox-mv3; do
+            manifest="apps/extension/output/${dir}/manifest.json"
+            if [[ ! -f "${manifest}" ]]; then
+              echo "::error::Missing ${manifest}"
+              exit 1
+            fi
+            node -e 'const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (m.manifest_version !== 3) { console.error("manifest_version is " + m.manifest_version); process.exit(1); } console.log(process.argv[1] + ": version " + m.version);' "${manifest}"
+          done
+
+      - name: Upload chrome-mv3
+        if: ${{ success() && github.server_url == 'https://github.com' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chrome-mv3
+          path: apps/extension/output/chrome-mv3/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload chrome-mv3 (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
+        with:
+          name: chrome-mv3
+          path: apps/extension/output/chrome-mv3/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload firefox-mv3
+        if: ${{ success() && github.server_url == 'https://github.com' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: firefox-mv3
+          path: apps/extension/output/firefox-mv3/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload firefox-mv3 (non-GitHub)
+        if: ${{ success() && github.server_url != 'https://github.com' }}
+        uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
+        with:
+          name: firefox-mv3
+          path: apps/extension/output/firefox-mv3/
+          if-no-files-found: error
+          retention-days: 14
