@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh verifies GHCR cosign signatures before compose up.
+# install.sh verifies registry cosign signatures before compose up.
 # Run: bash deploy/docker/install-cosign-verify.test.sh
 set -euo pipefail
 
@@ -27,13 +27,16 @@ printf '%s\n' "${help_out}" | grep -Fq 'Verification stays on' || fail "help mus
 ${help_out}"
 printf '%s\n' "${help_out}" | grep -Fq 'Compatibility no-op' || fail "help must document --allow-candidate as no-op
 ${help_out}"
+printf '%s\n' "${help_out}" | grep -Fq 'Okkey release cosign public key' || fail "help must mention the Okkey release cosign public key
+${help_out}"
 head -n 30 "${INSTALL_SH}" | grep -Fq -- '--allow-candidate' || fail "script header missing --allow-candidate"
 head -n 30 "${INSTALL_SH}" | grep -Fq -- '--allow-dev' || fail "script header missing --allow-dev"
 
 # Default git ref is the documented release tag, not the dev branch.
 grep -Fq 'OKKEY_REF="${OKKEY_REF:-v1.0.0-beta.5}"' "${INSTALL_SH}" || fail "default OKKEY_REF must be v1.0.0-beta.5"
-head -n 20 "${INSTALL_SH}" | grep -Fq 'okkey/v1.0.0-beta.5/deploy/docker/install.sh' || fail "header must download install.sh from the release tag"
-if head -n 20 "${INSTALL_SH}" | grep -Fq 'okkey/dev/deploy/docker/install.sh'; then
+grep -Fq 'OKKEY_REPO_RAW_BASE="${OKKEY_REPO_RAW_BASE:-https://get.okkey.io}"' "${INSTALL_SH}" || fail "default download base must be https://get.okkey.io"
+head -n 20 "${INSTALL_SH}" | grep -Fq 'https://get.okkey.io/v1.0.0-beta.5/deploy/docker/install.sh' || fail "header must download install.sh from get.okkey.io at the release tag"
+if head -n 20 "${INSTALL_SH}" | grep -Fq 'get.okkey.io/dev/deploy/docker/install.sh'; then
   fail "header must not download install.sh from the dev branch"
 fi
 grep -Fq 'published only by a manual workflow_dispatch' "${INSTALL_SH}" || fail "pull error must describe manual :dev publishing"
@@ -41,6 +44,19 @@ grep -Fq 'OKKEY_COSIGN_ALLOW_DEV=1' "${INSTALL_SH}" || fail "pull/verify errors 
 grep -Fq -- '--allow-dev' "${INSTALL_SH}" || fail "pull/verify errors must mention --allow-dev"
 if grep -Fq 'published on every push' "${INSTALL_SH}"; then
   fail "pull error must not say :dev is published on every push"
+fi
+grep -Fq 'registry.okkey.io/okkeyapp/api' "${INSTALL_SH}" || fail "install.sh default api image must be registry.okkey.io/okkeyapp/api"
+grep -Fq 'registry.okkey.io/okkeyapp/worker' "${INSTALL_SH}" || fail "install.sh default worker image must be registry.okkey.io/okkeyapp/worker"
+grep -Fq 'registry.okkey.io/okkeyapp/web' "${INSTALL_SH}" || fail "install.sh default web image must be registry.okkey.io/okkeyapp/web"
+grep -Fq 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/osFaEVjKiGqZxbjplMMh6m6uTLg' "${INSTALL_SH}" || fail "install.sh must embed the Okkey release cosign public key"
+if grep -Fq -- '--certificate-identity-regexp' "${INSTALL_SH}"; then
+  fail "install.sh must not pass --certificate-identity-regexp"
+fi
+if grep -Fq -- '--certificate-oidc-issuer' "${INSTALL_SH}"; then
+  fail "install.sh must not pass --certificate-oidc-issuer"
+fi
+if grep -Fq -- '--insecure-ignore-tlog' "${INSTALL_SH}"; then
+  fail "install.sh must not pass --insecure-ignore-tlog"
 fi
 
 # --- unknown argument fails before docker ---
@@ -68,25 +84,7 @@ up_line="$(grep -n '^run_compose \.env up -d$' "${INSTALL_SH}" | head -1 | cut -
 grep -Fq 'image_tag:-1.0.0-beta.5' "${INSTALL_SH}" || fail "compose_image_tag default must be 1.0.0-beta.5"
 grep -Fq 'OKKEY_ENTERPRISE_IMAGE_TAG' "${INSTALL_SH}" || fail "install.sh must honor OKKEY_ENTERPRISE_IMAGE_TAG like compose"
 
-# Expected keyless identity: this repo's publish-images workflow, GitHub Actions OIDC.
-# Default trusts tags/v* + release/* + hotfix/* — refs/heads/dev requires opt-in.
-EXPECTED_IDENTITY='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-EXPECTED_DEV_IDENTITY='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/dev|heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-# --allow-candidate is a no-op alias of the default / default+dev sets.
-CANDIDATE_IDENTITY="${EXPECTED_IDENTITY}"
-CANDIDATE_DEV_IDENTITY="${EXPECTED_DEV_IDENTITY}"
-EXPECTED_ISSUER='https://token.actions.githubusercontent.com'
-
-# Structural: default regexp must not trust refs/heads/dev; must trust release/hotfix/tags.
-default_re="$(grep -E '^OKKEY_COSIGN_DEFAULT_IDENTITY_REGEXP=' "${INSTALL_SH}" | head -1)"
-printf '%s\n' "${default_re}" | grep -Fq 'heads/dev' && fail "default identity must not include heads/dev
-${default_re}"
-printf '%s\n' "${default_re}" | grep -Fq 'tags/v' || fail "default identity must trust SemVer tags
-${default_re}"
-printf '%s\n' "${default_re}" | grep -Fq 'heads/release' || fail "default identity must trust release/*
-${default_re}"
-printf '%s\n' "${default_re}" | grep -Fq 'heads/hotfix' || fail "default identity must trust hotfix/*
-${default_re}"
+EXPECTED_PUBKEY_LINE='MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/osFaEVjKiGqZxbjplMMh6m6uTLg'
 
 # run_install TAG WITH_COSIGN FAIL_COSIGN [ENV=value...] -- [script args...]
 run_install() {
@@ -184,25 +182,27 @@ EOF
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${COSIGN_LOG}"
 printf 'COSIGN\n' >> "${SEQUENCE}"
+keyfile=""
+prev=""
+for arg in "$@"; do
+  case "${arg}" in
+    --certificate-identity-regexp|--certificate-oidc-issuer|--insecure-ignore-tlog)
+      echo "stub: unexpected identity/tlog flag ${arg}" >&2
+      exit 1
+      ;;
+  esac
+  if [[ "${prev}" == "--key" ]]; then
+    keyfile="${arg}"
+  fi
+  prev="${arg}"
+done
+if [[ -n "${keyfile}" && -f "${keyfile}" ]]; then
+  cat "${keyfile}" >> "${COSIGN_KEY_LOG}"
+  printf '\n' >> "${COSIGN_KEY_LOG}"
+fi
 if [[ "${FAIL_COSIGN:-0}" == "1" ]]; then
   echo "stub: signature mismatch" >&2
   exit 1
-fi
-# Optional: require a specific --certificate-identity-regexp value (Enterprise install).
-if [[ -n "${REQUIRE_COSIGN_IDENTITY:-}" ]]; then
-  matched=0
-  prev=""
-  for arg in "$@"; do
-    if [[ "${prev}" == "--certificate-identity-regexp" && "${arg}" == "${REQUIRE_COSIGN_IDENTITY}" ]]; then
-      matched=1
-      break
-    fi
-    prev="${arg}"
-  done
-  if [[ "${matched}" != "1" ]]; then
-    echo "stub: identity mismatch (expected Enterprise identity)" >&2
-    exit 1
-  fi
 fi
 exit 0
 EOF
@@ -211,6 +211,7 @@ EOF
 
   : > "${work}/docker.log"
   : > "${work}/cosign.log"
+  : > "${work}/cosign-key.log"
   : > "${work}/sequence"
 
   set +e
@@ -222,9 +223,9 @@ EOF
       TMPDIR="${TMPDIR:-/tmp}" \
       DOCKER_LOG="${work}/docker.log" \
       COSIGN_LOG="${work}/cosign.log" \
+      COSIGN_KEY_LOG="${work}/cosign-key.log" \
       SEQUENCE="${work}/sequence" \
       FAIL_COSIGN="${fail_cosign}" \
-      REQUIRE_COSIGN_IDENTITY="${REQUIRE_COSIGN_IDENTITY:-}" \
       OKKEY_INSTALL_DIR="${install_dir}" \
       OKKEY_SALES_EMAIL="sales@example.com" \
       "${env_extra[@]}" \
@@ -237,6 +238,7 @@ EOF
   RUN_OUT="${out}"
   RUN_DOCKER="$(cat "${work}/docker.log")"
   RUN_COSIGN="$(cat "${work}/cosign.log")"
+  RUN_COSIGN_KEY="$(cat "${work}/cosign-key.log")"
   RUN_SEQUENCE="$(cat "${work}/sequence")"
   if [[ -f "${install_dir}/.env" ]]; then
     RUN_ENV="$(cat "${install_dir}/.env")"
@@ -255,41 +257,64 @@ ${RUN_OUT}"
   return 0
 }
 
-# SemVer tag: verify identity, then compose up.
+assert_key_based_verify() {
+  local line
+  printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- '--certificate-identity-regexp' && fail "cosign must not pass --certificate-identity-regexp
+${RUN_COSIGN}"
+  printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- '--certificate-oidc-issuer' && fail "cosign must not pass --certificate-oidc-issuer
+${RUN_COSIGN}"
+  printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- '--insecure-ignore-tlog' && fail "cosign must not pass --insecure-ignore-tlog
+${RUN_COSIGN}"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    [[ -z "${line}" ]] && continue
+    [[ "${line}" == verify\ --key\ * ]] || fail "cosign must be invoked as verify --key <file> <digest>
+${line}
+${RUN_COSIGN}"
+  done <<< "${RUN_COSIGN}"
+  printf '%s\n' "${RUN_COSIGN_KEY}" | grep -Fq -- '-----BEGIN PUBLIC KEY-----' || fail "key file missing PEM header
+${RUN_COSIGN_KEY}"
+  printf '%s\n' "${RUN_COSIGN_KEY}" | grep -Fq "${EXPECTED_PUBKEY_LINE}" || fail "key file missing embedded public key
+${RUN_COSIGN_KEY}"
+  printf '%s\n' "${RUN_COSIGN_KEY}" | grep -Fq -- '-----END PUBLIC KEY-----' || fail "key file missing PEM footer
+${RUN_COSIGN_KEY}"
+}
+
+# SemVer tag: key-based verify, then compose up.
 run_install "1.0.0-beta.5" 1 0 --
 [[ "${RUN_RC}" -eq 0 ]] || fail "SemVer install should succeed
 ${RUN_OUT}"
 [[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "SemVer order wrong:
 ${RUN_SEQUENCE}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_IDENTITY}" || fail "identity regexp missing
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/dev' && fail "default identity must not accept heads/dev
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/release' || fail "default identity must accept release branches
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/hotfix' || fail "default identity must accept hotfix branches
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_ISSUER}" || fail "OIDC issuer missing
-${RUN_COSIGN}"
+assert_key_based_verify
 for image in api worker web; do
-  printf '%s\n' "${RUN_COSIGN}" | grep -Fq "ghcr.io/okkeyapp/${image}@sha256:" || fail "missing ${image} digest verify
+  printf '%s\n' "${RUN_COSIGN}" | grep -Fq "registry.okkey.io/okkeyapp/${image}@sha256:" || fail "missing ${image} digest verify
 ${RUN_COSIGN}"
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.5" || fail "did not inspect ${image}:1.0.0-beta.5
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "registry.okkey.io/okkeyapp/${image}:1.0.0-beta.5" || fail "did not inspect ${image}:1.0.0-beta.5
 ${RUN_DOCKER}"
 done
 
-# Floating :dev still verifies (by digest) but default identity rejects heads/dev.
+# Floating :dev without opt-in still calls key-based cosign verify.
 run_install "dev" 1 0 --
 [[ "${RUN_RC}" -eq 0 ]] || fail ":dev install should succeed when cosign stub passes
 ${RUN_OUT}"
 [[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail ":dev order wrong:
 ${RUN_SEQUENCE}"
-printf '%s\n' "${RUN_DOCKER}" | grep -Fq 'ghcr.io/okkeyapp/api:dev' || fail ":dev tag was not inspected
+assert_key_based_verify
+printf '%s\n' "${RUN_DOCKER}" | grep -Fq 'registry.okkey.io/okkeyapp/api:dev' || fail ":dev tag was not inspected
 ${RUN_DOCKER}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_IDENTITY}" || fail ":dev without opt-in must use default (no heads/dev) identity
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/dev' && fail ":dev without opt-in must not trust heads/dev identity
-${RUN_COSIGN}"
+
+# :dev without opt-in fails closed when the stub verify fails.
+run_install "dev" 1 1 --
+[[ "${RUN_RC}" -ne 0 ]] || fail ":dev without --allow-dev should fail when cosign stub fails"
+printf '%s\n' "${RUN_OUT}" | grep -Fq 'cosign verify failed' || fail "unsigned :dev missing verify-failed error
+${RUN_OUT}"
+printf '%s\n' "${RUN_OUT}" | grep -Fq ':dev images are unsigned' || fail "unsigned :dev error must hint that :dev images are unsigned
+${RUN_OUT}"
+printf '%s\n' "${RUN_OUT}" | grep -Fq -- '--allow-dev' || fail "unsigned :dev error must mention --allow-dev
+${RUN_OUT}"
+printf '%s\n' "${RUN_OUT}" | grep -Fq 'OKKEY_COSIGN_ALLOW_DEV=1' || fail "unsigned :dev error must mention OKKEY_COSIGN_ALLOW_DEV=1
+${RUN_OUT}"
+assert_no_up
 
 # Foreign / missing signature stops before compose up.
 run_install "1.0.0-beta.5" 1 1 --
@@ -348,7 +373,7 @@ printf '%s\n' "${RUN_OUT}" | grep -Fq 'cosign is not installed' || fail "forced 
 ${RUN_OUT}"
 assert_no_up
 
-# --allow-candidate is a no-op (same as default) and still verifies (still no heads/dev).
+# --allow-candidate is a no-op and still verifies.
 run_install "1.0.0-beta.2-candidate" 1 0 -- --allow-candidate
 [[ "${RUN_RC}" -eq 0 ]] || fail "allow-candidate should succeed when cosign passes
 ${RUN_OUT}"
@@ -358,106 +383,69 @@ printf '%s\n' "${RUN_OUT}" | grep -Fq 'NOTE: --allow-candidate is a no-op' || fa
 ${RUN_OUT}"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'Signature verification stays on. This is not a bypass.' || fail "candidate note must say verification stays on
 ${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CANDIDATE_IDENTITY}" || fail "candidate identity regexp missing
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/hotfix/[0-9A-Za-z._-]+' || fail "candidate identity missing hotfix
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/dev' && fail "allow-candidate alone must not trust heads/dev
-${RUN_COSIGN}"
+assert_key_based_verify
 
-# Process env opt-in, same verify path / same default identity.
+# Process env opt-in, same verify path.
 run_install "1.0.0-beta.2-candidate" 1 0 OKKEY_ALLOW_CANDIDATE=1 --
 [[ "${RUN_RC}" -eq 0 ]] || fail "OKKEY_ALLOW_CANDIDATE should succeed when cosign passes
 ${RUN_OUT}"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'NOTE: OKKEY_ALLOW_CANDIDATE=1 is a no-op' || fail "env candidate no-op note missing
 ${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CANDIDATE_IDENTITY}" || fail "env candidate identity missing
-${RUN_COSIGN}"
+assert_key_based_verify
 [[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "env candidate skipped verify:
 ${RUN_SEQUENCE}"
 
-# --allow-dev / OKKEY_COSIGN_ALLOW_DEV=1 adds heads/dev only (verification stays on).
+# --allow-dev / OKKEY_COSIGN_ALLOW_DEV=1 skips verification for unsigned :dev only.
 run_install "dev" 1 0 -- --allow-dev
-[[ "${RUN_RC}" -eq 0 ]] || fail "allow-dev should succeed when cosign passes
+[[ "${RUN_RC}" -eq 0 ]] || fail "allow-dev should succeed for :dev
 ${RUN_OUT}"
-printf '%s\n' "${RUN_OUT}" | grep -Fq 'WARNING: trusting refs/heads/dev signatures (--allow-dev).' || fail "allow-dev warning missing
+printf '%s\n' "${RUN_OUT}" | grep -Fq ':dev images are not signed with the Okkey release cosign public key (--allow-dev).' || fail "allow-dev warning missing
 ${RUN_OUT}"
-printf '%s\n' "${RUN_OUT}" | grep -Fq 'Signature verification stays on. This is not a bypass.' || fail "allow-dev must say verification stays on
+printf '%s\n' "${RUN_OUT}" | grep -Fq 'Signature verification was skipped because of this opt-in.' || fail "allow-dev must say verification was skipped
 ${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_DEV_IDENTITY}" || fail "allow-dev identity missing
+[[ -z "${RUN_COSIGN}" ]] || fail "allow-dev must skip cosign for :dev
 ${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/dev' || fail "allow-dev must include heads/dev
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/release' || fail "allow-dev must keep release/* from the default set
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/hotfix' || fail "allow-dev must keep hotfix/* from the default set
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/main' && fail "allow-dev must not accept arbitrary branches
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/feature' && fail "allow-dev must not accept arbitrary branches
-${RUN_COSIGN}"
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "allow-dev skipped verify:
+[[ "${RUN_SEQUENCE}" == $'PULL\nUP' ]] || fail "allow-dev :dev sequence wrong:
 ${RUN_SEQUENCE}"
 
-run_install "dev" 1 0 OKKEY_COSIGN_ALLOW_DEV=1 --
-[[ "${RUN_RC}" -eq 0 ]] || fail "OKKEY_COSIGN_ALLOW_DEV should succeed when cosign passes
+run_install "dev" 0 0 OKKEY_COSIGN_ALLOW_DEV=1 --
+[[ "${RUN_RC}" -eq 0 ]] || fail "OKKEY_COSIGN_ALLOW_DEV should succeed for :dev without cosign
 ${RUN_OUT}"
-printf '%s\n' "${RUN_OUT}" | grep -Fq 'trusting refs/heads/dev signatures (OKKEY_COSIGN_ALLOW_DEV=1)' || fail "env allow-dev warning missing
+printf '%s\n' "${RUN_OUT}" | grep -Fq ':dev images are not signed with the Okkey release cosign public key (OKKEY_COSIGN_ALLOW_DEV=1).' || fail "env allow-dev warning missing
 ${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_DEV_IDENTITY}" || fail "env allow-dev identity missing
+[[ -z "${RUN_COSIGN}" ]] || fail "env allow-dev must skip cosign for :dev
 ${RUN_COSIGN}"
+[[ "${RUN_SEQUENCE}" == $'PULL\nUP' ]] || fail "env allow-dev :dev sequence wrong:
+${RUN_SEQUENCE}"
 
-# allow-dev + allow-candidate combines both widenings.
+# Release tags with --allow-dev still verify.
+run_install "1.0.0-beta.5" 1 0 -- --allow-dev
+[[ "${RUN_RC}" -eq 0 ]] || fail "release tag with --allow-dev should still verify and succeed
+${RUN_OUT}"
+[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "release tag with --allow-dev skipped verify:
+${RUN_SEQUENCE}"
+assert_key_based_verify
+printf '%s\n' "${RUN_OUT}" | grep -Fq 'verification was skipped' && fail "release tag must not skip verification because of --allow-dev
+${RUN_OUT}"
+
+# allow-dev + allow-candidate on :dev still skips (candidate is a no-op).
 run_install "dev" 1 0 OKKEY_COSIGN_ALLOW_DEV=1 OKKEY_ALLOW_CANDIDATE=1 --
 [[ "${RUN_RC}" -eq 0 ]] || fail "allow-dev+candidate should succeed
 ${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CANDIDATE_DEV_IDENTITY}" || fail "combined identity missing
+[[ -z "${RUN_COSIGN}" ]] || fail "allow-dev+candidate must skip cosign for :dev
 ${RUN_COSIGN}"
 
 # OKKEY_COSIGN_ALLOW_DEV in the install .env is ignored.
 INSTALL_ENV_EXTRA='OKKEY_COSIGN_ALLOW_DEV=1'
 run_install "dev" 1 0 --
 unset INSTALL_ENV_EXTRA
-[[ "${RUN_RC}" -eq 0 ]] || fail ".env allow-dev line should still install with the default identity
+[[ "${RUN_RC}" -eq 0 ]] || fail ".env allow-dev line should still verify :dev
 ${RUN_OUT}"
-printf '%s\n' "${RUN_OUT}" | grep -Fq 'trusting refs/heads/dev' && fail ".env must not enable allow-dev
+printf '%s\n' "${RUN_OUT}" | grep -Fq 'verification was skipped' && fail ".env must not enable allow-dev
 ${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_IDENTITY}" || fail ".env allow-dev line changed the identity
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'heads/dev' && fail ".env allow-dev line trusted heads/dev
-${RUN_COSIGN}"
-
-# Explicit identity override without heads/dev + allow-dev must fail loudly.
-CUSTOM_IDENTITY='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/tags/v1\.2\.3$'
-run_install "1.0.0-beta.5" 1 0 \
-  OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP="${CUSTOM_IDENTITY}" \
-  OKKEY_COSIGN_ALLOW_DEV=1 --
-[[ "${RUN_RC}" -ne 0 ]] || fail "allow-dev + override without heads/dev must fail loudly
-${RUN_OUT}"
-printf '%s\n' "${RUN_OUT}" | grep -Fq 'has no effect while OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP is set without heads/dev' \
-  || fail "missing loud allow-dev/override conflict error
-${RUN_OUT}"
-assert_no_up
-
-# Explicit override that already includes heads/dev wins (allow-dev does not rewrite it).
-CUSTOM_DEV_IDENTITY='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/dev|tags/v1\.2\.3)$'
-run_install "1.0.0-beta.5" 1 0 \
-  OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP="${CUSTOM_DEV_IDENTITY}" \
-  OKKEY_COSIGN_ALLOW_DEV=1 --
-[[ "${RUN_RC}" -eq 0 ]] || fail "custom identity with heads/dev should succeed
-${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CUSTOM_DEV_IDENTITY}" || fail "custom identity override missing
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_DEV_IDENTITY}" && fail "allow-dev must not replace an explicit identity override
-${RUN_COSIGN}"
-
-# Explicit override alone (no allow-dev) still replaces built-ins.
-run_install "1.0.0-beta.5" 1 0 \
-  OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP="${CUSTOM_IDENTITY}" --
-[[ "${RUN_RC}" -eq 0 ]] || fail "custom identity override should succeed
-${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CUSTOM_IDENTITY}" || fail "custom identity override missing
-${RUN_COSIGN}"
+[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail ".env allow-dev line skipped verify:
+${RUN_SEQUENCE}"
+assert_key_based_verify
 
 # A bad signature is still fatal with --allow-candidate.
 run_install "1.0.0-beta.2-candidate" 1 1 -- --allow-candidate
@@ -470,12 +458,11 @@ assert_no_up
 INSTALL_ENV_EXTRA='OKKEY_ALLOW_CANDIDATE=1'
 run_install "dev" 1 0 --
 unset INSTALL_ENV_EXTRA
-[[ "${RUN_RC}" -eq 0 ]] || fail ".env candidate line should still install with the default identity
+[[ "${RUN_RC}" -eq 0 ]] || fail ".env candidate line should still install with key verification
 ${RUN_OUT}"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'is a no-op' && fail ".env must not enable candidate mode
 ${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_IDENTITY}" || fail ".env candidate line changed the identity
-${RUN_COSIGN}"
+assert_key_based_verify
 
 # --- Image ref resolution: process env > .env > default (same as compose) ---
 
@@ -488,12 +475,13 @@ run_install "1.0.0-beta.5" 1 0 \
 ${RUN_OUT}"
 [[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "process-env custom images sequence wrong:
 ${RUN_SEQUENCE}"
+assert_key_based_verify
 for image in api worker web; do
   printf '%s\n' "${RUN_COSIGN}" | grep -Fq "registry.example/okkey/${image}@sha256:" || fail "cosign must verify process-env ${image}
 ${RUN_COSIGN}"
   printf '%s\n' "${RUN_DOCKER}" | grep -Fq "registry.example/okkey/${image}:1.0.0-beta.5" || fail "inspect must use process-env ${image}
 ${RUN_DOCKER}"
-  printf '%s\n' "${RUN_COSIGN}" | grep -Fq "ghcr.io/okkeyapp/${image}@sha256:" && fail "must not verify default ghcr ${image} when process env set
+  printf '%s\n' "${RUN_COSIGN}" | grep -Fq "registry.okkey.io/okkeyapp/${image}@sha256:" && fail "must not verify default registry ${image} when process env set
 ${RUN_COSIGN}"
 done
 # Existing .env is not silently rewritten; note says this run uses process env.
@@ -511,9 +499,9 @@ ${RUN_OUT}"
 printf '%s\n' "${RUN_ENV}" | grep -Eq '^OKKEY_IMAGE_TAG=1.0.0-beta.5$' || fail "must not rewrite existing .env tag
 ${RUN_ENV}"
 for image in api worker web; do
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:exported-tag-b" || fail "inspect must use process-env tag for ${image}
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "registry.okkey.io/okkeyapp/${image}:exported-tag-b" || fail "inspect must use process-env tag for ${image}
 ${RUN_DOCKER}"
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.5" && fail "must not inspect .env tag when process-env tag wins for ${image}
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "registry.okkey.io/okkeyapp/${image}:1.0.0-beta.5" && fail "must not inspect .env tag when process-env tag wins for ${image}
 ${RUN_DOCKER}"
 done
 
@@ -539,9 +527,9 @@ ${RUN_COSIGN}"
 printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'envfile.example/okkey/api@sha256:' && fail "must not verify .env api when process env wins
 ${RUN_COSIGN}"
 # Unset process-env worker/web still fall through to defaults (not in .env here).
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'ghcr.io/okkeyapp/worker@sha256:' || fail "worker should fall back to default
+printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'registry.okkey.io/okkeyapp/worker@sha256:' || fail "worker should fall back to default
 ${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'ghcr.io/okkeyapp/web@sha256:' || fail "web should fall back to default
+printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'registry.okkey.io/okkeyapp/web@sha256:' || fail "web should fall back to default
 ${RUN_COSIGN}"
 
 # Defaults apply when neither process env nor .env sets image names.
@@ -549,7 +537,7 @@ run_install "1.0.0-beta.5" 1 0 --
 [[ "${RUN_RC}" -eq 0 ]] || fail "default images should succeed
 ${RUN_OUT}"
 for image in api worker web; do
-  printf '%s\n' "${RUN_COSIGN}" | grep -Fq "ghcr.io/okkeyapp/${image}@sha256:" || fail "default cosign missing ${image}
+  printf '%s\n' "${RUN_COSIGN}" | grep -Fq "registry.okkey.io/okkeyapp/${image}@sha256:" || fail "default cosign missing ${image}
 ${RUN_COSIGN}"
 done
 
@@ -582,9 +570,9 @@ run_install "from-env-should-not-win" 1 0 OKKEY_IMAGE_TAG= --
 [[ "${RUN_RC}" -eq 0 ]] || fail "empty process-env tag should still install with compose default
 ${RUN_OUT}"
 for image in api worker web; do
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:1.0.0-beta.5" || fail "empty process tag must use compose default for ${image}
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "registry.okkey.io/okkeyapp/${image}:1.0.0-beta.5" || fail "empty process tag must use compose default for ${image}
 ${RUN_DOCKER}"
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/okkeyapp/${image}:from-env-should-not-win" && fail "empty process tag must not use .env tag for ${image}
+  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "registry.okkey.io/okkeyapp/${image}:from-env-should-not-win" && fail "empty process tag must not use .env tag for ${image}
 ${RUN_DOCKER}"
 done
 
@@ -626,58 +614,10 @@ unset INSTALL_ENV_EXTRA
 ${RUN_OUT}"
 [[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "enterprise override sequence wrong:
 ${RUN_SEQUENCE}"
+assert_key_based_verify
 for image in api worker web; do
   printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/example/okkey-enterprise/${image}:dev" || fail "signed enterprise override inspect :dev for ${image}
 ${RUN_DOCKER}"
 done
-
-# Enterprise install: both Core + Enterprise identity vars set, ENTERPRISE_IMAGE_TAG
-# pins the compose images → verify must use the Enterprise identity (not Core).
-EXPECTED_ENTERPRISE_IDENTITY='^https://github\.com/okkeyapp/okkey-enterprise/\.github/workflows/publish-images\.yml@refs/(?:heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-CORE_OVERRIDE_IDENTITY='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/tags/v9\.9\.9$'
-INSTALL_ENV_EXTRA="OKKEY_ENTERPRISE_IMAGE_TAG=1.2.3
-OKKEY_API_IMAGE=ghcr.io/example/okkey-enterprise/api
-OKKEY_WORKER_IMAGE=ghcr.io/example/okkey-enterprise/worker
-OKKEY_WEB_IMAGE=ghcr.io/example/okkey-enterprise/web
-OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${CORE_OVERRIDE_IDENTITY}
-OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${EXPECTED_ENTERPRISE_IDENTITY}"
-REQUIRE_COSIGN_IDENTITY="${EXPECTED_ENTERPRISE_IDENTITY}" \
-  run_install "1.0.0-beta.5" 1 0 --
-unset INSTALL_ENV_EXTRA REQUIRE_COSIGN_IDENTITY
-[[ "${RUN_RC}" -eq 0 ]] || fail "Enterprise install with both identities must verify with Enterprise identity
-${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_ENTERPRISE_IDENTITY}" || fail "Enterprise install missing Enterprise identity on cosign
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CORE_OVERRIDE_IDENTITY}" && fail "Enterprise install must not verify compose images with Core identity
-${RUN_COSIGN}"
-for image in api worker web; do
-  printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/example/okkey-enterprise/${image}:1.2.3" || fail "Enterprise install inspect :1.2.3 for ${image}
-${RUN_DOCKER}"
-done
-
-# Both identities set but no ENTERPRISE_IMAGE_TAG → Core compose images keep Core identity.
-INSTALL_ENV_EXTRA="OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${CORE_OVERRIDE_IDENTITY}
-OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${EXPECTED_ENTERPRISE_IDENTITY}"
-REQUIRE_COSIGN_IDENTITY="${CORE_OVERRIDE_IDENTITY}" \
-  run_install "1.0.0-beta.5" 1 0 --
-unset INSTALL_ENV_EXTRA REQUIRE_COSIGN_IDENTITY
-[[ "${RUN_RC}" -eq 0 ]] || fail "Core install with both identities must keep Core identity
-${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CORE_OVERRIDE_IDENTITY}" || fail "Core install missing Core identity on cosign
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_ENTERPRISE_IDENTITY}" && fail "Core install must not use Enterprise identity without ENTERPRISE_IMAGE_TAG
-${RUN_COSIGN}"
-
-# OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP in .env overrides the default (process env still wins).
-OVERRIDE_IDENTITY='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/heads/dev$'
-INSTALL_ENV_EXTRA="OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP=${OVERRIDE_IDENTITY}"
-run_install "dev" 1 0 --
-unset INSTALL_ENV_EXTRA
-[[ "${RUN_RC}" -eq 0 ]] || fail ".env identity override should succeed
-${RUN_OUT}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${OVERRIDE_IDENTITY}" || fail ".env identity override missing
-${RUN_COSIGN}"
-printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${EXPECTED_IDENTITY}" && fail ".env identity override did not replace default
-${RUN_COSIGN}"
 
 echo "OK: install.sh cosign verify"

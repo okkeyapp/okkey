@@ -30,10 +30,10 @@ function withEnv(vars: Record<string, string | undefined>, run: () => void): voi
   }
 }
 
-test("resolveSalesEmail requires an explicit address", () => {
-  assert.throws(() => resolveSalesEmail(undefined), /OKKEY_SALES_EMAIL is required/);
-  assert.throws(() => resolveSalesEmail(""), /OKKEY_SALES_EMAIL is required/);
-  assert.throws(() => resolveSalesEmail("   "), /OKKEY_SALES_EMAIL is required/);
+test("resolveSalesEmail defaults unset, empty, or whitespace-only values", () => {
+  assert.equal(resolveSalesEmail(undefined), "hello@okkey.io");
+  assert.equal(resolveSalesEmail(""), "hello@okkey.io");
+  assert.equal(resolveSalesEmail("   "), "hello@okkey.io");
   assert.throws(() => resolveSalesEmail("not-an-email"), /valid email/);
 });
 
@@ -41,9 +41,9 @@ test("resolveSalesEmail accepts a trimmed address", () => {
   assert.equal(resolveSalesEmail("  sales@example.com  "), "sales@example.com");
 });
 
-test("loadConfig throws without OKKEY_SALES_EMAIL outside test preload", () => {
+test("loadConfig uses hello@okkey.io without OKKEY_SALES_EMAIL outside test preload", () => {
   // Empty string (not delete): loadEnvFile only fills undefined keys, so a local
-  // `.env` cannot reintroduce a value and mask the fail-closed check.
+  // `.env` cannot reintroduce a value and mask the default.
   withEnv(
     {
       NODE_ENV: "production",
@@ -53,7 +53,7 @@ test("loadConfig throws without OKKEY_SALES_EMAIL outside test preload", () => {
       CRYPTO_ROLLOUT_MODE: "strict",
     },
     () => {
-      assert.throws(() => loadConfig(), /OKKEY_SALES_EMAIL is required/);
+      assert.equal(loadConfig().salesEmail, "hello@okkey.io");
     },
   );
 
@@ -66,7 +66,7 @@ test("loadConfig throws without OKKEY_SALES_EMAIL outside test preload", () => {
       CRYPTO_ROLLOUT_MODE: "compat",
     },
     () => {
-      assert.throws(() => loadConfig(), /OKKEY_SALES_EMAIL is required/);
+      assert.equal(loadConfig().salesEmail, "hello@okkey.io");
     },
   );
 });

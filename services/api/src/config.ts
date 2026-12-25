@@ -240,7 +240,8 @@ export interface ApiConfig {
   emailFrom: string;
   /**
    * Sales inbox for workspace plan-change / license purchase requests (manual fulfillment).
-   * Required via `OKKEY_SALES_EMAIL` in every environment (no built-in default).
+   * Resolved from `OKKEY_SALES_EMAIL`; unset, empty, or whitespace-only uses
+   * {@link DEFAULT_OKKEY_SALES_EMAIL}.
    */
   salesEmail: string;
   emailProvider: EmailProvider;
@@ -523,16 +524,18 @@ function parseDeploymentMode(value: string | undefined): DeploymentMode {
   throw new Error(`OKKEY_DEPLOYMENT_MODE must be "self_hosted" or "saas", got: ${value}`);
 }
 
+/** Default sales inbox when `OKKEY_SALES_EMAIL` is unset, empty, or whitespace-only. */
+export const DEFAULT_OKKEY_SALES_EMAIL = "hello@okkey.io";
+
 /**
  * Sales inbox for plan-change / license purchase request emails (`OKKEY_SALES_EMAIL`).
- * Required in production, development, and test — no hardcoded fallback addresses.
+ * Unset, empty, or whitespace-only values resolve to {@link DEFAULT_OKKEY_SALES_EMAIL}.
+ * A non-empty value must contain `@` and be at most 320 characters.
  */
 export function resolveSalesEmail(raw: string | undefined): string {
   const trimmed = (raw ?? "").trim();
   if (!trimmed) {
-    throw new Error(
-      "OKKEY_SALES_EMAIL is required (license / plan-change request recipient). Set it explicitly; there is no default address.",
-    );
+    return DEFAULT_OKKEY_SALES_EMAIL;
   }
   if (!trimmed.includes("@") || trimmed.length > 320) {
     throw new Error("OKKEY_SALES_EMAIL must be a valid email address");

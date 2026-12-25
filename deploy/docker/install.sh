@@ -2,7 +2,7 @@
 # Okkey Core — one-command self-host installer (Docker Compose).
 #
 # Release pin (script, compose files, and container tag). Never `:latest`.
-#   curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.5/deploy/docker/install.sh \
+#   curl -fsSL https://get.okkey.io/v1.0.0-beta.5/deploy/docker/install.sh \
 #     | OKKEY_REF=v1.0.0-beta.5 OKKEY_IMAGE_TAG=1.0.0-beta.5 bash
 #
 # Env must be on the right of `|` so bash sees it (`VAR=x curl | bash` does not).
@@ -13,25 +13,26 @@
 # Emergency bypass (not for production; prints a loud warning):
 #   ./deploy/docker/install.sh --skip-cosign-verify
 #
-# Default trust: refs/tags/v*, refs/heads/release/*, refs/heads/hotfix/*.
-# --allow-candidate is accepted for compatibility (no-op; same as default).
+# Default trust: Okkey release cosign public key (key-based verify).
+# --allow-candidate is accepted for compatibility (no-op).
 #
-# Tracking :dev images (signed from refs/heads/dev). Opt-in; verification stays on:
+# Tracking :dev images are not signed with the Okkey release cosign public key.
+# --allow-dev / OKKEY_COSIGN_ALLOW_DEV=1 skips verification for :dev only:
 #   curl -fsSL …/install.sh | OKKEY_COSIGN_ALLOW_DEV=1 OKKEY_IMAGE_TAG=dev bash
 #   ./deploy/docker/install.sh --allow-dev
 set -euo pipefail
 
 OKKEY_INSTALL_DIR="${OKKEY_INSTALL_DIR:-$HOME/okkey}"
-# Alias: OKKEY_RAW_BASE → OKKEY_REPO_RAW_BASE (repo root on raw.githubusercontent.com, no trailing slash).
+# Alias: OKKEY_RAW_BASE → OKKEY_REPO_RAW_BASE (installer download base, no trailing slash).
 if [[ -n "${OKKEY_RAW_BASE:-}" ]]; then
   OKKEY_REPO_RAW_BASE="${OKKEY_RAW_BASE}"
 fi
-OKKEY_REPO_RAW_BASE="${OKKEY_REPO_RAW_BASE:-https://raw.githubusercontent.com/okkeyapp/okkey}"
+OKKEY_REPO_RAW_BASE="${OKKEY_REPO_RAW_BASE:-https://get.okkey.io}"
 # Git ref for raw file downloads (branch, tag, or commit SHA).
 # Default is the current release tag (v*), matching the documented install pin.
-# Not the same as OKKEY_IMAGE_TAG (GHCR container tag; see .env.example).
+# Not the same as OKKEY_IMAGE_TAG (container tag; see .env.example).
 OKKEY_REF="${OKKEY_REF:-v1.0.0-beta.5}"
-# Historical production pin name (first planned SemVer). Not published in GHCR yet —
+# Historical production pin name (first planned SemVer). Not published to the registry yet —
 # OKKEY_CHANNEL=prod is refused until a SemVer exists (or OKKEY_PROD_CHANNEL_FORCE=1).
 # Used only when OKKEY_CHANNEL=prod is forced and OKKEY_IMAGE_TAG is unset. Never `:latest`.
 OKKEY_PROD_IMAGE_TAG="${OKKEY_PROD_IMAGE_TAG:-1.0.0-beta.5}"
@@ -45,18 +46,17 @@ usage() {
   cat <<'EOF'
 Usage: install.sh [--skip-cosign-verify] [--allow-candidate] [--allow-dev]
 
-  --skip-cosign-verify   Emergency bypass: do not verify GHCR cosign signatures
+  --skip-cosign-verify   Emergency bypass: do not verify image signatures
+                         with the Okkey release cosign public key
                          before docker compose up. Prints a loud warning.
                          Off by default. Not for production.
-  --allow-candidate      Compatibility no-op. Default trust already includes
-                         refs/tags/v*, refs/heads/release/*, and
-                         refs/heads/hotfix/*. Verification stays on.
+  --allow-candidate      Compatibility no-op. Verification stays on.
                          Process env: OKKEY_ALLOW_CANDIDATE=1 (not read from .env).
-  --allow-dev            Also accept publish-images.yml signatures from
-                         refs/heads/dev (tracking :dev images).
-                         Verification stays on. Does not trust other branches.
+  --allow-dev            Skip signature verification only when the effective
+                         image tag is exactly :dev (those images are unsigned).
+                         Release tags still require a valid signature.
                          Off by default. Process env: OKKEY_COSIGN_ALLOW_DEV=1
-                         (not read from .env). Required for staging/dev servers
+                         (not read from .env). Use for staging/dev servers
                          that install OKKEY_IMAGE_TAG=dev.
   -h, --help             Show this help
 EOF
@@ -105,14 +105,6 @@ strip_env_quotes() {
   printf '%s\n' "${value}"
 }
 
-# True when an identity override includes an exact heads/dev path-segment token
-# (not a prefix of heads/develop). Kept in sync with overrideAllowsHeadsDev in
-# services/api/src/update-agent/cosign-identity.ts.
-override_allows_heads_dev() {
-  local re="$1"
-  [[ "${re}" =~ (^|[^A-Za-z0-9])heads/dev(\||\)|/|\$|$) ]]
-}
-
 # Read KEY=value from the install-dir .env (no export). Empty if missing.
 env_file_value() {
   local key="$1"
@@ -143,12 +135,6 @@ replace_env() {
   fi
 }
 
-# True when /dev/tty can actually be opened (controlling tty present).
-# `-r/-w /dev/tty` can pass in CI/cloud-init/setsid without a usable ctty.
-tty_usable() {
-  { : </dev/tty; } 2>/dev/null
-}
-
 # Loose email check: must contain one @ and a dot in the domain; no spaces.
 is_valid_sales_email() {
   local email="$1"
@@ -160,79 +146,48 @@ is_valid_sales_email() {
   return 0
 }
 
-# Resolve required sales inbox into `sales_email` without writing install files.
-# Prefer process env, then existing ./.env, then interactive prompt; never invent a default.
-# Must run before fetch_file / .env minting so a failed check leaves the install untouched.
+# Default sales inbox when process env and the install .env leave it unset/empty.
+OKKEY_DEFAULT_SALES_EMAIL="hello@okkey.io"
+
+# Resolve sales inbox into `sales_email` without writing install files.
+# Prefer process env, then existing ./.env, then the default address.
+# Empty values are treated as unset. Must run before fetch_file / .env minting
+# so an invalid supplied address leaves the install untouched.
 resolve_sales_email() {
   sales_email="${OKKEY_SALES_EMAIL:-}"
   if [[ -z "${sales_email}" ]]; then
     sales_email="$(env_file_value OKKEY_SALES_EMAIL)"
   fi
-  if [[ -n "${sales_email}" ]] && ! is_valid_sales_email "${sales_email}"; then
+  if [[ -z "${sales_email}" ]]; then
+    sales_email="${OKKEY_DEFAULT_SALES_EMAIL}"
+  fi
+  if ! is_valid_sales_email "${sales_email}"; then
     die "OKKEY_SALES_EMAIL is invalid: ${sales_email}
 Set a real inbox address (must contain @ and a domain)."
   fi
-  if [[ -n "${sales_email}" ]]; then
-    return 0
-  fi
-  # `curl … | bash` makes stdin a pipe (not a TTY). Prefer a usable /dev/tty when a
-  # controlling terminal is attached; hard-fail with a clear hint when there is none
-  # (CI, cloud-init, setsid, ssh without -t).
-  local prompt_tty=""
-  if tty_usable; then
-    prompt_tty="/dev/tty"
-  elif [[ -t 0 ]]; then
-    prompt_tty=""
-  else
-    die "OKKEY_SALES_EMAIL is required (non-interactive install).
-Pass it on the right of \`|\` or set it in ${OKKEY_INSTALL_DIR}/.env before re-running, e.g.
-  curl -fsSL …/install.sh | OKKEY_SALES_EMAIL=sales@your-company.example bash
-There is no built-in default address."
-  fi
-  log "==> OKKEY_SALES_EMAIL is required (license / plan-change request recipient; no default)."
-  while true; do
-    if [[ -n "${prompt_tty}" ]]; then
-      printf 'OKKEY_SALES_EMAIL: ' >"${prompt_tty}"
-      # shellcheck disable=SC2162
-      read -r sales_email <"${prompt_tty}" || true
-    else
-      printf 'OKKEY_SALES_EMAIL: ' >&2
-      read -r sales_email || true
-    fi
-    sales_email="$(printf '%s' "${sales_email}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    if is_valid_sales_email "${sales_email}"; then
-      break
-    fi
-    if [[ -n "${prompt_tty}" ]]; then
-      printf '%s\n' "error: enter a valid email address (example: sales@your-company.example)" >"${prompt_tty}"
-    else
-      log "error: enter a valid email address (example: sales@your-company.example)" >&2
-    fi
-  done
 }
 
 need_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
 }
 
-# Cosign identity defaults. Prefer deploy/docker/cosign-identity.sh (shared with
-# the update agent) when this script runs from a checkout; otherwise use the
-# same literals so `curl … | bash` still works. Keep in sync via
-# scripts/test/cosign-identity-regexp.test.mjs.
-# Default: refs/tags/v*, refs/heads/release/*, refs/heads/hotfix/* (not heads/dev).
-# --allow-dev / OKKEY_COSIGN_ALLOW_DEV=1 adds refs/heads/dev (process env only).
-# --allow-candidate is a compatibility no-op. Explicit
-# OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP replaces the built-in sets.
-OKKEY_COSIGN_DEFAULT_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-OKKEY_COSIGN_DEFAULT_DEV_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/dev|heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-# Alias kept for callers / tests that still ask for "candidate"; same as default (TSK-302).
-OKKEY_COSIGN_CANDIDATE_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-OKKEY_COSIGN_CANDIDATE_DEV_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/dev|heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-OKKEY_COSIGN_ENTERPRISE_DEFAULT_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey-enterprise/\.github/workflows/publish-images\.yml@refs/(?:heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-OKKEY_COSIGN_ENTERPRISE_DEFAULT_DEV_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey-enterprise/\.github/workflows/publish-images\.yml@refs/(?:heads/dev|heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-OKKEY_COSIGN_ENTERPRISE_CANDIDATE_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey-enterprise/\.github/workflows/publish-images\.yml@refs/(?:heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-OKKEY_COSIGN_ENTERPRISE_CANDIDATE_DEV_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey-enterprise/\.github/workflows/publish-images\.yml@refs/(?:heads/dev|heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
-OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER_DEFAULT='https://token.actions.githubusercontent.com'
+# Okkey release cosign public key. Release images are signed with the matching
+# private key (`cosign sign --yes --key`); verify with this public key.
+# The floating :dev tag is not signed with this key.
+OKKEY_COSIGN_RELEASE_PUBKEY='-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/osFaEVjKiGqZxbjplMMh6m6uTLg
+DK4+lLmwfIbe5uPpIvTXufzuBoKDUhKwpPw8HTxsi0qglijmRwzxu3BBkw==
+-----END PUBLIC KEY-----'
+
+# Temporary file that holds the embedded public key during cosign verify.
+cosign_pubkey_file=""
+
+cleanup_cosign_pubkey() {
+  if [[ -n "${cosign_pubkey_file}" ]]; then
+    rm -f "${cosign_pubkey_file}"
+    cosign_pubkey_file=""
+  fi
+}
 
 # Same precedence as Compose: process env (even when empty) wins over --env-file
 # .env. Empty values are returned as empty so callers can apply `:-` defaults
@@ -316,26 +271,26 @@ warn_skip_cosign() {
     "==> WARNING: Emergency bypass only. Do not use this for production." >&2
 }
 
-# Opt-in for refs/heads/dev signatures (tracking :dev). Verification stays on.
+# Opt-in skip for unsigned :dev images. Verification stays on for every other tag.
 warn_allow_dev() {
   local why="$1"
   printf '%s\n' \
-    "==> WARNING: trusting refs/heads/dev signatures (${why})." \
-    "==> WARNING: also accepting publish-images signatures from refs/heads/dev." \
-    "==> WARNING: Signature verification stays on. This is not a bypass." >&2
+    "==> WARNING: :dev images are not signed with the Okkey release cosign public key (${why})." \
+    "==> WARNING: Signature verification was skipped because of this opt-in." \
+    "==> WARNING: This skip applies only when the effective image tag is exactly dev." >&2
 }
 
-# Compatibility: --allow-candidate no longer widens trust (already in default).
+# Compatibility: --allow-candidate is a no-op for key-based verification.
 warn_allow_candidate() {
   local why="$1"
   printf '%s\n' \
-    "==> NOTE: ${why} is a no-op; default trust already includes refs/tags/v*, refs/heads/release/*, and refs/heads/hotfix/*." \
+    "==> NOTE: ${why} is a no-op; installer verification uses the Okkey release cosign public key." \
     "==> NOTE: Signature verification stays on. This is not a bypass." >&2
 }
 
-# Verify cosign keyless signatures for api/web/worker before compose up.
-# Default trusts refs/tags/v*, refs/heads/release/*, refs/heads/hotfix/*.
-# :dev needs --allow-dev / OKKEY_COSIGN_ALLOW_DEV=1.
+# Verify cosign key signatures for api/web/worker before compose up.
+# Uses the Okkey release cosign public key. :dev is unsigned; --allow-dev /
+# OKKEY_COSIGN_ALLOW_DEV=1 skips verification for that tag only.
 # Emergency bypass is the CLI flag --skip-cosign-verify (or the equivalent
 # process env OKKEY_SKIP_COSIGN_VERIFY=1). Local installs that skip pull also
 # skip verify unless OKKEY_FORCE_COSIGN_VERIFY=1.
@@ -343,6 +298,7 @@ verify_pulled_image_signatures() {
   local skip_pull="${1:-0}"
   local allow_candidate=0
   local allow_dev=0
+  local image_tag
 
   # Process env only. A line in the install .env does not enable these.
   if [[ "${ALLOW_CANDIDATE_FLAG}" == "1" || "${OKKEY_ALLOW_CANDIDATE:-}" == "1" ]]; then
@@ -365,8 +321,26 @@ verify_pulled_image_signatures() {
     return 0
   fi
 
+  if [[ "${allow_candidate}" == "1" ]]; then
+    if [[ "${ALLOW_CANDIDATE_FLAG}" == "1" ]]; then
+      warn_allow_candidate "--allow-candidate"
+    else
+      warn_allow_candidate "OKKEY_ALLOW_CANDIDATE=1"
+    fi
+  fi
+
+  image_tag="$(compose_image_tag)"
+  if [[ "${image_tag}" == "dev" && "${allow_dev}" == "1" ]]; then
+    if [[ "${ALLOW_DEV_FLAG}" == "1" ]]; then
+      warn_allow_dev "--allow-dev"
+    else
+      warn_allow_dev "OKKEY_COSIGN_ALLOW_DEV=1"
+    fi
+    return 0
+  fi
+
   if ! command -v cosign >/dev/null 2>&1; then
-    die "cosign is not installed, so GHCR image signatures cannot be verified.
+    die "cosign is not installed, so image signatures cannot be verified.
 Install cosign and re-run:
   https://docs.sigstore.dev/cosign/system_config/installation/
 Emergency bypass (prints a warning; not for production):
@@ -375,101 +349,34 @@ Emergency bypass (prints a warning; not for production):
   fi
   need_cmd docker
 
-  # Precedence: process env, then install .env, then shared default / allow-dev.
-  # When --allow-dev is also set with an explicit override, the override must
-  # already include heads/dev (Enterprise wrapper expands its identity before
-  # export); otherwise fail loudly instead of silently ignoring.
-  local identity_regexp="${OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP:-}"
-  if [[ -z "${identity_regexp}" ]]; then
-    identity_regexp="$(env_file_value OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP)"
-  fi
-  if [[ -n "${identity_regexp}" ]]; then
-    if [[ "${allow_dev}" == "1" ]] && ! override_allows_heads_dev "${identity_regexp}"; then
-      die "--allow-dev / OKKEY_COSIGN_ALLOW_DEV=1 has no effect while OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP is set without heads/dev.
-Include heads/dev in that regexp, or unset the override so the built-in allow-dev set applies."
-    fi
-  elif [[ "${allow_dev}" == "1" ]]; then
-    identity_regexp="${OKKEY_COSIGN_DEFAULT_DEV_IDENTITY_REGEXP}"
-  else
-    identity_regexp="${OKKEY_COSIGN_DEFAULT_IDENTITY_REGEXP}"
-  fi
-
-  # Enterprise identity (independent of Core). Used when compose pins
-  # OKKEY_ENTERPRISE_IMAGE_TAG — those api/worker/web images are Enterprise-signed.
-  # Core-only installs keep the Core identity even if the Enterprise override is
-  # present in .env for the update agent.
-  local enterprise_identity_regexp="${OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP:-}"
-  if [[ -z "${enterprise_identity_regexp}" ]]; then
-    enterprise_identity_regexp="$(env_file_value OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP)"
-  fi
-  if [[ -n "${enterprise_identity_regexp}" ]]; then
-    if [[ "${allow_dev}" == "1" ]] && ! override_allows_heads_dev "${enterprise_identity_regexp}"; then
-      die "--allow-dev / OKKEY_COSIGN_ALLOW_DEV=1 has no effect while OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP is set without heads/dev.
-Include heads/dev in that regexp, or unset the override so the built-in allow-dev set applies."
-    fi
-  fi
-  local enterprise_tag
-  enterprise_tag="$(resolve_env_value OKKEY_ENTERPRISE_IMAGE_TAG)"
-  local verify_identity_regexp="${identity_regexp}"
-  if [[ -n "${enterprise_identity_regexp}" && -n "${enterprise_tag}" ]]; then
-    verify_identity_regexp="${enterprise_identity_regexp}"
-  fi
-
-  # Precedence: process env, then install .env, then shared default.
-  local oidc_issuer="${OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER:-}"
-  if [[ -z "${oidc_issuer}" ]]; then
-    oidc_issuer="$(env_file_value OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER)"
-  fi
-  if [[ -z "${oidc_issuer}" ]]; then
-    oidc_issuer="${OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER_DEFAULT}"
-  fi
-
-  if [[ "${allow_candidate}" == "1" ]]; then
-    if [[ "${ALLOW_CANDIDATE_FLAG}" == "1" ]]; then
-      warn_allow_candidate "--allow-candidate"
-    else
-      warn_allow_candidate "OKKEY_ALLOW_CANDIDATE=1"
-    fi
-  fi
-  if [[ "${allow_dev}" == "1" && -z "${OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP:-}" ]]; then
-    # Only warn when the built-in allow-dev set is actually used (no process-env
-    # or .env override).
-    local env_override
-    env_override="$(env_file_value OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP)"
-    if [[ -z "${env_override}" ]]; then
-      if [[ "${ALLOW_DEV_FLAG}" == "1" ]]; then
-        warn_allow_dev "--allow-dev"
-      else
-        warn_allow_dev "OKKEY_COSIGN_ALLOW_DEV=1"
-      fi
-    fi
-  fi
-
   # compose_image_ref resolves name+tag the same way compose does
   # (ENTERPRISE_IMAGE_TAG → IMAGE_TAG → 1.0.0-beta.5).
   local refs=()
-  refs+=("$(compose_image_ref OKKEY_API_IMAGE ghcr.io/okkeyapp/api)")
-  refs+=("$(compose_image_ref OKKEY_WORKER_IMAGE ghcr.io/okkeyapp/worker)")
-  refs+=("$(compose_image_ref OKKEY_WEB_IMAGE ghcr.io/okkeyapp/web)")
+  refs+=("$(compose_image_ref OKKEY_API_IMAGE registry.okkey.io/okkeyapp/api)")
+  refs+=("$(compose_image_ref OKKEY_WORKER_IMAGE registry.okkey.io/okkeyapp/worker)")
+  refs+=("$(compose_image_ref OKKEY_WEB_IMAGE registry.okkey.io/okkeyapp/web)")
+
+  cosign_pubkey_file="$(mktemp "${TMPDIR:-/tmp}/okkey-cosign-pub.XXXXXX")"
+  trap cleanup_cosign_pubkey EXIT
+  printf '%s\n' "${OKKEY_COSIGN_RELEASE_PUBKEY}" > "${cosign_pubkey_file}"
 
   local ref digest_ref
   for ref in "${refs[@]}"; do
     digest_ref="$(image_digest_ref "${ref}")"
     log "==> Verifying cosign signature: ${digest_ref}"
-    if ! cosign verify \
-      --certificate-identity-regexp "${verify_identity_regexp}" \
-      --certificate-oidc-issuer "${oidc_issuer}" \
-      "${digest_ref}"; then
+    if ! cosign verify --key "${cosign_pubkey_file}" "${digest_ref}"; then
+      cleanup_cosign_pubkey
+      trap - EXIT
       die "cosign verify failed for ${digest_ref}.
-The image is unsigned or was not signed by the expected publish-images workflow
-(GitHub Actions OIDC). Refusing to start the stack.
-hint: Core images use OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP; Enterprise-tagged
-  images (OKKEY_ENTERPRISE_IMAGE_TAG) use OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP.
-  For OKKEY_IMAGE_TAG=dev / refs/heads/dev signatures: pass --allow-dev or set OKKEY_COSIGN_ALLOW_DEV=1 (process env, not .env).
+The image is unsigned or was not signed with the Okkey release cosign public key.
+Refusing to start the stack.
+hint: :dev images are unsigned; --allow-dev or OKKEY_COSIGN_ALLOW_DEV=1 skips verification for :dev only.
   Install cosign: https://docs.sigstore.dev/cosign/system_config/installation/
   Emergency bypass only: install.sh --skip-cosign-verify (prints a warning; not for prod)."
     fi
   done
+  cleanup_cosign_pubkey
+  trap - EXIT
   log "==> Image signatures OK (api, worker, web)"
 }
 
@@ -590,7 +497,7 @@ wait_for_api_healthy() {
   die "stack started but API is not healthy — web/worker depend on api health"
 }
 
-# Resolve effective GHCR tag for a fresh install.
+# Resolve effective image tag for a fresh install.
 # Precedence: OKKEY_IMAGE_TAG env → OKKEY_CHANNEL=prod pin → .env.example default (`1.0.0-beta.5`).
 resolve_image_tag_for_fresh_install() {
   if [[ -n "${OKKEY_IMAGE_TAG:-}" ]]; then
@@ -599,10 +506,10 @@ resolve_image_tag_for_fresh_install() {
   fi
   case "${OKKEY_CHANNEL:-}" in
     prod|production)
-      # Guard: refuse OKKEY_CHANNEL=prod until SemVer exists in GHCR.
+      # Guard: refuse OKKEY_CHANNEL=prod until a SemVer image tag exists.
       # .env.example already pins 1.0.0-beta.5 (never :latest); tag publishes with v1.0.0-beta.5.
       if [[ "${OKKEY_PROD_CHANNEL_FORCE:-}" != "1" ]]; then
-        die "OKKEY_CHANNEL=prod is not available yet: no SemVer image tag in GHCR (only :dev).
+        die "OKKEY_CHANNEL=prod is not available yet: no SemVer image tag is published (only :dev).
 Use tracking images:
   OKKEY_IMAGE_TAG=dev
 Or pin the prod SemVer when published:
@@ -625,13 +532,6 @@ if [[ ${BASH_SOURCE+x} ]] && [[ ${#BASH_SOURCE[@]} -gt 0 ]] && [[ -n "${BASH_SOU
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
 
-# Overlay shared constants when running from a checkout (keeps install.sh and
-# the update agent on the same identity regexps).
-if [[ -n "${SCRIPT_DIR}" && -f "${SCRIPT_DIR}/cosign-identity.sh" ]]; then
-  # shellcheck source=cosign-identity.sh
-  source "${SCRIPT_DIR}/cosign-identity.sh"
-fi
-
 fetch_file() {
   local name="$1"
   local dest="$2"
@@ -650,7 +550,7 @@ fetch_file() {
 tried:
   ${url}
 hint: set OKKEY_REF on the right of \`|\` so bash sees it, e.g.
-  curl -fsSL https://raw.githubusercontent.com/okkeyapp/okkey/v1.0.0-beta.5/deploy/docker/install.sh \\
+  curl -fsSL https://get.okkey.io/v1.0.0-beta.5/deploy/docker/install.sh \\
     | OKKEY_REF=v1.0.0-beta.5 bash"
 }
 
@@ -806,9 +706,9 @@ if [[ "${OKKEY_SKIP_PULL:-}" == "1" ]]; then
 else
   if ! run_compose .env pull; then
     die "docker compose pull failed (OKKEY_IMAGE_TAG=${image_tag}).
-hint: the tag must exist in GHCR (ghcr.io/okkeyapp/{api,web,worker}).
+hint: the tag must exist in the registry (registry.okkey.io/okkeyapp/{api,worker,web}).
   Tracking channel: OKKEY_IMAGE_TAG=dev (published only by a manual workflow_dispatch of .github/workflows/publish-images.yml on refs/heads/dev; a push to the dev branch does not publish :dev).
-  Cosign identity for :dev: pass --allow-dev or set OKKEY_COSIGN_ALLOW_DEV=1 (process env, not .env).
+  :dev images are unsigned; pass --allow-dev or set OKKEY_COSIGN_ALLOW_DEV=1 (process env, not .env) to skip verification for :dev only.
   Production: pin a published SemVer with OKKEY_IMAGE_TAG=<semver> (OKKEY_CHANNEL=prod is gated until SemVer exists).
   Or set OKKEY_SKIP_PULL=1 with local images."
   fi

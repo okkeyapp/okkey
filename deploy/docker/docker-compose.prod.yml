@@ -80,7 +80,7 @@ services:
 
   api:
     # Prefer OKKEY_ENTERPRISE_IMAGE_TAG when set (enterprise install); else OKKEY_IMAGE_TAG.
-    image: ${OKKEY_API_IMAGE:-ghcr.io/okkeyapp/api}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.5}}
+    image: ${OKKEY_API_IMAGE:-registry.okkey.io/okkeyapp/api}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.5}}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -116,8 +116,8 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL}
       EMAIL_FROM: ${EMAIL_FROM}
-      # Required: license / plan-change request recipient (no built-in default).
-      OKKEY_SALES_EMAIL: ${OKKEY_SALES_EMAIL}
+      # Default sales inbox for license / plan-change requests; override with OKKEY_SALES_EMAIL.
+      OKKEY_SALES_EMAIL: ${OKKEY_SALES_EMAIL:-hello@okkey.io}
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-logger}
       EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-queue}
       EMAIL_DEFAULT_LOCALE: ${EMAIL_DEFAULT_LOCALE:-en}
@@ -178,7 +178,7 @@ services:
       start_period: 40s
 
   worker:
-    image: ${OKKEY_WORKER_IMAGE:-ghcr.io/okkeyapp/worker}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.5}}
+    image: ${OKKEY_WORKER_IMAGE:-registry.okkey.io/okkeyapp/worker}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.5}}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -211,8 +211,8 @@ services:
       OKKEY_SETUP_CODE_HASH: ${OKKEY_SETUP_CODE_HASH:-}
       OKKEY_SETUP_CODE: ${OKKEY_SETUP_CODE:-}
       EMAIL_FROM: ${EMAIL_FROM}
-      # Required: same as api (worker loads shared API config).
-      OKKEY_SALES_EMAIL: ${OKKEY_SALES_EMAIL}
+      # Default sales inbox, same as api (worker loads shared API config).
+      OKKEY_SALES_EMAIL: ${OKKEY_SALES_EMAIL:-hello@okkey.io}
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-logger}
       EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-queue}
       EMAIL_DEFAULT_LOCALE: ${EMAIL_DEFAULT_LOCALE:-en}
@@ -231,7 +231,7 @@ services:
       GEOIP_ENABLED: ${GEOIP_ENABLED:-false}
 
   web:
-    image: ${OKKEY_WEB_IMAGE:-ghcr.io/okkeyapp/web}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.5}}
+    image: ${OKKEY_WEB_IMAGE:-registry.okkey.io/okkeyapp/web}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.5}}
     restart: unless-stopped
     # Do not mount the Docker socket on this service. Package apply runs only in update-agent.
     depends_on:
@@ -250,7 +250,7 @@ services:
     # socket (root:docker 0660). Socket access is already root-equivalent.
     # api/worker stay nonroot.
     # Prefer OKKEY_ENTERPRISE_IMAGE_TAG when set (enterprise install); else OKKEY_IMAGE_TAG.
-    image: ${OKKEY_API_IMAGE:-ghcr.io/okkeyapp/api}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.5}}
+    image: ${OKKEY_API_IMAGE:-registry.okkey.io/okkeyapp/api}:${OKKEY_ENTERPRISE_IMAGE_TAG:-${OKKEY_IMAGE_TAG:-1.0.0-beta.5}}
     restart: unless-stopped
     user: "0:0"
     command:

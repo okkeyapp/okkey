@@ -60,14 +60,11 @@ function matches(pattern, value) {
   return new RegExp(pattern).test(value);
 }
 
-test("install.sh, shared shell, and TypeScript keep identical identity regexps", () => {
+test("shared shell and TypeScript keep identical identity regexps", () => {
   for (const name of NAMES) {
     const shared = bashSingleQuoted(sharedSh, name);
-    assert.equal(bashSingleQuoted(installSh, name), shared, `install.sh ${name}`);
     assert.equal(tsStringConst(name), shared, `TypeScript ${name}`);
   }
-  assert.match(installSh, /source "\$\{SCRIPT_DIR\}\/cosign-identity\.sh"/);
-  assert.match(installSh, /OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP|OKKEY_COSIGN_ENTERPRISE/);
   assert.match(installSh, /OKKEY_COSIGN_ALLOW_DEV=1/);
   assert.match(installSh, /--allow-dev/);
 });

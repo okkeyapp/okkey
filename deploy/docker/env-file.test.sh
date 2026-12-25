@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
-# Extract the live replace_env / tty_usable bodies from install.sh so the test
+# Extract the live replace_env / env helpers from install.sh so the test
 # cannot drift from production.
 extract_fn() {
   local name="$1"
@@ -23,7 +23,6 @@ cd "${WORKDIR}"
 
 eval "$(extract_fn strip_env_quotes)"
 eval "$(extract_fn replace_env)"
-eval "$(extract_fn tty_usable)"
 eval "$(extract_fn env_file_value)"
 eval "$(extract_fn resolve_env_value)"
 eval "$(extract_fn compose_image_tag)"
@@ -117,13 +116,5 @@ grep -Eq '^OKKEY_SALES_EMAIL=new@corp.example$' .env || {
   echo "FAIL: append path missing key" >&2
   exit 1
 }
-
-# --- tty_usable is callable (presence); openability depends on the host ---
-if ! declare -F tty_usable >/dev/null; then
-  echo "FAIL: tty_usable not defined" >&2
-  exit 1
-fi
-# Must not crash when /dev/tty is missing or unusable.
-tty_usable || true
 
 echo "OK: env-file helpers"

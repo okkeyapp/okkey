@@ -375,6 +375,7 @@ test("third-party Dockerfile and compose images are digest pinned", () => {
     for (const match of text.matchAll(/^\s*image:\s*(\S+)\s*$/gm)) {
       const image = match[1];
       if (image.includes("ghcr.io/okkeyapp/")) continue;
+      if (image.includes("registry.okkey.io/okkeyapp/")) continue;
       if (image.includes("okkey-edge-nginx") || image.includes("okkey-saas-edge-nginx")) {
         continue;
       }
