@@ -10,6 +10,11 @@
  *     --package-url https://github.com/okkeyapp/okkey/releases/download/v1.2.3/okkey-1.2.3.okpkg \
  *     --out /tmp/core-update
  *
+ * Package location may also be given as --package-base-url or
+ * OKKEY_CORE_PACKAGE_BASE_URL. The builder then writes
+ * `${base}/okkey-<version>.okpkg`. Image names use --image-registry or
+ * OKKEY_CORE_IMAGE_REGISTRY, defaulting to ghcr.io/okkeyapp.
+ *
  * Air-gap / isolated installs (TSK-317): after images are published, run
  * `cosign save` per image and ship `trusted_root.json` beside the package under
  * the conventional layout used by OKKEY_COSIGN_OFFLINE_DIR:
@@ -39,6 +44,12 @@ export const CORE_RELEASE_SIGNING_KEY_ENV = "OKKEY_CORE_RELEASE_SIGNING_KEY";
 
 /** Image registry used by the published core package. Matches the GHCR image names. */
 export const CORE_RELEASE_IMAGE_REGISTRY = "ghcr.io/okkeyapp";
+
+/** Environment override for the HTTP(S) directory that hosts core packages. */
+export const CORE_RELEASE_PACKAGE_BASE_URL_ENV = "OKKEY_CORE_PACKAGE_BASE_URL";
+
+/** Environment override for the image registry prefix used in signed core packages. */
+export const CORE_RELEASE_IMAGE_REGISTRY_ENV = "OKKEY_CORE_IMAGE_REGISTRY";
 
 /**
  * The signed package records a from-version because the format requires one.
@@ -118,22 +129,167 @@ export type BuiltCoreRelease = {
   notes: string;
 };
 
-export function buildCoreReleasePackage(input: {
+export type CoreReleasePackageLocationInput = {
   version: string;
-  packageUrl: string;
+  packageUrl?: string;
+  packageBaseUrl?: string;
+};
+
+function envValueIfSet(raw: string | undefined): string | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (raw.trim() === "") {
+    return undefined;
+  }
+  return raw;
+}
+
+function assertNoUrlCredentials(url: URL, label: string): void {
+  if (url.username || url.password) {
+    throw new Error(`${label} must not include credentials`);
+  }
+}
+
+/**
+ * Normalize and validate a package base URL. Credentials are forbidden.
+ * Trailing slashes are stripped so callers can append the package file name.
+ */
+export function normalizeCoreReleasePackageBaseUrl(baseUrl: string): string {
+  const normalized = baseUrl.trim().replace(/\/+$/, "");
+  if (!normalized) {
+    throw new Error("package base URL must be an absolute http or https URL");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    throw new Error("package base URL must be a valid absolute http or https URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("package base URL must use http or https");
+  }
+  assertNoUrlCredentials(parsed, "package base URL");
+  return normalized;
+}
+
+/**
+ * Build the download URL for a core package from a configurable HTTP(S) base.
+ * The file name is `okkey-<version>.okpkg` with a leading "v" removed from version.
+ */
+export function buildCoreReleasePackageFromBaseUrl(baseUrl: string, version: string): string {
+  const normalizedVersion = assertCoreReleaseVersion(version);
+  const fileName = corePackageFileName(normalizedVersion);
+  const normalizedBase = normalizeCoreReleasePackageBaseUrl(baseUrl);
+  const packageUrl = `${normalizedBase}/${fileName}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(packageUrl);
+  } catch {
+    throw new Error("package base URL must be a valid absolute http or https URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("package base URL must use http or https");
+  }
+  assertNoUrlCredentials(parsed, "package URL");
+  if (!packageUrl.endsWith(`/${fileName}`)) {
+    throw new Error(`package URL must end with /${fileName}`);
+  }
+  return packageUrl;
+}
+
+/**
+ * Resolve the package download URL from a legacy GitHub asset URL or a base URL.
+ * When packageUrl is set, the previous GitHub Release asset checks are unchanged.
+ */
+export function resolveCoreReleasePackageUrl(input: CoreReleasePackageLocationInput): string {
+  const version = assertCoreReleaseVersion(input.version);
+  const fileName = corePackageFileName(version);
+  const packageUrlInput = input.packageUrl;
+  const packageBaseUrlInput = input.packageBaseUrl;
+  if (packageUrlInput !== undefined && packageBaseUrlInput !== undefined) {
+    throw new Error("packageUrl and packageBaseUrl are mutually exclusive");
+  }
+  if (packageUrlInput === undefined && packageBaseUrlInput === undefined) {
+    throw new Error("packageUrl or packageBaseUrl is required");
+  }
+  if (packageUrlInput !== undefined) {
+    const packageUrl = assertHttpUrl(packageUrlInput).toString();
+    if (!packageUrl.includes(`/releases/download/`) || !packageUrl.endsWith(`/${fileName}`)) {
+      throw new Error(`package URL must be the GitHub Release asset URL for ${fileName}`);
+    }
+    return packageUrl;
+  }
+  if (packageBaseUrlInput === undefined) {
+    throw new Error("packageUrl or packageBaseUrl is required");
+  }
+  return buildCoreReleasePackageFromBaseUrl(packageBaseUrlInput, version);
+}
+
+/**
+ * Normalize and validate an image registry prefix such as ghcr.io/okkeyapp.
+ * URL schemes, credentials markers, and empty path segments are rejected.
+ */
+export function normalizeCoreReleaseImageRegistry(raw: string): string {
+  const normalized = raw.trim().replace(/\/+$/, "");
+  if (!normalized) {
+    throw new Error("image registry must be a non-empty image reference prefix");
+  }
+  const lower = normalized.toLowerCase();
+  if (normalized.includes("://") || lower.startsWith("http://") || lower.startsWith("https://")) {
+    throw new Error("image registry must not include a URL scheme");
+  }
+  if (/\s/.test(normalized)) {
+    throw new Error("image registry must not contain whitespace");
+  }
+  if (/[\u0000-\u001F\u007F]/.test(normalized)) {
+    throw new Error("image registry must not contain control characters");
+  }
+  if (!/^[A-Za-z0-9._:/-]+$/.test(normalized)) {
+    throw new Error("image registry contains invalid characters");
+  }
+  if (normalized.startsWith("/")) {
+    throw new Error("image registry must not start with '/'");
+  }
+  if (normalized.includes("//")) {
+    throw new Error("image registry must not contain empty path segments");
+  }
+  return normalized;
+}
+
+export function resolveCoreReleaseImageRegistry(
+  cliValue: string | undefined,
+  envValue: string | undefined,
+): string {
+  const fromCli = cliValue;
+  const fromEnv = envValueIfSet(envValue);
+  return normalizeCoreReleaseImageRegistry(fromCli ?? fromEnv ?? CORE_RELEASE_IMAGE_REGISTRY);
+}
+
+export type BuildCoreReleasePackageInput = {
+  version: string;
+  packageUrl?: string;
+  packageBaseUrl?: string;
+  imageRegistry?: string;
   privateKeyPem: string;
   fromVersion?: string;
   summary?: string;
   releasedAt?: string;
   currentLatestVersion?: string | null;
   repository?: string;
-}): BuiltCoreRelease {
+};
+
+export function buildCoreReleasePackage(input: BuildCoreReleasePackageInput): BuiltCoreRelease {
   const version = assertCoreReleaseVersion(input.version);
   const fileName = corePackageFileName(version);
-  const packageUrl = assertHttpUrl(input.packageUrl).toString();
-  if (!packageUrl.includes(`/releases/download/`) || !packageUrl.endsWith(`/${fileName}`)) {
-    throw new Error(`package URL must be the GitHub Release asset URL for ${fileName}`);
-  }
+  const packageUrl = resolveCoreReleasePackageUrl({
+    version,
+    packageUrl: input.packageUrl,
+    packageBaseUrl: input.packageBaseUrl,
+  });
+  const imageRegistry = normalizeCoreReleaseImageRegistry(
+    input.imageRegistry ?? CORE_RELEASE_IMAGE_REGISTRY,
+  );
   const fromVersion = (input.fromVersion ?? CORE_RELEASE_FROM_VERSION).trim();
   if (!fromVersion) {
     throw new Error("fromVersion is required");
@@ -150,9 +306,9 @@ export function buildCoreReleasePackage(input: {
     releasedAt,
     imageTag: version,
     images: {
-      api: `${CORE_RELEASE_IMAGE_REGISTRY}/api:${version}`,
-      web: `${CORE_RELEASE_IMAGE_REGISTRY}/web:${version}`,
-      worker: `${CORE_RELEASE_IMAGE_REGISTRY}/worker:${version}`,
+      api: `${imageRegistry}/api:${version}`,
+      web: `${imageRegistry}/web:${version}`,
+      worker: `${imageRegistry}/worker:${version}`,
     },
   };
   const signed = signOfflinePackage(payload, normalizePrivateKeyPem(input.privateKeyPem));
@@ -236,14 +392,41 @@ function argValue(argv: string[], name: string): string | undefined {
 function runCli(argv: string[]): void {
   const version = argValue(argv, "--version");
   const packageUrl = argValue(argv, "--package-url");
+  const packageBaseUrlFlag = argValue(argv, "--package-base-url");
+  const imageRegistryFlag = argValue(argv, "--image-registry");
   const outDir = argValue(argv, "--out");
-  if (!version || !packageUrl || !outDir) {
-    throw new Error("--version, --package-url, and --out are required");
+  if (!version || !outDir) {
+    throw new Error("--version and --out are required");
   }
+  const envPackageBaseUrl = envValueIfSet(process.env[CORE_RELEASE_PACKAGE_BASE_URL_ENV]);
+  const hasPackageUrl = packageUrl !== undefined;
+  const hasPackageBaseUrl = packageBaseUrlFlag !== undefined || envPackageBaseUrl !== undefined;
+  if (hasPackageUrl && hasPackageBaseUrl) {
+    throw new Error(
+      "--package-url and --package-base-url (or OKKEY_CORE_PACKAGE_BASE_URL) are mutually exclusive",
+    );
+  }
+  if (!hasPackageUrl && !hasPackageBaseUrl) {
+    throw new Error(
+      "one of --package-url or --package-base-url (or OKKEY_CORE_PACKAGE_BASE_URL) is required",
+    );
+  }
+  const packageBaseUrl = packageBaseUrlFlag ?? envPackageBaseUrl;
+  if (!hasPackageUrl && packageBaseUrl === undefined) {
+    throw new Error(
+      "one of --package-url or --package-base-url (or OKKEY_CORE_PACKAGE_BASE_URL) is required",
+    );
+  }
+  const imageRegistry = resolveCoreReleaseImageRegistry(
+    imageRegistryFlag,
+    process.env[CORE_RELEASE_IMAGE_REGISTRY_ENV],
+  );
   const privateKeyPem = readCoreReleaseSigningKey();
   const built = buildCoreReleasePackage({
     version,
     packageUrl,
+    packageBaseUrl: hasPackageUrl ? undefined : packageBaseUrl,
+    imageRegistry,
     privateKeyPem,
     fromVersion: argValue(argv, "--from-version"),
     summary: argValue(argv, "--summary"),

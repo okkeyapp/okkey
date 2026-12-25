@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,8 +11,13 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "../src/config.ts";
 import {
   buildCoreReleasePackage,
+  buildCoreReleasePackageFromBaseUrl,
+  CORE_RELEASE_IMAGE_REGISTRY,
   coreReleasePublishFlags,
+  normalizeCoreReleaseImageRegistry,
   readCoreReleaseSigningKey,
+  resolveCoreReleaseImageRegistry,
+  resolveCoreReleasePackageUrl,
   writeCoreReleaseFiles,
 } from "../src/system-updates/build-core-release-package.ts";
 import {
@@ -59,6 +65,30 @@ function withEnv(vars: Record<string, string | undefined>, run: () => void): voi
       }
     }
   }
+}
+
+function builderChildEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.OKKEY_CORE_PACKAGE_BASE_URL;
+  delete env.OKKEY_CORE_IMAGE_REGISTRY;
+  for (const [key, value] of Object.entries(extra)) {
+    if (value === undefined) {
+      delete env[key];
+    } else {
+      env[key] = value;
+    }
+  }
+  return env;
+}
+
+function runCoreReleaseCli(
+  args: string[],
+  extraEnv: Record<string, string | undefined> = {},
+): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, ["--experimental-strip-types", builderPath, ...args], {
+    env: builderChildEnv(extraEnv),
+    encoding: "utf8",
+  });
 }
 
 function configEnv(extra: Record<string, string | undefined> = {}): Record<string, string | undefined> {
@@ -366,10 +396,9 @@ test("the release CLI signs with the env key and does not print it", () => {
         "okkeyapp/okkey",
       ],
       {
-        env: {
-          ...process.env,
+        env: builderChildEnv({
           OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem,
-        },
+        }),
         encoding: "utf8",
       },
     );
@@ -399,7 +428,7 @@ test("the release CLI signs with the env key and does not print it", () => {
       dir,
     ],
     {
-      env: { ...process.env, OKKEY_CORE_RELEASE_SIGNING_KEY: "" },
+      env: builderChildEnv({ OKKEY_CORE_RELEASE_SIGNING_KEY: "" }),
       encoding: "utf8",
     },
   );
@@ -434,4 +463,424 @@ test("downloaded package bytes must match the feed checksum after a same-host re
     return new Response(built.packageBytes, { status: 200 });
   });
   assert.equal(downloaded.payload.version, "1.2.3");
+});
+
+function assertVerifiedCoreImages(
+  packageBytes: Buffer | string,
+  publicKeyPem: string,
+  version: string,
+  registry: string,
+): void {
+  const verified = verifyOfflinePackage(JSON.parse(packageBytes.toString()), publicKeyPem);
+  assert.equal(verified.payload.version, version);
+  assert.equal(verified.payload.images.api, `${registry}/api:${version}`);
+  assert.equal(verified.payload.images.web, `${registry}/web:${version}`);
+  assert.equal(verified.payload.images.worker, `${registry}/worker:${version}`);
+}
+
+test("legacy --package-url still builds default ghcr images and rejects URLs without /releases/download/", () => {
+  const keys = generateUpdateKeyPair();
+  const packageUrl =
+    "https://github.com/okkeyapp/okkey/releases/download/v1.2.3/okkey-1.2.3.okpkg";
+  const built = buildCoreReleasePackage({
+    version: "1.2.3",
+    packageUrl,
+    privateKeyPem: keys.privateKeyPem,
+    releasedAt: "2026-11-14T00:00:00.000Z",
+  });
+  assert.equal(built.feed.packages[0]?.packageUrl, packageUrl);
+  assertVerifiedCoreImages(built.packageBytes, keys.publicKeyPem, "1.2.3", CORE_RELEASE_IMAGE_REGISTRY);
+  assert.equal(
+    resolveCoreReleasePackageUrl({ version: "1.2.3", packageUrl }),
+    packageUrl,
+  );
+  assert.throws(
+    () =>
+      buildCoreReleasePackage({
+        version: "1.2.3",
+        packageUrl: "https://updates.example.com/okkey-1.2.3.okpkg",
+        privateKeyPem: keys.privateKeyPem,
+      }),
+    /package URL must be the GitHub Release asset URL/,
+  );
+
+  const dir = mkdtempSync(path.join(tmpdir(), "okkey-core-feed-legacy-"));
+  try {
+    const ok = runCoreReleaseCli(
+      [
+        "--version",
+        "1.2.3",
+        "--package-url",
+        packageUrl,
+        "--out",
+        dir,
+        "--released-at",
+        "2026-11-14T00:00:00.000Z",
+      ],
+      { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+    );
+    assert.equal(ok.status, 0, ok.stderr);
+    const feed = parseUpdateFeed(JSON.parse(readFileSync(path.join(dir, "feed.json"), "utf8")));
+    assert.equal(feed.packages[0]?.packageUrl, packageUrl);
+    assertVerifiedCoreImages(
+      readFileSync(path.join(dir, "okkey-1.2.3.okpkg")),
+      keys.publicKeyPem,
+      "1.2.3",
+      "ghcr.io/okkeyapp",
+    );
+
+    const rejected = runCoreReleaseCli(
+      [
+        "--version",
+        "1.2.3",
+        "--package-url",
+        "https://updates.example.com/okkey/1.2.3/okkey-1.2.3.okpkg",
+        "--out",
+        dir,
+      ],
+      { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+    );
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /package URL must be the GitHub Release asset URL/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("package base URL appends the versioned package file name and strips trailing slashes", () => {
+  const keys = generateUpdateKeyPair();
+  const expected = "https://updates.example.com/okkey/1.2.3/okkey-1.2.3.okpkg";
+  for (const base of [
+    "https://updates.example.com/okkey/1.2.3",
+    "https://updates.example.com/okkey/1.2.3/",
+    "https://updates.example.com/okkey/1.2.3///",
+    "  https://updates.example.com/okkey/1.2.3/  ",
+  ]) {
+    assert.equal(buildCoreReleasePackageFromBaseUrl(base, "v1.2.3"), expected);
+    const built = buildCoreReleasePackage({
+      version: "v1.2.3",
+      packageBaseUrl: base,
+      privateKeyPem: keys.privateKeyPem,
+      releasedAt: "2026-11-14T00:00:00.000Z",
+    });
+    assert.equal(built.feed.packages[0]?.packageUrl, expected);
+    assert.equal(built.feed.packages[0]?.packageUrl.endsWith("/okkey-1.2.3.okpkg"), true);
+    assertVerifiedCoreImages(built.packageBytes, keys.publicKeyPem, "1.2.3", "ghcr.io/okkeyapp");
+  }
+
+  const dir = mkdtempSync(path.join(tmpdir(), "okkey-core-feed-base-"));
+  try {
+    for (const base of [
+      "https://updates.example.com/okkey/1.2.3",
+      "https://updates.example.com/okkey/1.2.3/",
+      "https://updates.example.com/okkey/1.2.3///",
+    ]) {
+      const result = runCoreReleaseCli(
+        ["--version", "1.2.3", "--package-base-url", base, "--out", dir, "--released-at", "2026-11-14T00:00:00.000Z"],
+        { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+      );
+      assert.equal(result.status, 0, `${base}: ${result.stderr}`);
+      const feed = parseUpdateFeed(JSON.parse(readFileSync(path.join(dir, "feed.json"), "utf8")));
+      assert.equal(feed.packages[0]?.packageUrl, expected);
+      assertVerifiedCoreImages(
+        readFileSync(path.join(dir, "okkey-1.2.3.okpkg")),
+        keys.publicKeyPem,
+        "1.2.3",
+        "ghcr.io/okkeyapp",
+      );
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("OKKEY_CORE_PACKAGE_BASE_URL is used when the CLI flag is omitted, and the CLI flag wins", () => {
+  const keys = generateUpdateKeyPair();
+  const envBase = "https://env.example.com/okkey/1.2.3/";
+  const cliBase = "https://cli.example.com/okkey/1.2.3///";
+  const dir = mkdtempSync(path.join(tmpdir(), "okkey-core-feed-base-env-"));
+  try {
+    const fromEnv = runCoreReleaseCli(
+      ["--version", "1.2.3", "--out", dir, "--released-at", "2026-11-14T00:00:00.000Z"],
+      {
+        OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem,
+        OKKEY_CORE_PACKAGE_BASE_URL: envBase,
+      },
+    );
+    assert.equal(fromEnv.status, 0, fromEnv.stderr);
+    const envFeed = parseUpdateFeed(JSON.parse(readFileSync(path.join(dir, "feed.json"), "utf8")));
+    assert.equal(envFeed.packages[0]?.packageUrl, "https://env.example.com/okkey/1.2.3/okkey-1.2.3.okpkg");
+    assertVerifiedCoreImages(
+      readFileSync(path.join(dir, "okkey-1.2.3.okpkg")),
+      keys.publicKeyPem,
+      "1.2.3",
+      "ghcr.io/okkeyapp",
+    );
+
+    const fromCli = runCoreReleaseCli(
+      [
+        "--version",
+        "1.2.3",
+        "--package-base-url",
+        cliBase,
+        "--out",
+        dir,
+        "--released-at",
+        "2026-11-14T00:00:00.000Z",
+      ],
+      {
+        OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem,
+        OKKEY_CORE_PACKAGE_BASE_URL: envBase,
+      },
+    );
+    assert.equal(fromCli.status, 0, fromCli.stderr);
+    const cliFeed = parseUpdateFeed(JSON.parse(readFileSync(path.join(dir, "feed.json"), "utf8")));
+    assert.equal(cliFeed.packages[0]?.packageUrl, "https://cli.example.com/okkey/1.2.3/okkey-1.2.3.okpkg");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("package URL and package base URL options are mutually exclusive and one is required", () => {
+  const keys = generateUpdateKeyPair();
+  const dir = mkdtempSync(path.join(tmpdir(), "okkey-core-feed-conflict-"));
+  const packageUrl =
+    "https://github.com/okkeyapp/okkey/releases/download/v1.2.3/okkey-1.2.3.okpkg";
+  try {
+    const bothFlags = runCoreReleaseCli(
+      [
+        "--version",
+        "1.2.3",
+        "--package-url",
+        packageUrl,
+        "--package-base-url",
+        "https://updates.example.com/okkey/1.2.3",
+        "--out",
+        dir,
+      ],
+      { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+    );
+    assert.equal(bothFlags.status, 1);
+    assert.match(bothFlags.stderr, /mutually exclusive/);
+
+    const urlAndEnv = runCoreReleaseCli(
+      ["--version", "1.2.3", "--package-url", packageUrl, "--out", dir],
+      {
+        OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem,
+        OKKEY_CORE_PACKAGE_BASE_URL: "https://updates.example.com/okkey/1.2.3",
+      },
+    );
+    assert.equal(urlAndEnv.status, 1);
+    assert.match(urlAndEnv.stderr, /mutually exclusive/);
+
+    const neither = runCoreReleaseCli(
+      ["--version", "1.2.3", "--out", dir],
+      { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+    );
+    assert.equal(neither.status, 1);
+    assert.match(neither.stderr, /required/);
+
+    const whitespaceEnv = runCoreReleaseCli(
+      ["--version", "1.2.3", "--out", dir],
+      {
+        OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem,
+        OKKEY_CORE_PACKAGE_BASE_URL: "   ",
+      },
+    );
+    assert.equal(whitespaceEnv.status, 1);
+    assert.match(whitespaceEnv.stderr, /required/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("invalid package base URLs are rejected", () => {
+  const keys = generateUpdateKeyPair();
+  const invalid = [
+    "https://user:pass@updates.example.com/okkey/1.2.3",
+    "ftp://updates.example.com/okkey/1.2.3",
+    "file:///tmp/okkey/1.2.3",
+    "not a url",
+  ];
+  for (const base of invalid) {
+    assert.throws(() => buildCoreReleasePackageFromBaseUrl(base, "1.2.3"));
+    assert.throws(() =>
+      buildCoreReleasePackage({
+        version: "1.2.3",
+        packageBaseUrl: base,
+        privateKeyPem: keys.privateKeyPem,
+      }),
+    );
+  }
+  assert.throws(
+    () => buildCoreReleasePackageFromBaseUrl("https://user:pass@updates.example.com/okkey/1.2.3", "1.2.3"),
+    /credentials/,
+  );
+  assert.throws(() => buildCoreReleasePackageFromBaseUrl("ftp://updates.example.com/okkey/1.2.3", "1.2.3"), /http/);
+  assert.throws(() => buildCoreReleasePackageFromBaseUrl("file:///tmp/okkey/1.2.3", "1.2.3"), /http/);
+  assert.throws(() => buildCoreReleasePackageFromBaseUrl("not a url", "1.2.3"), /valid absolute http/);
+
+  const dir = mkdtempSync(path.join(tmpdir(), "okkey-core-feed-bad-base-"));
+  try {
+    for (const base of invalid) {
+      const result = runCoreReleaseCli(
+        ["--version", "1.2.3", "--package-base-url", base, "--out", dir],
+        { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+      );
+      assert.equal(result.status, 1, base);
+      assert.equal(result.stderr.length > 0, true);
+    }
+    const credentials = runCoreReleaseCli(
+      [
+        "--version",
+        "1.2.3",
+        "--package-base-url",
+        "https://user:pass@updates.example.com/okkey/1.2.3",
+        "--out",
+        dir,
+      ],
+      { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+    );
+    assert.match(credentials.stderr, /credentials/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("custom image registry flags and env rewrite api, web, and worker image names", () => {
+  const keys = generateUpdateKeyPair();
+  const custom = "registry.example.com/okkeyapp";
+  const built = buildCoreReleasePackage({
+    version: "1.2.3",
+    packageUrl: "https://github.com/okkeyapp/okkey/releases/download/v1.2.3/okkey-1.2.3.okpkg",
+    imageRegistry: `${custom}/`,
+    privateKeyPem: keys.privateKeyPem,
+    releasedAt: "2026-11-14T00:00:00.000Z",
+  });
+  assertVerifiedCoreImages(built.packageBytes, keys.publicKeyPem, "1.2.3", custom);
+  assert.equal(normalizeCoreReleaseImageRegistry(" registry.example.com/okkeyapp/ "), custom);
+  assert.equal(resolveCoreReleaseImageRegistry(undefined, "  "), CORE_RELEASE_IMAGE_REGISTRY);
+  assert.equal(
+    resolveCoreReleaseImageRegistry("cli.example.com/okkeyapp", "env.example.com/okkeyapp"),
+    "cli.example.com/okkeyapp",
+  );
+
+  const dir = mkdtempSync(path.join(tmpdir(), "okkey-core-feed-registry-"));
+  const packageUrl =
+    "https://github.com/okkeyapp/okkey/releases/download/v1.2.3/okkey-1.2.3.okpkg";
+  try {
+    const fromFlag = runCoreReleaseCli(
+      [
+        "--version",
+        "1.2.3",
+        "--package-url",
+        packageUrl,
+        "--image-registry",
+        "registry.example.com/okkeyapp/",
+        "--out",
+        dir,
+        "--released-at",
+        "2026-11-14T00:00:00.000Z",
+      ],
+      { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+    );
+    assert.equal(fromFlag.status, 0, fromFlag.stderr);
+    assertVerifiedCoreImages(
+      readFileSync(path.join(dir, "okkey-1.2.3.okpkg")),
+      keys.publicKeyPem,
+      "1.2.3",
+      custom,
+    );
+
+    const fromEnv = runCoreReleaseCli(
+      [
+        "--version",
+        "1.2.3",
+        "--package-url",
+        packageUrl,
+        "--out",
+        dir,
+        "--released-at",
+        "2026-11-14T00:00:00.000Z",
+      ],
+      {
+        OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem,
+        OKKEY_CORE_IMAGE_REGISTRY: "registry.example.com/okkeyapp/",
+      },
+    );
+    assert.equal(fromEnv.status, 0, fromEnv.stderr);
+    assertVerifiedCoreImages(
+      readFileSync(path.join(dir, "okkey-1.2.3.okpkg")),
+      keys.publicKeyPem,
+      "1.2.3",
+      custom,
+    );
+
+    const cliWins = runCoreReleaseCli(
+      [
+        "--version",
+        "1.2.3",
+        "--package-url",
+        packageUrl,
+        "--image-registry",
+        "cli.example.com/okkeyapp",
+        "--out",
+        dir,
+        "--released-at",
+        "2026-11-14T00:00:00.000Z",
+      ],
+      {
+        OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem,
+        OKKEY_CORE_IMAGE_REGISTRY: "env.example.com/okkeyapp",
+      },
+    );
+    assert.equal(cliWins.status, 0, cliWins.stderr);
+    assertVerifiedCoreImages(
+      readFileSync(path.join(dir, "okkey-1.2.3.okpkg")),
+      keys.publicKeyPem,
+      "1.2.3",
+      "cli.example.com/okkeyapp",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("invalid image registry values are rejected", () => {
+  const keys = generateUpdateKeyPair();
+  const invalid = ["/", "https://registry.example.com/okkeyapp", "registry.example.com/okkey app", "ghcr.io/okkeyapp@evil"];
+  for (const registry of invalid) {
+    assert.throws(() => normalizeCoreReleaseImageRegistry(registry));
+    assert.throws(() =>
+      buildCoreReleasePackage({
+        version: "1.2.3",
+        packageUrl: "https://github.com/okkeyapp/okkey/releases/download/v1.2.3/okkey-1.2.3.okpkg",
+        imageRegistry: registry,
+        privateKeyPem: keys.privateKeyPem,
+      }),
+    );
+  }
+
+  const dir = mkdtempSync(path.join(tmpdir(), "okkey-core-feed-bad-registry-"));
+  try {
+    for (const registry of invalid) {
+      const result = runCoreReleaseCli(
+        [
+          "--version",
+          "1.2.3",
+          "--package-url",
+          "https://github.com/okkeyapp/okkey/releases/download/v1.2.3/okkey-1.2.3.okpkg",
+          "--image-registry",
+          registry,
+          "--out",
+          dir,
+        ],
+        { OKKEY_CORE_RELEASE_SIGNING_KEY: keys.privateKeyPem },
+      );
+      assert.equal(result.status, 1, registry);
+      assert.equal(result.stderr.trim().length > 0, true);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
