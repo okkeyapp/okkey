@@ -1,5 +1,7 @@
 # Okkey
 
+> **Mirror:** the GitHub repository is a read-only mirror. Primary development happens in Forgejo.
+
 Okkey is a password manager you run on your own server. The browser encrypts vault items before they are stored. The source is open, under the [GNU Affero General Public License v3.0 or later](LICENSE), and development happens in this public repository.
 
 Run Okkey when you want the server under your control, and when you want to read the code that handles your vault.
@@ -72,3 +74,4 @@ Bug reports, feature requests, and documentation issues use the templates in thi
 - [Security policy](SECURITY.md)
 - [Changelog](CHANGELOG.md)
 - [License](LICENSE)
+
