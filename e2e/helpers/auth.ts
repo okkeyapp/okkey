@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import { markE2eSmtpDeliverable } from "./db";
 import { E2E_BASE_URL, E2E_MASTER_PASSWORD, E2E_SETUP_CODE } from "./env";
 import { waitForMailpitOtp } from "./mailpit";
+import { clickAfterToast } from "./toasts";
 
 /** Public origin for invite/email links (CI uses PUBLIC_APP_BASE_URL=http://localhost:4173). */
 function e2ePublicAppUrl(): string {
@@ -78,7 +79,7 @@ export async function registerBootstrapAndUnlock(
 
   await page.getByRole("button", { name: /^copy$/i }).click();
   await expect(finish).toBeEnabled({ timeout: 15_000 });
-  await finish.click();
+  await clickAfterToast(page, finish);
 
   // Finish applies a Bearer session but keeps the vault locked — unlock with master password.
   await expect(page).toHaveURL(/\/account\/lock/, { timeout: 90_000 });
@@ -156,7 +157,7 @@ export async function registerWithEmailOtpAndUnlock(
   expect(recoveryKey.length).toBeGreaterThan(16);
   await page.getByRole("button", { name: /^copy$/i }).click();
   await expect(next).toBeEnabled({ timeout: 15_000 });
-  await next.click();
+  await clickAfterToast(page, next);
 
   // Registration bootstrap token is not a full session — complete email OTP, then unlock.
   await expect(page.getByRole("heading", { name: /welcome to okkey/i })).toBeVisible({
@@ -213,7 +214,7 @@ export async function registerViaInviteLinkAndUnlock(
   expect(recoveryKey.length).toBeGreaterThan(16);
   await page.getByRole("button", { name: /^copy$/i }).click();
   await expect(next).toBeEnabled({ timeout: 15_000 });
-  await next.click();
+  await clickAfterToast(page, next);
 
   await expect(page.getByRole("heading", { name: /welcome to okkey/i })).toBeVisible({
     timeout: 30_000,

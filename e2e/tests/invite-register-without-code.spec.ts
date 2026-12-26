@@ -4,6 +4,7 @@ import { gotoUnlocked, registerBootstrapAndUnlock, signInWithEmailOtp } from "..
 import { resetE2eCatalog } from "../helpers/db";
 import { E2E_MASTER_PASSWORD, uniqueEmail } from "../helpers/env";
 import { dismissOpenItemDialog } from "../helpers/items";
+import { clickAfterToast } from "../helpers/toasts";
 
 /**
  * TSK-315: registering via a valid invite link skips the emailed verification code.
@@ -60,7 +61,7 @@ test("1) owner creates an invite link", async () => {
   await expect(ownerPage.getByTestId("invite-link-results")).toBeVisible({ timeout: 30_000 });
   inviteUrl = await ownerPage.evaluate(async () => navigator.clipboard.readText());
   expect(inviteUrl).toMatch(/\/invite\/[A-Za-z0-9_-]+$/);
-  await ownerPage.getByRole("button", { name: /^done$/i }).click();
+  await clickAfterToast(ownerPage, ownerPage.getByRole("button", { name: /^done$/i }));
 });
 
 test("2) invitee registers from the link without entering an email code", async () => {
@@ -105,7 +106,7 @@ test("2) invitee registers from the link without entering an email code", async 
     await expect(next).toBeDisabled();
     await page.getByRole("button", { name: /^copy$/i }).click();
     await expect(next).toBeEnabled({ timeout: 15_000 });
-    await next.click();
+    await clickAfterToast(page, next);
 
     // Full session still needs email OTP after recovery (existing login path).
     await expect(page.getByRole("heading", { name: /welcome to okkey/i })).toBeVisible({

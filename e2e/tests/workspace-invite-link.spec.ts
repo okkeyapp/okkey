@@ -8,6 +8,7 @@ import {
 import { resetE2eCatalog } from "../helpers/db";
 import { E2E_MASTER_PASSWORD, uniqueEmail } from "../helpers/env";
 import { dismissOpenItemDialog } from "../helpers/items";
+import { clickAfterToast } from "../helpers/toasts";
 
 /**
  * TSK-254: workspace invite-by-link (no email) — create, one-click copy, accept, revoke.
@@ -70,7 +71,7 @@ test("1) owner creates an invite link and copies it in one click", async () => {
   expect(copied).toMatch(/\/invite\/[A-Za-z0-9_-]+$/);
   inviteUrl = copied;
 
-  await ownerPage.getByRole("button", { name: /^done$/i }).click();
+  await clickAfterToast(ownerPage, ownerPage.getByRole("button", { name: /^done$/i }));
 });
 
 test("2) invitee registers through the link without a matching invite email", async () => {
@@ -109,7 +110,7 @@ test("3) revoked invite link no longer works", async () => {
   await expect(ownerPage.getByTestId("invite-link-results")).toBeVisible({ timeout: 30_000 });
   revokedInviteUrl = await ownerPage.evaluate(async () => navigator.clipboard.readText());
   expect(revokedInviteUrl).toMatch(/\/invite\/[A-Za-z0-9_-]+$/);
-  await ownerPage.getByRole("button", { name: /^done$/i }).click();
+  await clickAfterToast(ownerPage, ownerPage.getByRole("button", { name: /^done$/i }));
 
   // Open the pending invite card (link invites show the localized label).
   await ownerPage.getByText(/^invite link$/i).first().click();

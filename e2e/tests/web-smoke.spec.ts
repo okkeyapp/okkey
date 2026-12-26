@@ -12,6 +12,7 @@ import { assertVaultBlobsHaveNoPlaintext, resetE2eCatalog } from "../helpers/db"
 import { E2E_MASTER_PASSWORD, uniqueEmail } from "../helpers/env";
 import { extensionBuildReady, extensionPkceSignInUnlockAndSeeItem } from "../helpers/extension";
 import { createLoginItem } from "../helpers/items";
+import { clickAfterToast } from "../helpers/toasts";
 
 /**
  * Minimal browser smoke for the password-manager chain:
@@ -238,7 +239,7 @@ test("4) recovery key → new master password → old rejected, new unlocks", as
   await page.getByRole("button", { name: /^copy$/i }).click();
   // Continue stays disabled until ack-export settles (not just clipboard write).
   await expect(cont).toBeEnabled({ timeout: 30_000 });
-  await cont.click();
+  await clickAfterToast(page, cont);
   await expect(newKeyHeading).toBeHidden({ timeout: 30_000 });
 
   // After recovery the app may land unlocked on /items or on lock. Force lock and

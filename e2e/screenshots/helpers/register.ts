@@ -6,6 +6,7 @@ import {
   unlockWithMasterPassword,
 } from "../../helpers/auth";
 import { E2E_BASE_URL, E2E_MASTER_PASSWORD, E2E_SETUP_CODE } from "../../helpers/env";
+import { clickAfterToast } from "../../helpers/toasts";
 import { SEED } from "./seed";
 
 function publicAppUrl(): string {
@@ -60,7 +61,7 @@ export async function registerReadmeBootstrapAndUnlock(page: Page): Promise<void
   expect(recoveryKey.length).toBeGreaterThan(16);
   await page.getByRole("button", { name: /^copy$/i }).click();
   await expect(finish).toBeEnabled({ timeout: 15_000 });
-  await finish.click();
+  await clickAfterToast(page, finish);
 
   await expect(page).toHaveURL(/\/account\/lock/, { timeout: 90_000 });
   await expect(page.getByRole("heading", { name: /vault is locked/i })).toBeVisible({
