@@ -2,6 +2,14 @@
 # Used by publish-images (pushed digests) and pr-image-scan (local OCI tarballs).
 # Keep severity, exit-code, ignore-unfixed, scanners, vuln-type, timeout, and
 # aquasecurity/trivy-action pin identical to the historical publish scan jobs.
+#
+# On GitHub Actions the scans run through aquasecurity/trivy-action v0.36.0,
+# which installs Trivy v0.70.0. On other Actions servers that action cannot
+# install Trivy, because its setup step checks out aquasecurity/trivy from
+# github.com with the server's own job token, which github.com rejects.
+# There the same Trivy v0.70.0 release binary is downloaded directly from the
+# upstream release, verified against the pinned SHA-256 checksums below, and
+# invoked with the same flags trivy-action passes to Trivy.
 name: Trivy scan image
 description: >
   Render CVE exceptions into .trivyignore and scan a container image with the
@@ -56,6 +64,7 @@ runs:
           --out .trivyignore
 
     - name: Scan image (table)
+      if: ${{ github.server_url == 'https://github.com' }}
       uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       env:
         # Digest refs from buildx push-by-digest are OCI indexes (image +
@@ -76,7 +85,7 @@ runs:
         trivyignores: .trivyignore
 
     - name: Scan image (SARIF)
-      if: ${{ always() && inputs.sarif-output != '' }}
+      if: ${{ always() && inputs.sarif-output != '' && github.server_url == 'https://github.com' }}
       uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       env:
         TRIVY_PLATFORM: ${{ inputs.platform }}
@@ -92,3 +101,135 @@ runs:
         severity: CRITICAL,HIGH
         timeout: 10m
         trivyignores: .trivyignore
+
+    # Non-GitHub servers: install the pinned Trivy release binary into the job
+    # container itself, so the local tar, .trivyignore and report paths are
+    # read directly from the job filesystem.
+    - name: Install Trivy CLI (non-GitHub)
+      id: trivy-cli
+      if: ${{ github.server_url != 'https://github.com' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="0.70.0"
+        case "$(uname -m)" in
+          x86_64|amd64)
+            asset="Linux-64bit"
+            sha256="8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9"
+            ;;
+          aarch64|arm64)
+            asset="Linux-ARM64"
+            sha256="2f6bb988b553a1bbac6bdd1ce890f5e412439564e17522b88a4541b4f364fc8d"
+            ;;
+          *)
+            echo "unsupported architecture for Trivy: $(uname -m)" >&2
+            exit 1
+            ;;
+        esac
+        dir="${RUNNER_TEMP:-/tmp}/okkey-trivy-${version}"
+        mkdir -p "${dir}"
+        archive="${dir}/trivy_${version}_${asset}.tar.gz"
+        if [[ ! -x "${dir}/trivy" ]]; then
+          url="https://github.com/aquasecurity/trivy/releases/download/v${version}/trivy_${version}_${asset}.tar.gz"
+          if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --retry 3 --retry-delay 2 -o "${archive}" "${url}"
+          elif command -v wget >/dev/null 2>&1; then
+            wget -q -O "${archive}" "${url}"
+          else
+            echo "curl or wget is required to download Trivy" >&2
+            exit 1
+          fi
+          echo "${sha256}  ${archive}" | sha256sum -c -
+          tar -xzf "${archive}" -C "${dir}" trivy
+          chmod +x "${dir}/trivy"
+        fi
+        "${dir}/trivy" --version
+        echo "bin=${dir}/trivy" >> "${GITHUB_OUTPUT}"
+
+    - name: Scan image with Trivy CLI (table, non-GitHub)
+      if: ${{ github.server_url != 'https://github.com' }}
+      shell: bash
+      env:
+        TRIVY_BIN: ${{ steps.trivy-cli.outputs.bin }}
+        TRIVY_PLATFORM: ${{ inputs.platform }}
+        SCAN_IMAGE_REF: ${{ inputs.image-ref }}
+        SCAN_INPUT: ${{ inputs.input }}
+        SCAN_OUTPUT: ${{ inputs.table-output }}
+      run: |
+        set -euo pipefail
+        if [[ -z "${TRIVY_BIN}" || ! -x "${TRIVY_BIN}" ]]; then
+          echo "Trivy CLI was not installed" >&2
+          exit 1
+        fi
+        args=(image)
+        if [[ -n "${SCAN_INPUT}" ]]; then
+          args+=(--input "${SCAN_INPUT}")
+        elif [[ -n "${SCAN_IMAGE_REF}" ]]; then
+          args+=("${SCAN_IMAGE_REF}")
+        else
+          echo "either input or image-ref is required" >&2
+          exit 1
+        fi
+        # Same settings as the trivy-action table scan above.
+        args+=(
+          --format table
+          --exit-code 1
+          --ignore-unfixed=false
+          --pkg-types os,library
+          --scanners vuln
+          --severity CRITICAL,HIGH
+          --timeout 10m
+          --ignorefile .trivyignore
+          --cache-dir "${GITHUB_WORKSPACE}/.cache/trivy"
+        )
+        if [[ -n "${SCAN_OUTPUT}" ]]; then
+          args+=(--output "${SCAN_OUTPUT}")
+        fi
+        if [[ -n "${TRIVY_PLATFORM}" ]]; then
+          args+=(--platform "${TRIVY_PLATFORM}")
+        fi
+        "${TRIVY_BIN}" "${args[@]}"
+
+    - name: Scan image with Trivy CLI (SARIF, non-GitHub)
+      if: ${{ always() && inputs.sarif-output != '' && github.server_url != 'https://github.com' }}
+      shell: bash
+      env:
+        TRIVY_BIN: ${{ steps.trivy-cli.outputs.bin }}
+        TRIVY_PLATFORM: ${{ inputs.platform }}
+        SCAN_IMAGE_REF: ${{ inputs.image-ref }}
+        SCAN_INPUT: ${{ inputs.input }}
+        SCAN_OUTPUT: ${{ inputs.sarif-output }}
+      run: |
+        set -euo pipefail
+        if [[ -z "${TRIVY_BIN}" || ! -x "${TRIVY_BIN}" ]]; then
+          echo "Trivy CLI was not installed" >&2
+          exit 1
+        fi
+        args=(image)
+        if [[ -n "${SCAN_INPUT}" ]]; then
+          args+=(--input "${SCAN_INPUT}")
+        elif [[ -n "${SCAN_IMAGE_REF}" ]]; then
+          args+=("${SCAN_IMAGE_REF}")
+        else
+          echo "either input or image-ref is required" >&2
+          exit 1
+        fi
+        # trivy-action drops the severity filter for SARIF unless
+        # limit-severities-for-sarif is set, so the SARIF report keeps all
+        # severities. exit-code 0 keeps the report uploadable after a failed
+        # table gate.
+        args+=(
+          --format sarif
+          --exit-code 0
+          --ignore-unfixed=false
+          --pkg-types os,library
+          --scanners vuln
+          --timeout 10m
+          --ignorefile .trivyignore
+          --cache-dir "${GITHUB_WORKSPACE}/.cache/trivy"
+          --output "${SCAN_OUTPUT}"
+        )
+        if [[ -n "${TRIVY_PLATFORM}" ]]; then
+          args+=(--platform "${TRIVY_PLATFORM}")
+        fi
+        "${TRIVY_BIN}" "${args[@]}"
