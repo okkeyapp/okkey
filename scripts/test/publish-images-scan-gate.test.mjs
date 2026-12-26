@@ -31,7 +31,6 @@ test("scan jobs sit between digest builds and manifest tags / cosign", () => {
   const scanAmd = jobBlock("scan-amd64");
   const scanArm = jobBlock("scan-arm64");
   const merge = jobBlock("merge");
-  const gc = jobBlock("gc-ephemeral-tags");
 
   assert.match(scanAmd, /needs: \[prep, build-amd64\]/);
   assert.match(
@@ -65,9 +64,12 @@ test("scan jobs sit between digest builds and manifest tags / cosign", () => {
   const signAt = merge.indexOf("name: Sign images (cosign keyless OIDC)");
   assert.ok(tagAt > 0 && signAt > tagAt);
 
-  assert.doesNotMatch(gc, /trivy/i);
-  assert.doesNotMatch(gc, /scan-amd64/);
-  assert.match(workflow, /cron: "17 3 \* \* \*"/);
+  // Registry tag cleanup is not scheduled from this workflow.
+  assert.doesNotMatch(workflow, /^  schedule:/m);
+  assert.doesNotMatch(workflow, /cron:/);
+  assert.doesNotMatch(workflow, /gc-ephemeral-tags/);
+  assert.match(workflow, /^  REGISTRY: registry\.okkey\.io$/m);
+  assert.doesNotMatch(workflow, /ghcr\.io/);
   assert.doesNotMatch(workflow, /pull_request:/);
   assert.doesNotMatch(workflow, /branches:\s*\n\s*- dev\b/);
   // Scan, merge, and sign stay fail-closed. The only continue-on-error uses
@@ -76,7 +78,6 @@ test("scan jobs sit between digest builds and manifest tags / cosign", () => {
   assert.doesNotMatch(scanAmd, /continue-on-error/);
   assert.doesNotMatch(scanArm, /continue-on-error/);
   assert.doesNotMatch(merge, /continue-on-error/);
-  assert.doesNotMatch(gc, /continue-on-error/);
 });
 
 test("shared Trivy action fails on CRITICAL and HIGH and loads generated ignores", () => {

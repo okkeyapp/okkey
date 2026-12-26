@@ -275,7 +275,7 @@ export async function startUpdateAgent(input: {
       OKKEY_COMPOSE_PROJECT: input.project,
       OKKEY_INSTALL_DIR: input.installDir,
       OKKEY_VERSION: "1.4.0",
-      DOCKER_SOCKET: "/var/run/docker.sock",
+      DOCKER_SOCKET: process.env.DOCKER_SOCKET ?? "/var/run/docker.sock",
       // Override is unused by the mock binary; kept to document the :dev stand knob.
       OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP: "^e2e-mock$",
     },

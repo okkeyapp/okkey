@@ -27,8 +27,16 @@ import {
   writeHtpasswd,
   writeInstallEnv,
 } from "./helpers.ts";
+import {
+  ensureDockerSocket,
+  registryProbeHost,
+  type DockerSocketBridge,
+} from "../docker-socket-bridge.ts";
 
-const REGISTRY = "127.0.0.1:5000";
+// Port 5001 keeps this registry apart from the bundle e2e registry (5000)
+// when both jobs share one Docker daemon.
+const REGISTRY_PORT = 5001;
+const REGISTRY = `127.0.0.1:${REGISTRY_PORT}`;
 const REGISTRY_USER = "okkey-e2e-pull";
 const REGISTRY_PASS = `e2e-pass-${process.pid}-${Date.now()}`;
 const PROJECT = `okkey-e2e-${process.pid}`;
@@ -45,6 +53,8 @@ async function main(): Promise<void> {
   const root = e2eRoot();
   const paths = createWorkDir(root);
   const registryName = `okkey-e2e-registry-${process.pid}`;
+  const registryAuthVolume = `${registryName}-auth`;
+  let dockerBridge: DockerSocketBridge | undefined;
   let agent: ChildProcess | undefined;
 
   const cleanup = () => {
@@ -62,6 +72,16 @@ async function main(): Promise<void> {
     }
     try {
       run("docker", ["rm", "-f", registryName]);
+    } catch {
+      // ignore
+    }
+    try {
+      run("docker", ["volume", "rm", "-f", registryAuthVolume]);
+    } catch {
+      // ignore
+    }
+    try {
+      void dockerBridge?.close();
     } catch {
       // ignore
     }
@@ -87,13 +107,16 @@ async function main(): Promise<void> {
     writeComposeFile(paths.composeFile);
 
     log("start local registry with basic auth");
+    // The daemon may be remote (DOCKER_HOST=tcp://...), so it cannot see this
+    // filesystem: a host bind mount would be empty there. Put htpasswd into a
+    // daemon-side volume and copy it into the created container before start.
+    run("docker", ["volume", "create", registryAuthVolume]);
     run("docker", [
-      "run",
-      "-d",
+      "create",
       "--name",
       registryName,
       "-p",
-      "5000:5000",
+      `${REGISTRY_PORT}:5000`,
       "-e",
       "REGISTRY_AUTH=htpasswd",
       "-e",
@@ -101,9 +124,11 @@ async function main(): Promise<void> {
       "-e",
       "REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd",
       "-v",
-      `${paths.htpasswd}:/auth/htpasswd:ro`,
+      `${registryAuthVolume}:/auth`,
       "registry:2",
     ]);
+    run("docker", ["cp", paths.htpasswd, `${registryName}:/auth/htpasswd`]);
+    run("docker", ["start", registryName]);
     await waitForRegistry(registryName);
 
     log("docker login to local registry");
@@ -152,6 +177,8 @@ async function main(): Promise<void> {
     };
 
     log("start update-agent");
+    // The update agent reaches the Docker Engine via a Unix socket only.
+    dockerBridge = await ensureDockerSocket();
     agent = await startUpdateAgent({
       root,
       repoRoot: paths.repoRoot,
@@ -422,7 +449,9 @@ function assertImageConfig(
 async function waitForRegistry(registryName: string): Promise<void> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
-      const response = await fetch(`http://${REGISTRY}/v2/`, {
+      // Published on the daemon host; with a remote daemon that is not this
+      // process's loopback. Image names stay 127.0.0.1 (insecure by default).
+      const response = await fetch(`http://${registryProbeHost()}:${REGISTRY_PORT}/v2/`, {
         headers: {
           Authorization: `Basic ${Buffer.from(`${REGISTRY_USER}:${REGISTRY_PASS}`).toString("base64")}`,
         },

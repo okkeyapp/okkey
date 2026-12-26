@@ -1,5 +1,5 @@
 # Real Docker e2e for offline update bundles (core then enterprise).
-# Uses a local registry:2 instead of GHCR. Signing keys are generated at runtime.
+# Uses a local registry:2 instead of an external registry. Signing keys are generated at runtime.
 name: Update agent bundle e2e
 
 on:
@@ -36,17 +36,26 @@ jobs:
         with:
           node-version: "25"
 
-      # Local registry:2 speaks plain HTTP. Keep the pull/push path off GHCR.
-      - name: Allow the local registry over HTTP
-        run: |
-          set -euo pipefail
-          sudo mkdir -p /etc/docker
-          echo '{"insecure-registries":["127.0.0.1:5000"]}' | sudo tee /etc/docker/daemon.json >/dev/null
-          sudo systemctl restart docker
-          docker info >/dev/null
-
+      # Local registry:2 speaks plain HTTP. Images are named 127.0.0.1:5000/...,
+      # and the Docker daemon treats loopback registries as insecure by default,
+      # so no daemon configuration or restart is needed (job containers also
+      # have no systemd).
       - name: Run offline bundle update-agent e2e
+        shell: bash
         run: |
           set -euo pipefail
+          docker info >/dev/null
+          # With a remote daemon (DOCKER_HOST=tcp://<host>:<port>) the registry
+          # port is published on that daemon host, not on this container's
+          # loopback. Probe it through the daemon host name instead.
+          probe_host="127.0.0.1"
+          case "${DOCKER_HOST:-}" in
+            tcp://*)
+              probe_host="${DOCKER_HOST#tcp://}"
+              probe_host="${probe_host%%:*}"
+              ;;
+          esac
+          export OKKEY_E2E_REGISTRY_PROBE_HOST="${probe_host}"
+          echo "Registry readiness probe host: ${probe_host}:5000"
           node --experimental-strip-types --test --test-concurrency=1 \
             services/api/test/e2e/update-agent-bundle/update-agent-bundle.e2e.ts

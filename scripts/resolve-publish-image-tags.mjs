@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Resolve GHCR image tags for Publish container images (img2).
+ * Resolve registry image tags for Publish container images (img2).
  *
  * Tag scheme:
  *   release/<version> or hotfix/<version>
@@ -244,7 +244,7 @@ export function assertBeta2TagSet(tags, image) {
  * @param {ResolveContext} ctx
  */
 export function resolvePublishImages(ctx) {
-  const registry = ctx.registry || "ghcr.io";
+  const registry = ctx.registry || "registry.okkey.io";
   const owner = ctx.owner || "okkeyapp";
   const imageApi = `${registry}/${owner}/api`;
   const imageWorker = `${registry}/${owner}/worker`;
@@ -292,7 +292,7 @@ export function contextFromEnv(env = process.env) {
     prNumber: env.PR_NUMBER || "",
     dispatchTag: env.DISPATCH_TAG || "",
     dispatchLatest: env.DISPATCH_LATEST || "",
-    registry: env.REGISTRY || "ghcr.io",
+    registry: env.REGISTRY || "registry.okkey.io",
     owner: env.OWNER || "okkeyapp",
   };
 }

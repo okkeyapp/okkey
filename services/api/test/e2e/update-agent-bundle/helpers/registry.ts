@@ -10,7 +10,9 @@ import {
   FIXTURES_DIR,
   IMAGE_REPO,
   REGISTRY_HOST,
+  REGISTRY_PORT,
 } from "./constants.ts";
+import { registryProbeHost } from "../../docker-socket-bridge.ts";
 import { run, runOk } from "./shell.ts";
 
 const REGISTRY_NAME = "okkey-e2e-bundle-registry";
@@ -84,9 +86,14 @@ export async function buildAndPushStubImages(): Promise<void> {
 
 async function waitForRegistry(): Promise<void> {
   const deadline = Date.now() + 30_000;
+  // The port is published on the Docker daemon host. With a remote daemon
+  // (DOCKER_HOST=tcp://...) that is not this process's loopback, so probe
+  // REGISTRY_PROBE_HOST while image names keep 127.0.0.1 (loopback is an
+  // insecure registry for the daemon by default).
+  const probeHost = `${registryProbeHost()}:${REGISTRY_PORT}`;
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`http://${REGISTRY_HOST}/v2/`);
+      const response = await fetch(`http://${probeHost}/v2/`);
       if (response.ok || response.status === 200) {
         return;
       }
@@ -95,7 +102,7 @@ async function waitForRegistry(): Promise<void> {
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  throw new Error(`Local registry at ${REGISTRY_HOST} did not become ready`);
+  throw new Error(`Local registry at ${REGISTRY_HOST} did not become ready (probed ${registryProbeHost()}:${REGISTRY_PORT})`);
 }
 
 export function imageRef(tag: string): string {

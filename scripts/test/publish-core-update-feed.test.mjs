@@ -57,6 +57,7 @@ test("version tags publish a signed core feed after images, and betas are not pr
   assert.match(job, /releases\/latest/);
   assert.doesNotMatch(job, /--prerelease/);
   assert.doesNotMatch(job, /OKKEY_CORE_RELEASE_SIGNING_KEY.*echo|echo.*OKKEY_CORE_RELEASE_SIGNING_KEY=/);
-  const schedule = jobBlock("gc-ephemeral-tags");
-  assert.doesNotMatch(schedule, /build-core-release-package/);
+  // No scheduled cleanup job may build or publish the core package.
+  assert.doesNotMatch(workflow, /^  schedule:/m);
+  assert.doesNotMatch(workflow, /gc-ephemeral-tags/);
 });

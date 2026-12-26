@@ -50,8 +50,10 @@ jobs:
     outputs:
       images: ${{ steps.filter.outputs.images }}
     steps:
-      - name: Checkout for merge group diff
-        if: github.event_name == 'merge_group'
+      # push / workflow_dispatch / merge_group have no pull request API for
+      # dorny/paths-filter, so it diffs git history and needs a checkout.
+      - name: Checkout for git-based path diff
+        if: github.event_name != 'pull_request'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0

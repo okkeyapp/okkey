@@ -1,4 +1,4 @@
-# Publish Okkey Core container images to GHCR.
+# Publish Okkey Core container images to registry.okkey.io.
 #
 # Scope: api / worker / web only. Browser extension is not published here
 # (out of the first image-backed release slice: 1.0.0-beta.2).
@@ -8,7 +8,6 @@
 #   push of version tags (v*)
 #   workflow_dispatch — the only way to publish the floating :dev image,
 #     and only when the workflow ref is refs/heads/dev
-# The daily schedule is GHCR TTL cleanup only (no image build).
 #
 # Tag scheme:
 #   release/<version> or hotfix/<version>
@@ -23,11 +22,6 @@
 #
 # Tag resolution: scripts/resolve-publish-image-tags.mjs (unit-tested in supply-chain).
 #
-# Retention (scheduled GC — never deletes SemVer / :latest / floating :dev):
-#   pr-*       → delete 14 days AFTER the PR is CLOSED; open-PR tags are never deleted
-#   dev-<sha>  → keep if age ≤ 30 days OR among the newest 20; else delete
-#   :<version>-candidate and :<version>-<sha7> match the SemVer keeper (not deleted)
-#
 # Multi-arch: linux/amd64 + linux/arm64 via native runners (no QEMU).
 # Each pushed digest is scanned with Trivy (CRITICAL,HIGH) before the
 # manifest tags are created and before cosign signs. Scan settings are shared
@@ -38,10 +32,9 @@
 # arm64 indexes. A finding fails the job unless
 # .github/security/cve-exceptions.yaml has a valid unexpired record for that
 # CVE and image. Tag/sign needs the scan jobs.
-# The cleanup cron does not scan.
 # BuildKit yarn/cargo cache mounts + GHA buildx cache.
 # Cosign: keyless GitHub OIDC only (no COSIGN_KEY path).
-# GHCR Core packages are public for anonymous pull; pr-* deletion uses GITHUB_TOKEN only.
+# Core packages on registry.okkey.io are public for anonymous pull.
 # Version tags also publish a signed core offline package and feed.json
 # as GitHub Release assets (job publish-core-update-feed).
 #
@@ -50,7 +43,7 @@
 #   core_package_path to a signed core package. The offline-bundle job packs
 #   them with scripts/build-offline-bundle.mjs. Leave enterprise_package_path
 #   empty for a core-only image publish. That job is skipped and image publish
-#   does not depend on it. Push and schedule runs never pack an archive.
+#   does not depend on it. Push runs never pack an archive.
 name: Publish container images
 
 on:
@@ -60,9 +53,6 @@ on:
       - "hotfix/**"
     tags:
       - "v*"
-  schedule:
-    # Daily GHCR TTL cleanup (pr-* / dev-<sha>). Does not build or sign images.
-    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       tag:
@@ -78,11 +68,6 @@ on:
         description: "Comma-separated platforms"
         required: false
         default: "linux/amd64,linux/arm64"
-      run_gc_only:
-        description: "Skip publish; only run GHCR TTL cleanup"
-        required: false
-        type: boolean
-        default: false
       core_package_path:
         description: "Signed core package. Used only when enterprise_package_path is set."
         required: false
@@ -96,30 +81,24 @@ on:
 permissions:
   contents: read
 
-# Parallel matrix images share GHCR/cache; serialize per-ref so runs do not fight.
+# Parallel matrix images share the registry/cache; serialize per-ref so runs do not fight.
 # Cancel only a superseded build of a release/* or hotfix/* branch.
-# A version-tag publish (refs/tags/v*) is never cancelled. Schedule (GHCR
-# cleanup on the default branch) and other refs stay non-cancellable too.
+# A version-tag publish (refs/tags/v*) is never cancelled. Other refs stay
+# non-cancellable too.
 concurrency:
   group: okkey-publish-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' && (startsWith(github.ref_name, 'release/') || startsWith(github.ref_name, 'hotfix/')) }}
 
 env:
-  REGISTRY: ghcr.io
+  REGISTRY: registry.okkey.io
   OWNER: okkeyapp
   DEFAULT_PLATFORMS: linux/amd64,linux/arm64
-  PR_TAG_TTL_DAYS: "14"
-  DEV_SHA_TTL_DAYS: "30"
-  DEV_SHA_KEEP_LAST: "20"
 
 jobs:
   # Resolve tags / platforms / revision once for all build+merge jobs.
   prep:
     name: resolve-tags
-    if: >
-      (github.event_name == 'workflow_dispatch' &&
-       github.event.inputs.run_gc_only != 'true') ||
-      github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -274,7 +253,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - name: Log in to GHCR
+      - name: Log in to the image registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -479,7 +458,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - name: Log in to GHCR
+      - name: Log in to the image registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -645,7 +624,7 @@ jobs:
           retention-days: 1
 
   # Vulnerability gate for the amd64 digests pushed above. Skipped when amd64
-  # was not built. The cleanup cron never reaches this job.
+  # was not built. No cleanup job reaches this job.
   # Scan settings live in .github/actions/trivy-scan-image (shared with PR CI).
   scan-amd64:
     name: scan (amd64)
@@ -718,7 +697,7 @@ jobs:
           fi
           echo "ref=${image}@sha256:${hex}" >> "$GITHUB_OUTPUT"
 
-      - name: Log in to GHCR
+      - name: Log in to the image registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -735,7 +714,7 @@ jobs:
           platform: linux/amd64
 
   # Vulnerability gate for the arm64 digests pushed above. Skipped when arm64
-  # was not built. The cleanup cron never reaches this job.
+  # was not built. No cleanup job reaches this job.
   # Scan settings live in .github/actions/trivy-scan-image (shared with PR CI).
   scan-arm64:
     name: scan (arm64)
@@ -808,7 +787,7 @@ jobs:
           fi
           echo "ref=${image}@sha256:${hex}" >> "$GITHUB_OUTPUT"
 
-      - name: Log in to GHCR
+      - name: Log in to the image registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -913,7 +892,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - name: Log in to GHCR
+      - name: Log in to the image registry
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -991,35 +970,6 @@ jobs:
           echo "first_tag=${FIRST_TAG}" >> "$GITHUB_OUTPUT"
           echo "digest=${INDEX_DIGEST}" >> "$GITHUB_OUTPUT"
           echo "Merged ${FIRST_TAG} platforms=${#DIGEST_ARGS[@]} digest=${INDEX_DIGEST:-unknown}"
-
-      # Approved: Core GHCR packages must allow anonymous pull (public).
-      # Best-effort PATCH — GITHUB_TOKEN may lack admin:packages; verify in GHCR UI.
-      - name: Ensure package is public
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          PKG="${{ matrix.image }}"
-          HTTP="$(curl -sS -o /tmp/ghcr-vis.json -w '%{http_code}' \
-            -X PATCH \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/user/packages/container/${PKG}/visibility" \
-            -d '{"visibility":"public"}' || true)"
-          echo "visibility PATCH user HTTP ${HTTP}"
-          HTTP2="$(curl -sS -o /tmp/ghcr-vis-org.json -w '%{http_code}' \
-            -X PATCH \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/orgs/okkeyapp/packages/container/${PKG}/visibility" \
-            -d '{"visibility":"public"}' || true)"
-          echo "visibility PATCH org HTTP ${HTTP2}"
-          if [[ "${HTTP}" != "204" && "${HTTP}" != "200" && "${HTTP2}" != "204" && "${HTTP2}" != "200" ]]; then
-            echo "::warning::Could not set package visibility to public via API (may need admin:packages). Confirm ghcr.io/okkeyapp/${PKG} is public in the GHCR UI."
-          fi
 
       - name: Install cosign
         if: github.event_name != 'pull_request'
@@ -1210,217 +1160,6 @@ jobs:
               --latest="${latest}" \
               "${FEED}" "${PKG}" "${BUNDLE}"
           fi
-
-  # Reminder only — do not delete on close. TTL GC runs on schedule (14d after closed_at).
-  note-pr-closed:
-    name: note-pr-closed-ttl
-    if: >
-      github.event_name == 'pull_request' &&
-      github.event.action == 'closed' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: TTL reminder
-        run: |
-          echo "PR #${{ github.event.pull_request.number }} closed."
-          echo "Tags pr-${{ github.event.pull_request.number }}* will be deleted by scheduled GC ${PR_TAG_TTL_DAYS}d after closed_at (open-PR tags are never deleted)."
-
-  # TTL GC for ephemeral tags. Release SemVer tags and floating :dev are never deleted.
-  # pr-* : 14 days after PR closed_at; tags for OPEN PRs are never deleted.
-  # Deletion uses GITHUB_TOKEN with packages:write only (no human PAT required).
-  gc-ephemeral-tags:
-    name: gc-ephemeral-tags
-    if: >
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' &&
-       github.event.inputs.run_gc_only == 'true')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [api, worker, web]
-    steps:
-      - name: Apply GHCR TTL retention
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PACKAGE: ${{ matrix.image }}
-          OWNER: ${{ env.OWNER }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_TTL_DAYS: ${{ env.PR_TAG_TTL_DAYS }}
-          DEV_SHA_TTL_DAYS: ${{ env.DEV_SHA_TTL_DAYS }}
-          DEV_SHA_KEEP_LAST: ${{ env.DEV_SHA_KEEP_LAST }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # shellcheck disable=SC2016
-          python3 - <<'PY'
-          import json, os, re, subprocess, sys, urllib.parse
-          from datetime import datetime, timezone, timedelta
-
-          owner = os.environ["OWNER"]
-          package = os.environ["PACKAGE"]
-          repo = os.environ["GITHUB_REPOSITORY"]
-          pr_ttl = timedelta(days=int(os.environ["PR_TTL_DAYS"]))
-          dev_ttl = timedelta(days=int(os.environ["DEV_SHA_TTL_DAYS"]))
-          keep_last = int(os.environ["DEV_SHA_KEEP_LAST"])
-          now = datetime.now(timezone.utc)
-          pkg_enc = urllib.parse.quote(package, safe="")
-          pr_closed_cache = {}
-
-          def gh_api(path):
-              cmd = ["gh", "api", path]
-              try:
-                  out = subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
-                  return 0, out
-              except subprocess.CalledProcessError as exc:
-                  return exc.returncode, (exc.stderr or "").strip()
-
-          def list_versions():
-              cmd = [
-                  "gh", "api", "--paginate",
-                  f"/orgs/{owner}/packages/container/{pkg_enc}/versions",
-                  "--jq", ".[]",
-              ]
-              try:
-                  out = subprocess.check_output(cmd, text=True, stderr=subprocess.PIPE)
-              except subprocess.CalledProcessError as exc:
-                  err = (exc.stderr or "").strip()
-                  print(f"warn: list versions failed for {owner}/{package}: {err or exc}")
-                  return []
-              items = []
-              for line in out.splitlines():
-                  line = line.strip()
-                  if not line:
-                      continue
-                  items.append(json.loads(line))
-              return items
-
-          def parse_ts(s):
-              return datetime.fromisoformat(s.replace("Z", "+00:00"))
-
-          def is_release_tag(tag):
-              if tag in {"latest", "dev"}:
-                  return True
-              return bool(
-                  re.fullmatch(r"\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?", tag)
-              ) and not tag.startswith("pr-") and not tag.startswith("dev-")
-
-          def pr_numbers_from_tags(tags):
-              nums = set()
-              for tag in tags:
-                  m = re.fullmatch(r"pr-(\d+)(?:-.*)?", tag)
-                  if m:
-                      nums.add(int(m.group(1)))
-              return nums
-
-          def is_dev_sha_tag(tag):
-              return tag.startswith("dev-") and tag != "dev"
-
-          def pr_closed_at(pr_n):
-              """Return closed_at when PR is closed; None if open or unknown."""
-              if pr_n in pr_closed_cache:
-                  return pr_closed_cache[pr_n]
-              rc, body = gh_api(f"/repos/{repo}/pulls/{pr_n}")
-              if rc != 0:
-                  print(f"warn: cannot fetch PR #{pr_n}: {body}")
-                  pr_closed_cache[pr_n] = None
-                  return None
-              data = json.loads(body)
-              if data.get("state") == "open":
-                  pr_closed_cache[pr_n] = None
-                  return None
-              closed = data.get("closed_at")
-              if not closed:
-                  pr_closed_cache[pr_n] = None
-                  return None
-              ts = parse_ts(closed)
-              pr_closed_cache[pr_n] = ts
-              return ts
-
-          versions = list_versions()
-          if not versions:
-              print(f"No versions listed for {owner}/{package} (ok if empty).")
-              sys.exit(0)
-
-          to_delete = set()
-          protected = set()
-          pr_candidates = []
-          dev_sha_rows = []
-
-          for v in versions:
-              vid = v.get("id")
-              tags = (v.get("metadata") or {}).get("container", {}).get("tags") or []
-              updated = parse_ts(v.get("updated_at") or v.get("created_at"))
-
-              if any(is_release_tag(t) for t in tags):
-                  protected.add(vid)
-                  continue
-
-              if any(t.startswith("pr-") for t in tags):
-                  pr_candidates.append((vid, tags))
-                  continue
-
-              if tags and all(is_dev_sha_tag(t) for t in tags):
-                  dev_sha_rows.append((updated, vid, tags))
-
-          for vid, tags in pr_candidates:
-              nums = pr_numbers_from_tags(tags)
-              if not nums:
-                  print(f"pr skip (unparsed) id={vid} tags={tags}")
-                  continue
-              # Keep if ANY linked PR is still open, or closed < TTL ago.
-              keep = False
-              reasons = []
-              for n in sorted(nums):
-                  closed = pr_closed_at(n)
-                  if closed is None:
-                      keep = True
-                      reasons.append(f"#{n}=open-or-unknown")
-                  elif now - closed <= pr_ttl:
-                      keep = True
-                      reasons.append(f"#{n}=closed_at={closed.isoformat()} within TTL")
-                  else:
-                      reasons.append(f"#{n}=closed_at={closed.isoformat()} expired")
-              if keep:
-                  print(f"pr keep id={vid} tags={tags} ({'; '.join(reasons)})")
-              else:
-                  to_delete.add(vid)
-                  print(f"pr TTL expired id={vid} tags={tags} ({'; '.join(reasons)})")
-
-          # Keep if within 30 days OR among the newest KEEP_LAST.
-          dev_sha_rows.sort(key=lambda r: r[0], reverse=True)
-          for idx, (updated, vid, tags) in enumerate(dev_sha_rows):
-              age = now - updated
-              if idx < keep_last or age <= dev_ttl:
-                  print(f"dev-sha keep id={vid} tags={tags} rank={idx+1} age_days={age.days}")
-              else:
-                  to_delete.add(vid)
-                  print(f"dev-sha GC id={vid} tags={tags} rank={idx+1} age_days={age.days}")
-
-          to_delete -= protected
-          if not to_delete:
-              print("Nothing to delete.")
-              sys.exit(0)
-
-          for vid in sorted(to_delete):
-              print(f"Deleting package version id={vid}")
-              rc = subprocess.call(
-                  [
-                      "gh", "api", "-X", "DELETE",
-                      f"/orgs/{owner}/packages/container/{pkg_enc}/versions/{vid}",
-                  ],
-              )
-              if rc != 0:
-                  print(
-                      f"warn: failed to delete version {vid} (check package permissions)",
-                      file=sys.stderr,
-                  )
-          PY
 
   # Skipped unless a dispatch supplies an enterprise package. Image jobs do not need it.
   offline-bundle:

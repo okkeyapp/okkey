@@ -7,7 +7,8 @@ export const FIXTURES_DIR = path.resolve(here, "../fixtures");
 export const REPO_ROOT = path.resolve(here, "../../../../../..");
 
 export const PROJECT = "okkey-e2e-bundle";
-export const REGISTRY_HOST = "127.0.0.1:5000";
+export const REGISTRY_PORT = 5000;
+export const REGISTRY_HOST = `127.0.0.1:${REGISTRY_PORT}`;
 export const IMAGE_REPO = `${REGISTRY_HOST}/okkey-e2e/stub`;
 
 export const BASE_TAG = "1.0.0";

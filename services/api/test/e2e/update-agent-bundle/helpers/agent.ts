@@ -7,7 +7,9 @@ import { createDockerApplyEngine, unixSocketTransport } from "../../../../src/up
 import { startUpdateAgentServer } from "../../../../src/update-agent/server.ts";
 import { AGENT_TOKEN } from "./constants.ts";
 
-export function createRecordingDockerEngine(socketPath = "/var/run/docker.sock"): {
+export function createRecordingDockerEngine(
+  socketPath = process.env.DOCKER_SOCKET ?? "/var/run/docker.sock",
+): {
   engine: Omit<UpdateApplyEngine, "readEnvFile" | "writeEnvFile">;
   replaceOrder: string[];
 } {

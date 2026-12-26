@@ -41,12 +41,16 @@ import {
   tamperPackageSignature,
 } from "./helpers/packages.ts";
 import { buildAndPushStubImages, startLocalRegistry, stopLocalRegistry } from "./helpers/registry.ts";
+import { ensureDockerSocket, type DockerSocketBridge } from "../docker-socket-bridge.ts";
 
 let workDir = "";
 let harness: ComposeHarness;
+let dockerBridge: DockerSocketBridge | undefined;
 
 test.before(async () => {
   workDir = mkdtempSync(path.join(tmpdir(), "okkey-bundle-e2e-"));
+  // The in-process update agent reaches the Docker Engine via a Unix socket only.
+  dockerBridge = await ensureDockerSocket();
   await startLocalRegistry();
   await buildAndPushStubImages();
   harness = await createComposeHarness(workDir);
@@ -55,6 +59,7 @@ test.before(async () => {
 test.after(async () => {
   await composeDown();
   await stopLocalRegistry();
+  await dockerBridge?.close();
   if (workDir) {
     rmSync(workDir, { recursive: true, force: true });
   }

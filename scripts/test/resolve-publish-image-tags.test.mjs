@@ -14,7 +14,7 @@ import {
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const scriptPath = join(root, "scripts", "resolve-publish-image-tags.mjs");
-const IMAGE = "ghcr.io/okkeyapp/api";
+const IMAGE = "registry.okkey.io/okkeyapp/api";
 
 test("v1.0.0-beta.2 → only :1.0.0-beta.2 (no :latest / :1 / :1.0)", () => {
   const tags = tagsForImage(IMAGE, {
@@ -329,7 +329,7 @@ test("CLI writes GITHUB_OUTPUT for v1.0.0-beta.2", () => {
       REF_NAME: "v1.0.0-beta.2",
       SHA: "0123456789abcdef",
       GITHUB_OUTPUT: out,
-      REGISTRY: "ghcr.io",
+      REGISTRY: "registry.okkey.io",
       OWNER: "okkeyapp",
     },
   });
@@ -337,8 +337,8 @@ test("CLI writes GITHUB_OUTPUT for v1.0.0-beta.2", () => {
   rmSync(dir, { recursive: true, force: true });
 
   assert.equal(result.status, 0, result.stderr || result.stdout);
-  assert.match(output, /tags_api=ghcr\.io\/okkeyapp\/api:1\.0\.0-beta\.2\n/);
+  assert.match(output, /tags_api=registry\.okkey\.io\/okkeyapp\/api:1\.0\.0-beta\.2\n/);
   assert.match(output, /image_version=1\.0\.0-beta\.2\n/);
   assert.doesNotMatch(output, /api:latest|api:1\.0,|api:1\n/);
-  assert.match(result.stdout, /api tags: ghcr\.io\/okkeyapp\/api:1\.0\.0-beta\.2/);
+  assert.match(result.stdout, /api tags: registry\.okkey\.io\/okkeyapp\/api:1\.0\.0-beta\.2/);
 });

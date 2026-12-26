@@ -36,4 +36,19 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y apache2-utils
 
       - name: Run enterprise update-agent e2e
-        run: node --experimental-strip-types services/api/test/e2e/update-agent-enterprise/run.ts
+        shell: bash
+        run: |
+          set -euo pipefail
+          # With a remote daemon (DOCKER_HOST=tcp://<host>:<port>) the registry
+          # port is published on that daemon host, not on this container's
+          # loopback. Probe it through the daemon host name instead.
+          probe_host="127.0.0.1"
+          case "${DOCKER_HOST:-}" in
+            tcp://*)
+              probe_host="${DOCKER_HOST#tcp://}"
+              probe_host="${probe_host%%:*}"
+              ;;
+          esac
+          export OKKEY_E2E_REGISTRY_PROBE_HOST="${probe_host}"
+          echo "Registry readiness probe host: ${probe_host}:5001"
+          node --experimental-strip-types services/api/test/e2e/update-agent-enterprise/run.ts
