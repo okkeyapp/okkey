@@ -60,9 +60,6 @@ on:
       - "hotfix/**"
     tags:
       - "v*"
-  schedule:
-    # Daily GHCR TTL cleanup (pr-* / dev-<sha>). Does not build or sign images.
-    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       tag:
