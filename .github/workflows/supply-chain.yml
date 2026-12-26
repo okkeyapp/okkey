@@ -2,6 +2,11 @@ name: Supply Chain
 
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - closed
   push:
     branches:
       - main
@@ -13,9 +18,16 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded PR runs, including runs of a PR that was closed or merged.
+# Pushes and manual runs are left running.
+concurrency:
+  group: supply-chain-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
     name: changes
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -38,7 +50,7 @@ jobs:
   supply-chain-run:
     name: supply-chain (run)
     needs: changes
-    if: needs.changes.outputs.supply == 'true'
+    if: ${{ github.event.action != 'closed' && (needs.changes.outputs.supply == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -63,7 +75,7 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
-          cache: yarn
+          cache: ${{ github.server_url == 'https://github.com' && 'yarn' || '' }}
 
       - name: Bootstrap crypto-wasm path for Yarn
         run: node scripts/ensure-crypto-wasm-dist.mjs
@@ -110,7 +122,7 @@ jobs:
 
   supply-chain:
     name: supply-chain
-    if: always()
+    if: ${{ always() && github.event.action != 'closed' }}
     needs:
       - changes
       - supply-chain-run

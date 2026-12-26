@@ -2,6 +2,11 @@ name: Browser E2E
 
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - closed
     branches:
       - dev
       - "release/**"
@@ -26,6 +31,7 @@ concurrency:
 jobs:
   changes:
     name: changes
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -48,7 +54,7 @@ jobs:
   browser-e2e-run:
     name: browser-e2e (run)
     needs: changes
-    if: needs.changes.outputs.e2e == 'true'
+    if: ${{ github.event.action != 'closed' && (needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Image tag tracks @playwright/test in yarn.lock (1.64.1). Chromium and its
@@ -142,7 +148,7 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
-          cache: yarn
+          cache: ${{ github.server_url == 'https://github.com' && 'yarn' || '' }}
 
       - name: Bootstrap crypto-wasm path for Yarn
         run: node scripts/ensure-crypto-wasm-dist.mjs
@@ -298,7 +304,7 @@ jobs:
 
   browser-e2e:
     name: browser-e2e
-    if: always()
+    if: ${{ always() && github.event.action != 'closed' }}
     needs:
       - changes
       - browser-e2e-run

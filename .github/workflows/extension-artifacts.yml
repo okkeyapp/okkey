@@ -8,6 +8,11 @@ name: Extension Artifacts
 
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - closed
     branches:
       - dev
       - "release/**"
@@ -43,6 +48,7 @@ concurrency:
 jobs:
   extension-artifacts:
     name: extension-artifacts
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -57,7 +63,7 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "25"
-          cache: yarn
+          cache: ${{ github.server_url == 'https://github.com' && 'yarn' || '' }}
 
       - name: Bootstrap crypto-wasm path for Yarn
         run: node scripts/ensure-crypto-wasm-dist.mjs
