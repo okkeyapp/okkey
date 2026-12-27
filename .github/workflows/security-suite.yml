@@ -124,6 +124,15 @@ jobs:
           node-version: "25"
           cache: ${{ github.server_url == 'https://github.com' && 'yarn' || '' }}
 
+      - name: Cache Yarn (non-GitHub)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: ~/.cache/yarn
+          key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            yarn-cache-${{ runner.os }}-
+
       - name: Bootstrap crypto-wasm path for Yarn
         run: node scripts/ensure-crypto-wasm-dist.mjs
 

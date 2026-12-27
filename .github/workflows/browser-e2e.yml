@@ -52,8 +52,12 @@ jobs:
         run: bash scripts/ci/ci-path-filters.sh >> "$GITHUB_OUTPUT"
 
   browser-e2e-run:
-    name: browser-e2e (run)
+    name: browser-e2e (shard ${{ matrix.shard }}/3)
     needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     if: ${{ github.event.action != 'closed' && (needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -149,6 +153,15 @@ jobs:
         with:
           node-version: "25"
           cache: ${{ github.server_url == 'https://github.com' && 'yarn' || '' }}
+
+      - name: Cache Yarn (non-GitHub)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: ~/.cache/yarn
+          key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            yarn-cache-${{ runner.os }}-
 
       - name: Bootstrap crypto-wasm path for Yarn
         run: node scripts/ensure-crypto-wasm-dist.mjs
@@ -272,13 +285,13 @@ jobs:
           exit 1
 
       - name: Run browser e2e smoke (xvfb for extension)
-        run: xvfb-run --auto-servernum yarn test:browser
+        run: xvfb-run --auto-servernum yarn --cwd e2e playwright test --shard=${{ matrix.shard }}/3
 
       - name: Upload Playwright report
         if: ${{ always() && github.server_url == 'https://github.com' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: playwright-report
+          name: playwright-report-shard-${{ matrix.shard }}
           path: |
             e2e/playwright-report/
             e2e/test-results/
@@ -288,7 +301,7 @@ jobs:
         if: ${{ always() && github.server_url != 'https://github.com' }}
         uses: actions/upload-artifact@c6a3b2bd78b3985e4b2f15397fec357f0fd808de # v3.2.2-node20
         with:
-          name: playwright-report
+          name: playwright-report-shard-${{ matrix.shard }}
           path: |
             e2e/playwright-report/
             e2e/test-results/
