@@ -7,6 +7,8 @@ import { Button } from "./button.js";
 export type KeyFieldFileLightboxProps = {
   file: KeyFieldFileValue & { url: string };
   onClose: () => void;
+  downloadLabel?: string;
+  closeLabel?: string;
 };
 
 function CloseIcon(props: React.SVGProps<SVGSVGElement>) {
@@ -28,7 +30,12 @@ function DownloadIcon(props: React.SVGProps<SVGSVGElement>) {
   );
 }
 
-export function KeyFieldFileLightbox({ file, onClose }: KeyFieldFileLightboxProps) {
+export function KeyFieldFileLightbox({
+  file,
+  onClose,
+  downloadLabel = "Download",
+  closeLabel = "Close",
+}: KeyFieldFileLightboxProps) {
   React.useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -63,7 +70,7 @@ export function KeyFieldFileLightbox({ file, onClose }: KeyFieldFileLightboxProp
           size="icon"
           className="text-white hover:bg-white/10 hover:text-white"
           onClick={handleDownload}
-          aria-label="Скачать"
+          aria-label={downloadLabel}
         >
           <DownloadIcon className="size-5" />
         </Button>
@@ -73,7 +80,7 @@ export function KeyFieldFileLightbox({ file, onClose }: KeyFieldFileLightboxProp
           size="icon"
           className="text-white hover:bg-white/10 hover:text-white"
           onClick={onClose}
-          aria-label="Закрыть"
+          aria-label={closeLabel}
         >
           <CloseIcon className="size-5" />
         </Button>

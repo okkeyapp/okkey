@@ -302,6 +302,9 @@ export type KeyFieldProps = Omit<
   recoveryCodesPlaceholder?: string;
   fileUploadLabel?: string;
   fileClearLabel?: string;
+  fileOpenLabel?: string;
+  fileDownloadLabel?: string;
+  fileCloseLabel?: string;
   fileUploadHintLabels?: KeyFieldFileUploadHintLabels;
   /** When false, the file field cannot be cleared in edit mode (delete field instead). */
   fileClearEnabled?: boolean;
@@ -385,6 +388,9 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
       recoveryCodesPlaceholder,
       fileUploadLabel,
       fileClearLabel = "Delete file",
+      fileOpenLabel = "Open",
+      fileDownloadLabel = "Download",
+      fileCloseLabel = "Close",
       fileUploadHintLabels,
       fileClearEnabled = true,
       fileUploadMultiple = false,
@@ -1145,7 +1151,7 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
             >
               <span className={keyFieldOverlayActionRowClassName}>
                 <OpenFileIcon />
-                Open
+                {fileOpenLabel}
               </span>
             </span>
           </button>
@@ -1328,6 +1334,8 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
                     onValidationErrorChange={setFileValidationError}
                     uploadLabel={fileUploadLabel}
                     uploadHintLabels={fileUploadHintLabels}
+                    downloadLabel={fileDownloadLabel}
+                    closeLabel={fileCloseLabel}
                     uploadMultiple={fileUploadMultiple}
                     accept={fileAccept}
                     inputId={fileInputId}
@@ -1412,6 +1420,8 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
                   value={draftValue}
                   onOpen={mode === "view" ? handleOpenFile : undefined}
                   onResolveFileUrl={onFileOpen}
+                  downloadLabel={fileDownloadLabel}
+                  closeLabel={fileCloseLabel}
                 />
               ) : addressValue ? (
                 formattedAddressValue
@@ -1448,6 +1458,8 @@ export const KeyField = React.forwardRef<HTMLDivElement, KeyFieldProps>(
           <KeyFieldFileLightbox
             file={fileLightboxFile}
             onClose={closeFileLightbox}
+            downloadLabel={fileDownloadLabel}
+            closeLabel={fileCloseLabel}
           />
         ) : null}
       </div>

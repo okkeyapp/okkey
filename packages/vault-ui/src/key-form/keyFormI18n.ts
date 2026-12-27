@@ -129,6 +129,9 @@ export type KeyFormEditorMessages = {
   file: {
     upload: string;
     delete: string;
+    open: string;
+    downloadAria: string;
+    closeAria: string;
     uploadHintMaxPrefix: string;
     uploadHintMaxSizeOnlyPrefix: string;
   };
@@ -428,6 +431,9 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
     file: {
       upload: t("web.keyForm.file.upload"),
       delete: t("web.keyForm.file.delete"),
+      open: t("web.keyForm.file.open"),
+      downloadAria: t("web.keyForm.file.downloadAria"),
+      closeAria: t("web.keyForm.file.closeAria"),
       uploadHintMaxPrefix: t("web.keyForm.file.uploadHintMaxPrefix"),
       uploadHintMaxSizeOnlyPrefix: t("web.keyForm.file.uploadHintMaxSizeOnlyPrefix"),
     },

@@ -1992,6 +1992,9 @@ function SortableField({
       recoveryCodesPlaceholder={recoveryCodesPlaceholder ?? messages.recoveryCodesPlaceholder}
       fileUploadLabel={fileUploadLabel ?? messages.file.upload}
       fileClearLabel={fileClearLabel ?? messages.file.delete}
+      fileOpenLabel={messages.file.open}
+      fileDownloadLabel={messages.file.downloadAria}
+      fileCloseLabel={messages.file.closeAria}
       fileUploadHintLabels={fileUploadHintLabels}
       fileClearEnabled={fileClearEnabled}
       valuePlaceholder={valuePlaceholder ?? messages.fieldPlaceholders[fieldValuePlaceholderKey(field)]}
@@ -3926,6 +3929,9 @@ export function KeyFormEditor({
         recoveryCodesPlaceholder={messages.recoveryCodesPlaceholder}
         fileUploadLabel={messages.file.upload}
         fileClearLabel={messages.file.delete}
+        fileOpenLabel={messages.file.open}
+        fileDownloadLabel={messages.file.downloadAria}
+        fileCloseLabel={messages.file.closeAria}
         fileUploadHintLabels={fileUploadHintLabels}
         valuePlaceholder={messages.fieldPlaceholders[fieldValuePlaceholderKey(field)]}
         datePickerLocale={datePickerLocale}

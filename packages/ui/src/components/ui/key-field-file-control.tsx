@@ -82,6 +82,8 @@ export type KeyFieldFileControlProps = {
   className?: string;
   uploadLabel?: string;
   uploadHintLabels?: KeyFieldFileUploadHintLabels;
+  downloadLabel?: string;
+  closeLabel?: string;
   /**
    * Accept every file from one picker or drop. Each file is passed to `onUploadFile`.
    * The control does not write a single value, so the drop zone stays and the parent
@@ -156,6 +158,8 @@ export function KeyFieldFileControl({
   className,
   uploadLabel = "Upload file",
   uploadHintLabels = defaultKeyFieldFileUploadHintLabels,
+  downloadLabel,
+  closeLabel,
   uploadMultiple = false,
   accept,
   inputId,
@@ -389,7 +393,12 @@ export function KeyFieldFileControl({
           </div>
         </div>
         {lightboxOpen && !onOpen && displayFile.url && isKeyFieldFileImageMimeType(resolvedMimeType ?? "") ? (
-          <KeyFieldFileLightbox file={{ ...displayFile, url: displayFile.url }} onClose={() => setLightboxOpen(false)} />
+          <KeyFieldFileLightbox
+            file={{ ...displayFile, url: displayFile.url }}
+            onClose={() => setLightboxOpen(false)}
+            downloadLabel={downloadLabel}
+            closeLabel={closeLabel}
+          />
         ) : null}
       </>
     );
