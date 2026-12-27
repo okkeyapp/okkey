@@ -7,12 +7,6 @@ on:
       - "deploy/docker/proxy/**"
       - "deploy/saas/edge/**"
       - ".github/workflows/pq-tls-smoke.yml"
-  push:
-    branches: [dev]
-    paths:
-      - "deploy/docker/proxy/**"
-      - "deploy/saas/edge/**"
-      - ".github/workflows/pq-tls-smoke.yml"
   workflow_dispatch:
 
 permissions:

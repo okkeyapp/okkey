@@ -7,9 +7,6 @@ on:
       - synchronize
       - reopened
       - closed
-  push:
-    branches:
-      - dev
 
 permissions:
   contents: read

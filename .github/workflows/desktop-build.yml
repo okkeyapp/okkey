@@ -1,50 +1,14 @@
 # Build the Tauri desktop shell on Linux (debug, no installer/bundle).
 #
-# Runs on PR/push when apps/desktop or its shared inputs change. Verifies the
+# Runs only on workflow_dispatch (previously on PR/push when apps/desktop or its shared inputs changed). Verifies the
 # Rust shell + embedded web frontend compile together and uploads the debug
 # binary as a CI artifact. Does not sign or produce installers.
 name: Desktop Build
 
 on:
-  pull_request:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - closed
-    paths:
-      - "apps/desktop/**"
-      - "apps/web/**"
-      - "packages/**"
-      - "rust/**"
-      - "rust-toolchain.toml"
-      - "package.json"
-      - "yarn.lock"
-      - "scripts/ci/**"
-      - "scripts/ensure-crypto-wasm-dist.mjs"
-      - "scripts/verify-crypto-bootstrap.mjs"
-      - ".github/workflows/desktop-build.yml"
-      - "!**/*.md"
-      - "!apps/web/Dockerfile"
-      - "!apps/web/docker/**"
-  push:
-    branches:
-      - dev
-    paths:
-      - "apps/desktop/**"
-      - "apps/web/**"
-      - "packages/**"
-      - "rust/**"
-      - "rust-toolchain.toml"
-      - "package.json"
-      - "yarn.lock"
-      - "scripts/ci/**"
-      - "scripts/ensure-crypto-wasm-dist.mjs"
-      - "scripts/verify-crypto-bootstrap.mjs"
-      - ".github/workflows/desktop-build.yml"
-      - "!**/*.md"
-      - "!apps/web/Dockerfile"
-      - "!apps/web/docker/**"
+  # Manual only: there is no desktop app release yet, and this workflow is not a
+  # required check. Run it from the Actions tab when the desktop shell changes.
+  workflow_dispatch:
 
 permissions:
   contents: read

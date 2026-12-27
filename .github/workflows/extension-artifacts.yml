@@ -30,11 +30,25 @@ on:
       - "scripts/verify-crypto-bootstrap.mjs"
       - ".github/workflows/extension-artifacts.yml"
       - "!**/*.md"
+  # No push to dev: the PR run already built the same commit, and QA takes the
+  # artifacts from the PR run. Pushes to release/hotfix rebuild only when
+  # extension inputs changed. Use workflow_dispatch to build any ref by hand.
   push:
     branches:
-      - dev
       - "release/**"
       - "hotfix/**"
+    paths:
+      - "apps/extension/**"
+      - "packages/**"
+      - "rust/**"
+      - "rust-toolchain.toml"
+      - "package.json"
+      - "yarn.lock"
+      - "scripts/ci/**"
+      - "scripts/ensure-crypto-wasm-dist.mjs"
+      - "scripts/verify-crypto-bootstrap.mjs"
+      - ".github/workflows/extension-artifacts.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 permissions:
