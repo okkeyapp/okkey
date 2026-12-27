@@ -8,25 +8,25 @@ on:
       - reopened
       - closed
     branches:
-      - dev
       - "release/**"
       - "hotfix/**"
       - main
   push:
     branches:
+      - dev
       - "release/**"
       - "hotfix/**"
   schedule:
-    - cron: "17 4 * * 1"
+    - cron: "17 1 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Cancel superseded PR runs. Pushes, the weekly cron, and manual runs are left running.
+# Cancel superseded PR runs and superseded dev pushes. Release/hotfix/nightly/manual runs finish.
 concurrency:
   group: browser-e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
 
 jobs:
   changes:
@@ -51,9 +51,73 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/ci/ci-path-filters.sh >> "$GITHUB_OUTPUT"
 
+  build-wasm:
+    name: build-wasm
+    needs: changes
+    if: ${{ github.event.action != 'closed' && (needs.changes.outputs.e2e == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUST_TOOLCHAIN: 1.86.0
+      WASM_PACK_VERSION: 0.13.1
+      CARGO_NET_RETRY: "10"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Restore cached crypto WASM
+        id: wasm-cache
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: |
+            packages/crypto/dist
+            apps/extension/public/okkey_crypto_engine_bg.wasm
+          key: crypto-wasm-${{ runner.os }}-${{ hashFiles('rust/crypto-engine/**', 'Cargo.toml', 'Cargo.lock', 'packages/crypto/scripts/build.mjs') }}
+
+      - name: Setup Node.js
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "25"
+          cache: ${{ github.server_url == 'https://github.com' && 'yarn' || '' }}
+
+      - name: Cache Yarn (non-GitHub)
+        if: ${{ steps.wasm-cache.outputs.cache-hit != 'true' && github.server_url != 'https://github.com' }}
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: ~/.cache/yarn
+          key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            yarn-cache-${{ runner.os }}-
+
+      - name: Bootstrap crypto-wasm path for Yarn
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: node scripts/ensure-crypto-wasm-dist.mjs
+
+      - name: Setup Rust
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci/install-wasm-pack.sh
+
+      - name: Install dependencies
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: yarn install --frozen-lockfile
+
+      - name: Build crypto WASM
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: yarn build:wasm
+
   browser-e2e-run:
     name: browser-e2e (shard ${{ matrix.shard }}/3)
-    needs: changes
+    needs:
+      - changes
+      - build-wasm
     strategy:
       fail-fast: false
       matrix:
@@ -163,56 +227,30 @@ jobs:
           restore-keys: |
             yarn-cache-${{ runner.os }}-
 
-      - name: Bootstrap crypto-wasm path for Yarn
-        run: node scripts/ensure-crypto-wasm-dist.mjs
-
-      # Host build scripts (wasm-bindgen, proc macros) link with cc. The Playwright
-      # image has no compiler toolchain, and this job must not install one with apt.
-      - name: Install host linker
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "$(uname -m)" in
-            x86_64|amd64) ARCH=x86_64 ;;
-            *) echo "unsupported arch $(uname -m)" >&2; exit 1 ;;
-          esac
-          ZIG_VERSION=0.17.1
-          if command -v zig >/dev/null 2>&1 \
-            && [ "$(zig version 2>/dev/null)" = "${ZIG_VERSION}" ] \
-            && [ -x /usr/local/bin/cc ] && [ -x /usr/local/bin/ar ]; then
-            echo "Using preinstalled zig ${ZIG_VERSION} and /usr/local/bin/{cc,ar}"
-            exit 0
-          fi
-          ASSET="zig-${ARCH}-linux-${ZIG_VERSION}.tar.xz"
-          SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
-          # The Playwright image has no system xz/tar -J. Unpack with Python's
-          # stdlib lzma instead of downloading a third-party busybox binary.
-          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
-            --retry 10 --retry-delay 2 --retry-all-errors \
-            --output "/tmp/${ASSET}" \
-            "https://ziglang.org/download/${ZIG_VERSION}/${ASSET}"
-          echo "${SHA256}  /tmp/${ASSET}" | sha256sum -c -
-          python3 -c "import tarfile; tarfile.open('/tmp/${ASSET}', 'r:xz').extractall('/opt')"
-          ln -sfn "/opt/zig-${ARCH}-linux-${ZIG_VERSION}/zig" /usr/local/bin/zig
-          printf '%s\n' '#!/bin/sh' 'exec zig cc "$@"' > /usr/local/bin/cc
-          printf '%s\n' '#!/bin/sh' 'exec zig ar "$@"' > /usr/local/bin/ar
-          chmod 0755 /usr/local/bin/cc /usr/local/bin/ar
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      - name: Restore cached crypto WASM
+        id: wasm-cache
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
         with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: wasm32-unknown-unknown
+          path: |
+            packages/crypto/dist
+            apps/extension/public/okkey_crypto_engine_bg.wasm
+          key: crypto-wasm-${{ runner.os }}-${{ hashFiles('rust/crypto-engine/**', 'Cargo.toml', 'Cargo.lock', 'packages/crypto/scripts/build.mjs') }}
 
-      - name: Install wasm-pack
-        run: bash scripts/ci/install-wasm-pack.sh
+      - name: Verify crypto WASM cache restored
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::Expected crypto-wasm cache populated by build-wasm job"
+          exit 1
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
       - name: Build web like apps/web/Dockerfile
         run: |
-          yarn build:wasm
+          set -euo pipefail
+          yarn --cwd packages/id tsc -p tsconfig.json
+          yarn --cwd packages/types tsc -p tsconfig.json
+          yarn --cwd packages/crypto tsc -p tsconfig.json
           yarn build:ts-sdk
           yarn build:i18n
           yarn build:email-templates
@@ -320,6 +358,7 @@ jobs:
     if: ${{ always() && github.event.action != 'closed' }}
     needs:
       - changes
+      - build-wasm
       - browser-e2e-run
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -328,15 +367,21 @@ jobs:
         shell: bash
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
+          WASM_RESULT: ${{ needs.build-wasm.result }}
           JOB_RESULT: ${{ needs.browser-e2e-run.result }}
         run: |
           set -euo pipefail
           echo "changes: $CHANGES_RESULT"
+          echo "build-wasm: $WASM_RESULT"
           echo "browser-e2e-run: $JOB_RESULT"
           if [[ "$CHANGES_RESULT" != "success" ]]; then
             echo "::error::Path filter job did not succeed"
             exit 1
           fi
+          case "$WASM_RESULT" in
+            success|skipped) ;;
+            *) echo "::error::build-wasm finished with $WASM_RESULT"; exit 1 ;;
+          esac
           case "$JOB_RESULT" in
             success|skipped) ;;
             *) echo "::error::browser-e2e-run finished with $JOB_RESULT"; exit 1 ;;

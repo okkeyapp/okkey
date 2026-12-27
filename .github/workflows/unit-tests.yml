@@ -25,7 +25,10 @@ jobs:
     timeout-minutes: 10
     outputs:
       api: ${{ steps.filter.outputs.api }}
-      clients: ${{ steps.filter.outputs.clients }}
+      web: ${{ steps.filter.outputs.web }}
+      extension: ${{ steps.filter.outputs.extension }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+      packages: ${{ steps.filter.outputs.packages }}
       crypto: ${{ steps.filter.outputs.crypto }}
     steps:
       - name: Checkout
@@ -178,12 +181,12 @@ jobs:
       - name: Run API e2e tests
         run: yarn test:e2e
 
-  clients:
-    name: clients
+  web:
+    name: web
     needs: changes
-    if: ${{ github.event.action != 'closed' && (needs.changes.outputs.clients == 'true') }}
+    if: ${{ github.event.action != 'closed' && (needs.changes.outputs.web == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
       RUST_TOOLCHAIN: 1.86.0
       WASM_PACK_VERSION: 0.13.1
@@ -207,25 +210,48 @@ jobs:
           restore-keys: |
             yarn-cache-${{ runner.os }}-
 
+      - name: Restore cached crypto WASM
+        id: wasm-cache
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: |
+            packages/crypto/dist
+            apps/extension/public/okkey_crypto_engine_bg.wasm
+          key: crypto-wasm-${{ runner.os }}-${{ hashFiles('rust/crypto-engine/**', 'Cargo.toml', 'Cargo.lock', 'packages/crypto/scripts/build.mjs') }}
+
       - name: Bootstrap crypto-wasm path for Yarn
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: node scripts/ensure-crypto-wasm-dist.mjs
 
       - name: Setup Rust
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
 
       - name: Install wasm-pack
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
         run: bash scripts/ci/install-wasm-pack.sh
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
-      - name: Build WASM and shared TypeScript packages
+      - name: Build crypto WASM (cache miss)
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: yarn build:wasm
+
+      - name: Build crypto TypeScript wrappers (cache hit)
+        if: steps.wasm-cache.outputs.cache-hit == 'true'
         run: |
           set -euo pipefail
-          yarn build:wasm
+          yarn --cwd packages/id tsc -p tsconfig.json
+          yarn --cwd packages/types tsc -p tsconfig.json
+          yarn --cwd packages/crypto tsc -p tsconfig.json
+
+      - name: Build shared TypeScript packages
+        run: |
+          set -euo pipefail
           yarn build:ts-sdk
           yarn build:i18n
           yarn --cwd packages/ui build
@@ -234,7 +260,7 @@ jobs:
           yarn --cwd packages/vault build
           yarn --cwd packages/vault-ui build
 
-      - name: Run i18n coverage check and package tests
+      - name: Run i18n coverage check
         run: yarn check:i18n
 
       - name: Run web tests
@@ -258,25 +284,192 @@ jobs:
           set -euo pipefail
           node scripts/check-web-nginx-cache-headers.mjs --with-nginx
 
+  extension:
+    name: extension
+    needs: changes
+    if: ${{ github.event.action != 'closed' && (needs.changes.outputs.extension == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUST_TOOLCHAIN: 1.86.0
+      WASM_PACK_VERSION: 0.13.1
+      CARGO_NET_RETRY: "10"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "25"
+          cache: ${{ github.server_url == 'https://github.com' && 'yarn' || '' }}
+
+      - name: Cache Yarn (non-GitHub)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: ~/.cache/yarn
+          key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            yarn-cache-${{ runner.os }}-
+
+      - name: Restore cached crypto WASM
+        id: wasm-cache
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: |
+            packages/crypto/dist
+            apps/extension/public/okkey_crypto_engine_bg.wasm
+          key: crypto-wasm-${{ runner.os }}-${{ hashFiles('rust/crypto-engine/**', 'Cargo.toml', 'Cargo.lock', 'packages/crypto/scripts/build.mjs') }}
+
+      - name: Bootstrap crypto-wasm path for Yarn
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: node scripts/ensure-crypto-wasm-dist.mjs
+
+      - name: Setup Rust
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci/install-wasm-pack.sh
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build crypto WASM (cache miss)
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: yarn build:wasm
+
+      - name: Build crypto TypeScript wrappers (cache hit)
+        if: steps.wasm-cache.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          yarn --cwd packages/id tsc -p tsconfig.json
+          yarn --cwd packages/types tsc -p tsconfig.json
+          yarn --cwd packages/crypto tsc -p tsconfig.json
+
+      - name: Build shared TypeScript packages
+        run: |
+          set -euo pipefail
+          yarn build:ts-sdk
+          yarn build:i18n
+          yarn --cwd packages/ui build
+          yarn --cwd packages/api build
+          yarn --cwd packages/vault build
+          yarn --cwd packages/vault-ui build
+
       - name: Run extension tests
         run: yarn --cwd apps/extension test
 
+  packages:
+    name: packages
+    needs: changes
+    if: ${{ github.event.action != 'closed' && (needs.changes.outputs.packages == 'true' || needs.changes.outputs.desktop == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUST_TOOLCHAIN: 1.86.0
+      WASM_PACK_VERSION: 0.13.1
+      CARGO_NET_RETRY: "10"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "25"
+          cache: ${{ github.server_url == 'https://github.com' && 'yarn' || '' }}
+
+      - name: Cache Yarn (non-GitHub)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: ~/.cache/yarn
+          key: yarn-cache-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            yarn-cache-${{ runner.os }}-
+
+      - name: Restore cached crypto WASM
+        id: wasm-cache
+        uses: actions/cache@6849a6489940f00c2f30c0fb92c6274307ccb58a # v4.1.2
+        with:
+          path: |
+            packages/crypto/dist
+            apps/extension/public/okkey_crypto_engine_bg.wasm
+          key: crypto-wasm-${{ runner.os }}-${{ hashFiles('rust/crypto-engine/**', 'Cargo.toml', 'Cargo.lock', 'packages/crypto/scripts/build.mjs') }}
+
+      - name: Bootstrap crypto-wasm path for Yarn
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: node scripts/ensure-crypto-wasm-dist.mjs
+
+      - name: Setup Rust
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: bash scripts/ci/install-wasm-pack.sh
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build crypto WASM (cache miss)
+        if: steps.wasm-cache.outputs.cache-hit != 'true'
+        run: yarn build:wasm
+
+      - name: Build crypto TypeScript wrappers (cache hit)
+        if: steps.wasm-cache.outputs.cache-hit == 'true'
+        run: |
+          set -euo pipefail
+          yarn --cwd packages/id tsc -p tsconfig.json
+          yarn --cwd packages/types tsc -p tsconfig.json
+          yarn --cwd packages/crypto tsc -p tsconfig.json
+
+      - name: Build shared TypeScript packages
+        run: |
+          set -euo pipefail
+          yarn build:ts-sdk
+          yarn build:i18n
+          yarn --cwd packages/ui build
+          yarn --cwd packages/import build
+          yarn --cwd packages/api build
+          yarn --cwd packages/vault build
+          yarn --cwd packages/vault-ui build
+
+      - name: Run i18n coverage check and package tests
+        if: needs.changes.outputs.packages == 'true'
+        run: yarn check:i18n
+
       - name: Run desktop shell security tests
+        if: needs.changes.outputs.desktop == 'true' || needs.changes.outputs.packages == 'true'
         run: yarn test:desktop
 
       - name: Run packages/import tests
+        if: needs.changes.outputs.packages == 'true'
         run: yarn --cwd packages/import test
 
       - name: Run packages/vault tests
+        if: needs.changes.outputs.packages == 'true'
         run: yarn --cwd packages/vault test
 
       - name: Run packages/vault-ui tests
+        if: needs.changes.outputs.packages == 'true'
         run: yarn --cwd packages/vault-ui test
 
       - name: Run packages/ui tests
+        if: needs.changes.outputs.packages == 'true'
         run: yarn --cwd packages/ui test
 
       - name: Run packages/id tests
+        if: needs.changes.outputs.packages == 'true'
         run: node --test packages/id/test/*.test.mjs
 
   crypto:
@@ -346,7 +539,9 @@ jobs:
     needs:
       - changes
       - api
-      - clients
+      - web
+      - extension
+      - packages
       - crypto
     runs-on: ubuntu-latest
     steps:
@@ -357,7 +552,9 @@ jobs:
           results=(
             "changes=${{ needs.changes.result }}"
             "api=${{ needs.api.result }}"
-            "clients=${{ needs.clients.result }}"
+            "web=${{ needs.web.result }}"
+            "extension=${{ needs.extension.result }}"
+            "packages=${{ needs.packages.result }}"
             "crypto=${{ needs.crypto.result }}"
           )
           failed=0

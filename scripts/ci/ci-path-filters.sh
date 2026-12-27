@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Decide which heavy CI jobs a pull request needs, based on changed paths.
+# Decide which CI jobs a pull request needs, based on changed paths.
 #
 # Usage:
 #   ci-path-filters.sh             Detect changed files for the current CI event and
@@ -10,13 +10,18 @@
 # every flag, so the full suite runs.
 set -uo pipefail
 
-FLAGS=(api clients crypto security e2e fuzz supply)
+FLAGS=(api clients web extension desktop packages crypto security e2e fuzz supply)
 declare -A F=()
 for f in "${FLAGS[@]}"; do F[$f]=false; done
 
 on() { for f in "$@"; do F[$f]=true; done; }
 all() { on "${FLAGS[@]}"; }
-emit() { for f in "${FLAGS[@]}"; do echo "$f=${F[$f]}"; done; }
+emit() {
+  if [[ "${F[web]}" == "true" || "${F[extension]}" == "true" || "${F[desktop]}" == "true" || "${F[packages]}" == "true" ]]; then
+    F[clients]=true
+  fi
+  for f in "${FLAGS[@]}"; do echo "$f=${F[$f]}"; done
+}
 
 classify_path() {
   local p="$1"
@@ -32,12 +37,16 @@ classify_path() {
     docs/*|*.md|LICENSE*|NOTICE|CHANGELOG*|.github/ISSUE_TEMPLATE/*|.github/dependabot.yml|skills-lock.json) ;;
     # Crypto core feeds every client, the API, fuzzing and provenance checks.
     rust/*|packages/crypto/*) all ;;
-    # Shared packages (including i18n locales) are bundled by the API, web, extension
-    # and the crypto JS test harness.
-    packages/*) on api clients crypto security e2e ;;
+    # UI and import packages are only consumed by web/packages, not API or crypto.
+    packages/ui/*|packages/vault-ui/*|packages/import/*) on web packages e2e ;;
+    # i18n locales are used by web, extension, packages and API emails.
+    packages/i18n/*) on api web extension packages e2e ;;
+    # Other shared packages (types, api, vault, id, email-templates).
+    packages/*) on api web extension desktop packages crypto security e2e ;;
     services/*) on api security e2e ;;
-    apps/web/*|apps/extension/*) on clients e2e ;;
-    apps/desktop/*) on clients ;;
+    apps/web/*) on web e2e ;;
+    apps/extension/*) on extension e2e ;;
+    apps/desktop/*) on desktop ;;
     apps/mobile/*) ;;
     e2e/*) on e2e ;;
     deploy/*) on supply ;;

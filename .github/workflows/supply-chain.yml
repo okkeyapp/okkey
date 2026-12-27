@@ -7,22 +7,28 @@ on:
       - synchronize
       - reopened
       - closed
+    branches:
+      - "release/**"
+      - "hotfix/**"
+      - main
   push:
     branches:
+      - dev
       - main
       - master
       - "release/**"
       - "hotfix/**"
+  schedule:
+    - cron: "47 2 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Cancel superseded PR runs, including runs of a PR that was closed or merged.
-# Pushes and manual runs are left running.
+# Cancel superseded PR runs and superseded dev pushes. Release/main/scheduled runs finish.
 concurrency:
   group: supply-chain-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
 
 jobs:
   changes:

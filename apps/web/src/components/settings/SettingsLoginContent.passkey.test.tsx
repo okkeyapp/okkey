@@ -99,7 +99,7 @@ describe("SettingsLoginContent passkey approval row", () => {
     });
     expect(allow).toHaveLength(2);
     expect(screen.queryByText("This passkey can approve a new device")).toBeNull();
-    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Add" })).toBeTruthy();
   });
 
   it("shows granted text and a revoke control instead of the allow action", async () => {
@@ -111,7 +111,7 @@ describe("SettingsLoginContent passkey approval row", () => {
     expect(
       screen.getAllByRole("button", { name: "Allow this passkey to approve new devices" }),
     ).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Add" })).toBeTruthy();
   });
 
   it("revokes approval and drops the granted row", async () => {

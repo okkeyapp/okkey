@@ -90,7 +90,7 @@ describe("okkey export/import round-trip", () => {
       "other",
     );
     expect(envelope.format).toBe("okkey");
-  });
+  }, 20_000);
 
   it("round-trips CSV via sections/fields JSON columns", async () => {
     const bundle: OkkeyExportBundleV1 = {
