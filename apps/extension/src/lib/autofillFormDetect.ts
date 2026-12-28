@@ -1022,6 +1022,71 @@ const AUTH_SUBMIT_TEXT =
 const AUTH_SUBMIT_ID_NAME =
   /^(?:btn[-_]?)?(?:register|registration|signup|sign[-_]?up|signin|sign[-_]?in|login|log[-_]?in|create[-_]?account|submit)$/i;
 
+/** Save / change CTA labels; only trusted next to several password fields (change-password). */
+const SAVE_CHANGE_TEXT =
+  /(?<![\p{L}\p{N}_])(?:save|update|change|apply|сохранить|обновить|изменить|сменить|применить)(?![\p{L}\p{N}_])/iu;
+
+/**
+ * Container whose credentials a click on `control` submits: its `<form>`, else the
+ * enclosing dialog, else the nearest ancestor that owns a password field.
+ */
+export function resolveCredentialCaptureScope(
+  control: Element,
+  fallbackInput?: HTMLInputElement | null,
+): ParentNode {
+  const form = control.closest("form");
+  if (form) {
+    return form;
+  }
+  if (fallbackInput?.form && fallbackInput.isConnected) {
+    return fallbackInput.form;
+  }
+  const dialog = control.closest(DIALOG_SELECTOR);
+  if (dialog) {
+    return dialog;
+  }
+  const body = control.ownerDocument.body;
+  let cursor = control.parentElement;
+  for (let depth = 0; cursor && cursor !== body && depth < MAX_CONTAINER_DEPTH; depth++) {
+    if (cursor.querySelector('input[type="password"]')) {
+      return cursor;
+    }
+    cursor = cursor.parentElement;
+  }
+  return control.ownerDocument;
+}
+
+/**
+ * Container of a password field that has no `<form>`: the enclosing dialog, else the
+ * nearest ancestor holding at least two password inputs (current + new). Null otherwise.
+ */
+export function resolveFormlessPasswordScope(input: HTMLInputElement): Element | null {
+  if (input.form || input.closest("form")) {
+    return null;
+  }
+  const dialog = input.closest(DIALOG_SELECTOR);
+  if (dialog) {
+    return dialog;
+  }
+  const body = input.ownerDocument.body;
+  let cursor = input.parentElement;
+  for (let depth = 0; cursor && cursor !== body && depth < MAX_CONTAINER_DEPTH; depth++) {
+    if (countPasswordInputs(cursor) >= 2) {
+      return cursor;
+    }
+    cursor = cursor.parentElement;
+  }
+  return null;
+}
+
+function countPasswordInputs(scope: ParentNode): number {
+  try {
+    return scope.querySelectorAll('input[type="password"]').length;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * True for native submit controls, or type=button / role=button with login/register CTA
  * label near a password field (covers SPA register without form.submit).
@@ -1050,6 +1115,16 @@ export function isAuthCredentialSubmitControl(el: Element): boolean {
   const idOrName = el.id || el.getAttribute("name") || "";
   const labelMatch = Boolean(label && AUTH_SUBMIT_TEXT.test(label));
   const idMatch = Boolean(idOrName && AUTH_SUBMIT_ID_NAME.test(idOrName));
+  // Formless change-password dialog: "Save" next to a current + new password pair.
+  if (
+    !labelMatch &&
+    !idMatch &&
+    label &&
+    SAVE_CHANGE_TEXT.test(label) &&
+    countPasswordInputs(resolveCredentialCaptureScope(el)) >= 2
+  ) {
+    return true;
+  }
   if (!labelMatch && !idMatch) {
     return false;
   }

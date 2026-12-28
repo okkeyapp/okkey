@@ -73,6 +73,8 @@ import {
   isSaveOfferFormType,
   isUsernameGeneratorField,
   resolveAutofillQueryFormType,
+  resolveCredentialCaptureScope,
+  resolveFormlessPasswordScope,
   shouldAutoExpandRegisterPasswordGenerator,
   shouldOpenPasswordGenerator,
   type AutofillFormType,
@@ -100,6 +102,7 @@ import {
 } from "../lib/autofillSaveUrls";
 import {
   applyPageLocaleAddressFormat,
+  captureCredentialsForScopeOffer,
   captureLoginCredentialsForOffer,
   classifyAutofillInput,
   suggestionFieldKindsForFocus,
@@ -799,7 +802,13 @@ export default defineContentScript({
         );
       // Keep the page token for later classify/fill (overlay click runs after we set off).
       const originalAc = suppressedFields.get(input)?.autocomplete?.trim();
-      if (originalAc && originalAc !== "on" && originalAc !== "off") {
+      if (kind === "password") {
+        // Always record the page value (empty string = no original attribute) so
+        // classification never mistakes the token written below for a page signal.
+        if (!input.hasAttribute("data-okkey-autocomplete")) {
+          input.setAttribute("data-okkey-autocomplete", originalAc ?? "");
+        }
+      } else if (originalAc && originalAc !== "on" && originalAc !== "off") {
         input.setAttribute("data-okkey-autocomplete", originalAc);
       } else if (kind && kind !== "password" && kind !== "otp") {
         // Fallback when the page had no autocomplete: still remember the resolved kind token.
@@ -3513,6 +3522,7 @@ export default defineContentScript({
         username: string;
         password: string;
         captureUrl: string;
+        formType?: AutofillFormType;
         oauthDetected?: boolean;
         oauthProviderHint?: string;
       },
@@ -3540,7 +3550,7 @@ export default defineContentScript({
         void persistPendingSaveOffer(early);
       }
 
-      const formType = resolveSaveOfferFormType(form);
+      const formType = resolveSaveOfferFormType(form, snapshot.formType);
       const dropStaged = (): null => {
         if (!filledByOkkey) {
           // Roll back only our own early stage; an earlier unanswered offer stays alive.
@@ -4079,7 +4089,14 @@ export default defineContentScript({
       showSavePrompt(creds, false);
     }
 
-    function resolveSaveOfferFormType(form: HTMLFormElement | null): AutofillFormType {
+    function resolveSaveOfferFormType(
+      form: HTMLFormElement | null,
+      snapshotFormType?: AutofillFormType,
+    ): AutofillFormType {
+      // Formless container (dialog) may already be detached — use the click-time type.
+      if (!form && snapshotFormType && snapshotFormType !== "unknown") {
+        return snapshotFormType;
+      }
       // Prefer the submitted form over stale focus-time type (login↔register SPA).
       try {
         if (form) {
@@ -4110,7 +4127,12 @@ export default defineContentScript({
      */
     function onCredentialsSubmitted(
       form?: HTMLFormElement | null,
-      snapshot?: { username: string; password: string; captureUrl: string } | null,
+      snapshot?: {
+        username: string;
+        password: string;
+        captureUrl: string;
+        formType?: AutofillFormType;
+      } | null,
     ): void {
       suppressUnlockTooltipUntil = Date.now() + 12_000;
       if (overlayMode === "unlock-tooltip" || overlayMode === "list") {
@@ -4118,7 +4140,7 @@ export default defineContentScript({
         overlayMode = "hidden";
         void paintOverlay({ showToggleOnly: true });
       }
-      const formType = resolveSaveOfferFormType(form ?? null);
+      const formType = resolveSaveOfferFormType(form ?? null, snapshot?.formType);
       // Skip checkout / search / identity; allow login, register, and ambiguous unknown
       // (unknown keeps prior login-page behavior when heuristics miss).
       if (
@@ -4187,10 +4209,17 @@ export default defineContentScript({
      */
     function snapshotCredentialsForOffer(
       form: HTMLFormElement | null,
-    ): { username: string; password: string; captureUrl: string } | null {
-      const scope: ParentNode = form ?? document;
-      const raw = captureLoginCredentialsForOffer(scope, {
-        fallbackRoot: form ? document : null,
+      scope?: ParentNode | null,
+    ): {
+      username: string;
+      password: string;
+      captureUrl: string;
+      formType?: AutofillFormType;
+    } | null {
+      const root: ParentNode = form ?? scope ?? document;
+      const raw = captureCredentialsForScopeOffer(root, {
+        urlPath: location.pathname,
+        fallbackRoot: root !== document ? document : null,
       });
       if (!raw) {
         return null;
@@ -4203,6 +4232,8 @@ export default defineContentScript({
           form ?? document,
           captureFormPageUrl(location),
         ),
+        // Form-less containers can be removed right after the click; keep the type.
+        ...(form ? {} : { formType: raw.formType }),
       };
     }
 
@@ -4228,6 +4259,61 @@ export default defineContentScript({
     }
     document.addEventListener("focusin", rememberCredentialFieldInteraction, true);
     document.addEventListener("input", rememberCredentialFieldInteraction, true);
+
+    // Form-less change-password dialogs: remember the latest filled snapshot so the offer
+    // still fires when the dialog is removed without a recognised submit click.
+    let formlessDraft: {
+      scope: Element;
+      snapshot: {
+        username: string;
+        password: string;
+        captureUrl: string;
+        formType: AutofillFormType;
+      };
+    } | null = null;
+
+    const trackFormlessPasswordDraft = (event: Event): void => {
+      const target = eventComposedInputTarget(event);
+      if (!target || (target.type || "").toLowerCase() !== "password") {
+        return;
+      }
+      const scope = resolveFormlessPasswordScope(target);
+      if (!scope) {
+        return;
+      }
+      const raw = captureCredentialsForScopeOffer(scope, { urlPath: location.pathname });
+      formlessDraft =
+        raw && isSaveOfferFormType(raw.formType)
+          ? {
+              scope,
+              snapshot: {
+                username: raw.username,
+                password: raw.password,
+                captureUrl: resolveOfferCaptureUrl(
+                  formInteractionUrl,
+                  document,
+                  captureFormPageUrl(location),
+                ),
+                formType: raw.formType,
+              },
+            }
+          : null;
+    };
+    document.addEventListener("input", trackFormlessPasswordDraft, true);
+    document.addEventListener("change", trackFormlessPasswordDraft, true);
+    try {
+      new MutationObserver(() => {
+        if (!formlessDraft || formlessDraft.scope.isConnected) {
+          return;
+        }
+        const { snapshot } = formlessDraft;
+        formlessDraft = null;
+        stagePendingSaveFromSnapshot(null, snapshot);
+        onCredentialsSubmitted(null, snapshot);
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    } catch {
+      /* ignore */
+    }
 
     document.addEventListener(
       "focusin",
@@ -4641,10 +4727,17 @@ export default defineContentScript({
           control.closest("form") ??
           (activeInput?.form && isPageConnected(activeInput) ? activeInput.form : null);
         // Capture + persist NOW (capture phase, before demoqa/AJAX / navigation).
-        const snapshot = snapshotCredentialsForOffer(form);
+        const scope = form
+          ? null
+          : resolveCredentialCaptureScope(
+              control,
+              activeInput && isPageConnected(activeInput) ? activeInput : null,
+            );
+        const snapshot = snapshotCredentialsForOffer(form, scope);
         if (!snapshot) {
           return;
         }
+        formlessDraft = null;
         stagePendingSaveFromSnapshot(form, snapshot);
         // Defer only the offer UI so page click handlers can run first.
         setTimeout(() => onCredentialsSubmitted(form, snapshot), 0);

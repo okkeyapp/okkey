@@ -31,7 +31,13 @@ import {
   resolveLogicalAutofillInputs,
   type FrameFillGateOptions,
 } from "./autofillDomLayers.ts";
-import { isCurrentPasswordField, resolvePasswordFieldRole } from "./autofillFormDetect.ts";
+import {
+  detectFormTypeForRoot,
+  isCurrentPasswordField,
+  resolvePasswordFieldRole,
+  type AutofillFormType,
+  type PasswordFieldRole,
+} from "./autofillFormDetect.ts";
 
 export type LoginFieldKind = "username" | "password" | "otp";
 
@@ -1311,7 +1317,11 @@ export function fillLoginFormAndMaybeSubmit(
 }
 
 function autocompleteIncludes(el: HTMLInputElement, token: string): boolean {
-  const ac = (el.getAttribute("autocomplete") || el.autocomplete || "").toLowerCase();
+  // Use the page's original value when the extension rewrote autocomplete.
+  const marker = el.getAttribute("data-okkey-autocomplete");
+  const ac = (
+    marker !== null ? marker : el.getAttribute("autocomplete") || el.autocomplete || ""
+  ).toLowerCase();
   return ac.split(/\s+/).some((part) => {
     const p = part.trim();
     return p === token || p.endsWith(`-${token}`) || p.startsWith(`${token}-`);
@@ -1330,19 +1340,25 @@ export function captureLoginCredentials(
   options?: FindLoginFieldsOptions,
 ): { username: string; password: string } | null {
   const fields = findLoginFields(root, { includeOpenShadow: false, ...options });
-  let password = "";
-  for (const el of fields.password) {
-    const value = el.value?.trim() ?? "";
-    if (!value) {
-      continue;
-    }
-    if (autocompleteIncludes(el, "new-password")) {
-      password = value;
-      break;
-    }
-    if (!password) {
-      password = value;
-    }
+  const hints = fields.password.map((el) => collectInputHints(el));
+  const roles = hints.map((hint, index) =>
+    resolvePasswordFieldRole(hint, hints, {
+      passwordIndex: index,
+      passwordCount: hints.length,
+    }),
+  );
+  const values = fields.password.map((el) => el.value?.trim() ?? "");
+  const pick = (role: PasswordFieldRole): string =>
+    values.find((value, index) => value && roles[index] === role) ?? "";
+  // Change-password form: the current field is never the password to save, even when
+  // the site (or any autocomplete token) labels it `new-password`.
+  const isChangeForm =
+    hints.length >= 2 &&
+    roles.includes("current") &&
+    (roles.includes("new") || roles.includes("confirm"));
+  let password = pick("new") || pick("confirm");
+  if (!password && !isChangeForm) {
+    password = values.find((value) => value) ?? "";
   }
   if (!password) {
     return null;
@@ -1482,4 +1498,54 @@ export function captureLoginCredentialsForOffer(
     return null;
   }
   return captureLoginCredentials(fallback);
+}
+
+/**
+ * Capture-phase snapshot for one container (form, dialog or document): credentials plus
+ * the form type resolved while the container is still laid out, so a save offer survives
+ * the container being removed from the DOM right after the click.
+ */
+export function captureCredentialsForScope(
+  scope: ParentNode,
+  options?: { urlPath?: string },
+): { username: string; password: string; formType: AutofillFormType } | null {
+  const raw = captureLoginCredentials(scope);
+  if (!raw) {
+    return null;
+  }
+  let formType: AutofillFormType = "unknown";
+  try {
+    const doc = (scope as Node).nodeType === 9 ? (scope as Document) : (scope as Node).ownerDocument;
+    if (doc) {
+      formType = detectFormTypeForRoot(scope, doc, {
+        urlPath: options?.urlPath,
+        formEl: scope instanceof Element ? scope : null,
+      });
+    }
+  } catch {
+    /* keep unknown */
+  }
+  return { ...raw, formType };
+}
+
+/**
+ * {@link captureCredentialsForScope} for save/update offers: keeps the click-time form type
+ * and never returns credentials for 2FA management forms.
+ */
+export function captureCredentialsForScopeOffer(
+  root: ParentNode,
+  options?: { urlPath?: string; fallbackRoot?: ParentNode | null },
+): { username: string; password: string; formType: AutofillFormType } | null {
+  if (isTwoFactorManagementForm(root)) {
+    return null;
+  }
+  const raw = captureCredentialsForScope(root, options);
+  if (raw) {
+    return raw;
+  }
+  const fallback = options?.fallbackRoot;
+  if (!fallback || isTwoFactorManagementForm(fallback)) {
+    return null;
+  }
+  return captureCredentialsForScope(fallback, options);
 }

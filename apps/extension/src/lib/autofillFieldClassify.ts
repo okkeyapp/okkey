@@ -1459,11 +1459,16 @@ function collectRawInputHints(el: HTMLInputElement): AutofillInputHints {
     }
   }
   const attributeText = collectAttributeText(el);
-  const autocompleteAttr = el.getAttribute("autocomplete")?.trim() || undefined;
-  const autocompleteIdl = el.autocomplete?.trim() || undefined;
-  // Content script may set autocomplete=off to suppress the browser UI while
-  // preserving the page token on data-okkey-autocomplete for classification/fill.
-  const autocompletePreserved = el.getAttribute("data-okkey-autocomplete")?.trim() || undefined;
+  // Content script rewrites autocomplete to suppress the browser UI while preserving the
+  // original page value (empty string = the page had none) on data-okkey-autocomplete.
+  // Once that marker exists the live attribute is Okkey's own write, never a page signal.
+  const autocompleteMarker = el.getAttribute("data-okkey-autocomplete");
+  const okkeyRewrote = autocompleteMarker !== null;
+  const autocompleteAttr = okkeyRewrote
+    ? undefined
+    : el.getAttribute("autocomplete")?.trim() || undefined;
+  const autocompleteIdl = okkeyRewrote ? undefined : el.autocomplete?.trim() || undefined;
+  const autocompletePreserved = autocompleteMarker?.trim() || undefined;
   const pickAutocomplete = (...candidates: Array<string | undefined>): string | undefined => {
     for (const candidate of candidates) {
       if (candidate && candidate !== "on" && candidate !== "off") {

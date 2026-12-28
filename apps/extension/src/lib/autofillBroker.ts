@@ -58,6 +58,11 @@ import {
   setPendingSaveOffer,
   wirePendingSaveTabCleanup,
 } from "./autofillPendingSave";
+import {
+  capturedUsernameMatches,
+  diffLoginUpdate,
+  resolveLoginTextForUpdate,
+} from "./autofillLoginUpdate";
 import { addWebsiteUrlToFields, saveUrlsEqual, shouldAddWebsiteUrl } from "./autofillSaveUrls";
 import {
   AUTOFILL_MSG,
@@ -927,10 +932,6 @@ async function uploadFaviconAttachment(input: {
   }
 }
 
-function usernamesEqual(a: string, b: string): boolean {
-  return a.trim().localeCompare(b.trim(), undefined, { sensitivity: "accent" }) === 0;
-}
-
 function computeUpdateChangedFields(input: {
   item: {
     fields: ItemPlaintextV2["fields"];
@@ -941,19 +942,18 @@ function computeUpdateChangedFields(input: {
   pageUrl: string;
 }): AutofillUpdateFieldKey[] {
   const secrets = extractLoginAutofillSecrets(input.item);
-  const changed: AutofillUpdateFieldKey[] = [];
-  if (!secrets || !usernamesEqual(secrets.username, input.username)) {
-    changed.push("login");
-  }
-  if (!secrets || secrets.password !== input.password) {
-    changed.push("password");
-  }
   // Existing URLs are never replaced; a URL is only offered as an addition when its
   // hostname differs from every saved URL of the item.
-  if (shouldAddWebsiteUrl(collectItemWebsiteUrls(input.item), input.websiteUrl || input.pageUrl)) {
-    changed.push("url-add");
-  }
-  return changed.length > 0 ? changed : ["login", "password"];
+  const urlChanged = shouldAddWebsiteUrl(
+    collectItemWebsiteUrls(input.item),
+    input.websiteUrl || input.pageUrl,
+  );
+  return diffLoginUpdate({
+    saved: secrets,
+    username: input.username,
+    password: input.password,
+    urlChanged,
+  }).map((field): AutofillUpdateFieldKey => (field === "url" ? "url-add" : field));
 }
 
 function applyLoginCredentialsToItem(
@@ -962,7 +962,8 @@ function applyLoginCredentialsToItem(
 ): ItemPlaintextV2 {
   const fields = item.fields.map((field) => {
     if ((field.id === "login" || field.type === "email") && field.value.kind === "text") {
-      return { ...field, value: { kind: "text" as const, text: input.username } };
+      const text = resolveLoginTextForUpdate(field.value.text, input.username);
+      return { ...field, value: { kind: "text" as const, text } };
     }
     if (field.value.kind === "password") {
       return { ...field, value: { kind: "password" as const, password: input.password } };
@@ -1103,7 +1104,7 @@ export async function handleAutofillSaveOffer(input: {
       }
       continue;
     }
-    const sameUser = usernamesEqual(secrets.username, input.username);
+    const sameUser = capturedUsernameMatches(secrets.username, input.username);
     const samePass = secrets.password === input.password;
     const sameUrl = !shouldAddWebsiteUrl(
       collectItemWebsiteUrls(item),
@@ -1290,7 +1291,8 @@ export async function handleAutofillSave(input: {
                 (field.id === "login" || field.type === "email") &&
                 field.value.kind === "text"
               ) {
-                return { ...field, value: { kind: "text" as const, text: input.username } };
+                const text = resolveLoginTextForUpdate(field.value.text, input.username);
+                return { ...field, value: { kind: "text" as const, text } };
               }
               if (field.value.kind === "password") {
                 return { ...field, value: { kind: "password" as const, password: input.password } };
