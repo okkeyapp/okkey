@@ -17,6 +17,11 @@ import {
   type AutofillUpdateFieldKey,
 } from "../lib/autofillMessages";
 import {
+  createSaveOfferRefreshGuard,
+  shouldSkipSaveOfferQuery,
+  subscribeMessageListener,
+} from "../lib/autofillSaveOfferRefresh";
+import {
   detectOauthFromControl,
   detectOauthSignInCues,
   isOauthIdpHost,
@@ -303,7 +308,7 @@ export default defineContentScript({
   matches: ["http://*/*", "https://*/*"],
   allFrames: true,
   runAt: "document_idle",
-  async main() {
+  async main(ctx) {
     // Include the connected self-host web origin (e.g. Docker :8080) before any
     // listeners/paint — static heuristics alone miss images without data-okkey-web-app.
     setConfiguredOkkeyWebBaseUrls(await loadConfiguredOkkeyWebBaseUrls());
@@ -332,6 +337,8 @@ export default defineContentScript({
     let pendingSave: PendingSaveCreds | null = null;
     /** Dedupe identical saveOffer while the prompt is already up (SPA redirect churn). */
     let lastSaveOfferKey: string | null = null;
+    /** One in-flight post-unlock refresh per offer; cancelled when the prompt closes. */
+    const unlockRefreshGuard = createSaveOfferRefreshGuard();
     let pendingUpdateItemId: string | null = null;
     let pendingUpdateChangedFields: AutofillUpdateFieldKey[] = [];
     let savePromptKind: SavePromptKind = "create";
@@ -555,6 +562,7 @@ export default defineContentScript({
     }
 
     function hideOverlay(): void {
+      unlockRefreshGuard.cancel();
       overlayMode = "hidden";
       listOpen = false;
       listOffersUsernameGenerator = false;
@@ -3727,7 +3735,7 @@ export default defineContentScript({
 
     async function maybeOfferSave(
       creds: PendingSaveCreds,
-      opts?: { allowAfterOkkeyFill?: boolean },
+      opts?: { allowAfterOkkeyFill?: boolean; afterUnlock?: boolean },
     ): Promise<void> {
       // Vault autofill of an existing login must not re-prompt; register / generator fills may.
       if (wasFilledByOkkey() && !opts?.allowAfterOkkeyFill) {
@@ -3735,14 +3743,34 @@ export default defineContentScript({
       }
       const offerKey = pendingOfferKey(creds);
       // Already showing this exact offer (e.g. SPA URL churn) — do not re-query / flicker.
+      // A locked "unlock-save" prompt is still re-evaluated after unlock.
       if (
-        lastSaveOfferKey === offerKey &&
-        (overlayMode === "save" ||
-          overlayMode === "save-form" ||
-          overlayMode === "unlock-save")
+        shouldSkipSaveOfferQuery({
+          lastSaveOfferKey,
+          offerKey,
+          overlayMode,
+          afterUnlock: opts?.afterUnlock,
+        })
       ) {
         return;
       }
+      if (opts?.afterUnlock && !unlockRefreshGuard.begin(offerKey)) {
+        return;
+      }
+      try {
+        await offerSaveFromResponse(creds, offerKey, opts?.afterUnlock === true);
+      } finally {
+        if (opts?.afterUnlock) {
+          unlockRefreshGuard.end(offerKey);
+        }
+      }
+    }
+
+    async function offerSaveFromResponse(
+      creds: PendingSaveCreds,
+      offerKey: string,
+      afterUnlock: boolean,
+    ): Promise<void> {
       let response: AutofillSaveOfferResponse;
       try {
         response = (await browser.runtime.sendMessage({
@@ -3754,6 +3782,15 @@ export default defineContentScript({
           ...(creds.oauthDetected ? { oauthDetected: true } : {}),
         })) as AutofillSaveOfferResponse;
       } catch {
+        return;
+      }
+      // Prompt was dismissed / replaced while the unlock refresh was in flight.
+      if (
+        afterUnlock &&
+        (!unlockRefreshGuard.isCurrent(offerKey) ||
+          !pendingSave ||
+          pendingOfferKey(pendingSave) !== offerKey)
+      ) {
         return;
       }
       if (response.status === "signed-out") {
@@ -4217,7 +4254,7 @@ export default defineContentScript({
       true,
     );
 
-    browser.runtime.onMessage.addListener((message) => {
+    const onRuntimeMessage = (message: unknown): Promise<{ ok: boolean }> | undefined => {
       if (!message || typeof message !== "object" || !("type" in message)) {
         return undefined;
       }
@@ -4225,7 +4262,8 @@ export default defineContentScript({
         if (pendingSave) {
           // Fire-and-forget: ack sync so the message channel closes cleanly.
           // Pending offers (incl. register + generator) must survive wasFilledByOkkey.
-          void maybeOfferSave(pendingSave, { allowAfterOkkeyFill: true });
+          // afterUnlock re-evaluates a locked "unlock-save" prompt (save / update / none).
+          void maybeOfferSave(pendingSave, { allowAfterOkkeyFill: true, afterUnlock: true });
           return undefined;
         }
         if (suggestionsListSuppressed()) {
@@ -4259,6 +4297,15 @@ export default defineContentScript({
         return Promise.resolve({ ok: false as const });
       }
       return undefined;
+    };
+    const unsubscribeRuntimeMessages = subscribeMessageListener(
+      browser.runtime.onMessage,
+      onRuntimeMessage,
+    );
+    // Extension reload/update invalidates this context: drop the listener and any in-flight refresh.
+    ctx.onInvalidated(() => {
+      unlockRefreshGuard.cancel();
+      unsubscribeRuntimeMessages();
     });
 
     if (pendingTotpItemId) {
