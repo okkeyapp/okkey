@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuthenticatedCoreClient } from "../../auth/AuthVaultContext";
+import { dispatchTwoFactorStatusChanged } from "../../auth/twoFactorStatusEvents";
 import DemoDisabledControl from "../../demo/DemoDisabledControl";
 import { useDemoModeEnabled } from "../../demo/useDemoModeEnabled";
 import { calendarDaysBetween } from "../../lib/calendarDaysBetween";
@@ -208,6 +209,7 @@ export default function SettingsTwoFactorContent({ t }: SettingsTwoFactorContent
         backupCodesGeneratedAt: new Date().toISOString(),
         backupCodesExportedAt: null,
       });
+      dispatchTwoFactorStatusChanged(true);
       closeEnroll();
       notifySaved();
     } catch (err) {
@@ -227,6 +229,7 @@ export default function SettingsTwoFactorContent({ t }: SettingsTwoFactorContent
         backupCodesGeneratedAt: null,
         backupCodesExportedAt: null,
       });
+      dispatchTwoFactorStatusChanged(false);
       setSessionBackupCodes(null);
       setConfirmMode(null);
       notifySaved();

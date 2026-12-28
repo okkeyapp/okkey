@@ -5,6 +5,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { useAuthVault, useAuthenticatedCoreClient } from "../auth/AuthVaultContext";
+import {
+  TWO_FACTOR_STATUS_EVENT,
+  type TwoFactorStatusEventDetail,
+} from "../auth/twoFactorStatusEvents";
 import { readVaultDevicePrefs } from "../auth/vaultDevicePrefs";
 import { useLocale } from "../locale/LocaleContext";
 import {
@@ -136,29 +140,68 @@ export default function SidebarTipsBanner({ workspaceId, isWorkspaceOwner }: Sid
   }, [userId, refreshDevicePrefs]);
 
   useEffect(() => {
-    let cancelled = false;
     if (!core) {
       setTwoFactorReady(false);
       return;
     }
+    let cancelled = false;
+    let inFlight = false;
+    // Bumped on every authoritative update so an older in-flight response cannot overwrite it.
+    let version = 0;
     const auth = new AuthClient(core.getHttpClient());
-    void auth
-      .getTwoFactorStatus()
-      .then((status) => {
-        if (!cancelled) {
-          setTwoFactorEnabled(status.enabled === true);
-          setTwoFactorReady(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
+
+    const fetchStatus = (initial: boolean) => {
+      if (inFlight) {
+        return;
+      }
+      inFlight = true;
+      const startedAt = version;
+      void auth
+        .getTwoFactorStatus()
+        .then((status) => {
+          if (!cancelled && startedAt === version) {
+            setTwoFactorEnabled(status.enabled === true);
+            setTwoFactorReady(true);
+          }
+        })
+        .catch(() => {
           // Fail closed for 2FA tip until status is known (avoid nagging on transient errors).
-          setTwoFactorEnabled(true);
-          setTwoFactorReady(true);
-        }
-      });
+          // Later refresh failures keep the last known state.
+          if (!cancelled && initial && startedAt === version) {
+            setTwoFactorEnabled(true);
+            setTwoFactorReady(true);
+          }
+        })
+        .finally(() => {
+          inFlight = false;
+        });
+    };
+
+    const onStatusChanged = (event: Event) => {
+      const detail = (event as CustomEvent<Partial<TwoFactorStatusEventDetail>>).detail;
+      if (typeof detail?.enabled !== "boolean") {
+        return;
+      }
+      version += 1;
+      setTwoFactorEnabled(detail.enabled);
+      setTwoFactorReady(true);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchStatus(false);
+      }
+    };
+    const onFocus = () => fetchStatus(false);
+
+    fetchStatus(true);
+    window.addEventListener(TWO_FACTOR_STATUS_EVENT, onStatusChanged);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
+      window.removeEventListener(TWO_FACTOR_STATUS_EVENT, onStatusChanged);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
     };
   }, [core]);
 
