@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture Personal Account Login With Register And Phone Tabs (RU)</title>
+    <style>
+      .tab-pane { display: none; }
+      .tab-pane.active { display: block; }
+    </style>
+  </head>
+  <body>
+    <div class="lk-auth">
+      <h1>Личный кабинет</h1>
+      <ul class="lk-tabs">
+        <li class="lk-tab active"><button type="button" class="lk-tab-btn">Вход</button></li>
+        <li class="lk-tab"><button type="button" class="lk-tab-btn">Регистрация</button></li>
+      </ul>
+      <div class="lk-methods">
+        <button type="button" class="method active">По электронной почте</button>
+        <button type="button" class="method">По номеру телефона</button>
+      </div>
+      <form id="lk-login" action="/auth/" method="post">
+        <div class="tab-pane active" id="by-email">
+          <label for="lk-email">Электронная почта</label>
+          <input id="lk-email" type="text" name="USER_LOGIN" />
+          <label for="lk-password">Пароль</label>
+          <input id="lk-password" type="password" name="USER_PASSWORD" />
+        </div>
+        <div class="tab-pane" id="by-phone">
+          <label for="lk-phone">Номер телефона</label>
+          <input id="lk-phone" type="tel" name="USER_PHONE" />
+        </div>
+        <a href="/auth/?forgot_password=yes">Забыли пароль?</a>
+        <button type="submit">Войти</button>
+        <button type="button" class="link-btn">Регистрация</button>
+        <p>Нет аккаунта? <a href="/auth/?register=yes">Зарегистрироваться</a></p>
+      </form>
+    </div>
+  </body>
+</html>

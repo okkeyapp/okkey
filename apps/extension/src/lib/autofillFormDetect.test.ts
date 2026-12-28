@@ -313,6 +313,94 @@ describe("detectAutofillFormType", () => {
   });
 });
 
+describe("login form with a neighbouring registration cue", () => {
+  const withEmailOffer = (formType: AutofillFormType): readonly string[] | null =>
+    categoriesAllowedForFormType(formType, "email");
+
+  for (const urlPath of ["/auth/", "/login/", "/"]) {
+    it(`email + password, «Войти» submit and «Регистрация» toggle at ${urlPath} is login`, () => {
+      const type = detectAutofillFormType({
+        ...signals({
+          fieldKinds: ["email", "password"],
+          passwordFields: [passwordHints()],
+          hasConfirmPassword: false,
+          formTextBlob: "Войти",
+          urlPath,
+        }),
+        submitText: "Войти",
+        secondaryText: "Регистрация Создать аккаунт Sign up",
+      });
+      assert.equal(type, "login");
+      assert.deepEqual(withEmailOffer(type), ["login"]);
+    });
+
+    it(`two-step identifier with «Регистрация» toggle at ${urlPath} is login`, () => {
+      const type = detectAutofillFormType({
+        ...signals({
+          fieldKinds: ["email"],
+          formTextBlob: "Продолжить",
+          urlPath,
+        }),
+        submitText: "Продолжить",
+        secondaryText: "Регистрация",
+      });
+      assert.equal(type, "login");
+      assert.deepEqual(withEmailOffer(type), ["login"]);
+    });
+  }
+
+  it("a phone field next to email + password does not turn login into register", () => {
+    const type = detectAutofillFormType({
+      ...signals({
+        fieldKinds: ["email", "tel", "password"],
+        passwordFields: [passwordHints()],
+        hasConfirmPassword: false,
+        formTextBlob: "Войти",
+        urlPath: "/auth/",
+      }),
+      submitText: "Войти",
+      secondaryText: "Регистрация",
+    });
+    assert.equal(type, "login");
+  });
+
+  it("toggle buttons alone cannot tie a continue-step login into register", () => {
+    const type = detectAutofillFormType({
+      ...signals({ fieldKinds: ["email"], formTextBlob: "Next", urlPath: "/" }),
+      submitText: "Next",
+      secondaryText: "Sign up",
+    });
+    assert.equal(type, "login");
+  });
+
+  it("real registration (confirm password, heading, submit) is still register", () => {
+    const type = detectAutofillFormType({
+      ...signals({
+        fieldKinds: ["given-name", "email", "password", "password"],
+        passwordFields: [passwordHints(), passwordHints({ name: "password2" })],
+        formTextBlob: "Регистрация Зарегистрироваться",
+        urlPath: "/auth/",
+      }),
+      headingText: "Регистрация",
+      submitText: "Зарегистрироваться",
+      secondaryText: "Войти",
+    });
+    assert.equal(type, "register");
+    assert.deepEqual(withEmailOffer(type), ["personal_data"]);
+  });
+
+  it("profile form without password stays identity", () => {
+    const type = detectAutofillFormType(
+      signals({
+        fieldKinds: ["given-name", "family-name", "email", "tel"],
+        formTextBlob: "Профиль Личные данные",
+        urlPath: "/profile",
+      }),
+    );
+    assert.equal(type, "identity");
+  });
+});
+
 describe("categoriesAllowedForFormType", () => {
   it("login only allows login category", () => {
     assert.deepEqual(categoriesAllowedForFormType("login", "email"), ["login"]);

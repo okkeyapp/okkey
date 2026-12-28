@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head><meta charset="utf-8" /><title>Fixture Two-Step Login With Register Tab And Link (RU)</title></head>
+  <body>
+    <div class="auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="auth-tab active">Вход</button>
+        <button type="button" role="tab" aria-selected="false" class="auth-tab">Регистрация</button>
+      </div>
+      <form id="step-one" action="/auth/" method="post">
+        <label for="step-email">Электронная почта</label>
+        <input id="step-email" type="email" name="email" />
+        <input type="password" name="password" style="display: none" />
+        <button type="submit">Продолжить</button>
+        <p>Нет аккаунта? <a href="/auth/register/">Регистрация</a></p>
+      </form>
+    </div>
+  </body>
+</html>

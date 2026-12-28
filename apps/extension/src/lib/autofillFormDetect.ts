@@ -51,6 +51,11 @@ export type AutofillFormSignals = {
   headingText?: string;
   /** Labels of the active submit controls (subset of {@link formTextBlob}). */
   submitText?: string;
+  /**
+   * Labels of `type="button"` controls of a form that also has a real submit control
+   * (view toggles such as «Регистрация» / «Sign up»). Weighed below submit / heading text.
+   */
+  secondaryText?: string;
   /** Resolved role per entry of {@link passwordFields}; derived when absent. */
   passwordRoles?: (PasswordFieldRole | null)[];
 };
@@ -395,7 +400,7 @@ function isConfirmPasswordHints(hints: AutofillInputHints): boolean {
   return explicitRole(intrinsicPasswordRoleScores(hints)) === "confirm";
 }
 
-type ActiveFormText = { blob: string; heading: string; submit: string };
+type ActiveFormText = { blob: string; heading: string; submit: string; secondary: string };
 
 const HEADING_SELECTOR =
   "h1, h2, h3, h4, h5, h6, [role='heading'], legend, .title, .form-title";
@@ -490,13 +495,14 @@ function collectActiveFormText(root: Element | null, doc: Document): ActiveFormT
   const parts: string[] = [];
   const headings: string[] = [];
   const submits: string[] = [];
+  let secondary = "";
   if (root instanceof HTMLFormElement) {
     parts.push(root.id, root.name, root.action, root.className, root.getAttribute("aria-label") ?? "");
   }
   try {
     const scope = root ?? doc.body;
     if (!scope) {
-      return { blob: "", heading: "", submit: "" };
+      return { blob: "", heading: "", submit: "", secondary: "" };
     }
     if (root && root !== doc.body) {
       const outer = outerHeadingText(root);
@@ -522,16 +528,22 @@ function collectActiveFormText(root: Element | null, doc: Document): ActiveFormT
         submits.push(label);
       }
     }
-    let secondary = 0;
+    const secondaryLabels: string[] = [];
     for (const btn of Array.from(scope.querySelectorAll(SECONDARY_BUTTON_SELECTOR))) {
-      if (secondary >= 4) {
+      if (secondaryLabels.length >= 4) {
         break;
       }
       const label = elementLabel(btn);
       if (label && isActiveFormText(btn, scope)) {
-        parts.push(label);
-        secondary++;
+        secondaryLabels.push(label);
       }
+    }
+    // Without a real submit control (SPA) the button CTAs are the submit; otherwise they are
+    // toggles / navigation («Регистрация», «Sign up») and must not outweigh the submit label.
+    if (submits.length === 0) {
+      parts.push(...secondaryLabels);
+    } else {
+      secondary = secondaryLabels.join(" ");
     }
     // “Forgot password?” is a strong login cue (plain <a>, not a submit button).
     for (const link of Array.from(scope.querySelectorAll("a[href]")).slice(0, 12)) {
@@ -549,6 +561,7 @@ function collectActiveFormText(root: Element | null, doc: Document): ActiveFormT
     blob: [...parts, heading, submit].filter(Boolean).join(" "),
     heading,
     submit,
+    secondary,
   };
 }
 
@@ -633,6 +646,7 @@ export function collectAutofillFormSignals(
     inputs?: HTMLInputElement[];
     headingText?: string;
     submitText?: string;
+    secondaryText?: string;
   },
 ): AutofillFormSignals {
   const fieldKinds: AutofillFieldKind[] = [];
@@ -688,6 +702,7 @@ export function collectAutofillFormSignals(
     urlPath: options?.urlPath ?? "",
     headingText: options?.headingText,
     submitText: options?.submitText,
+    secondaryText: options?.secondaryText,
     passwordRoles,
   };
 }
@@ -728,6 +743,8 @@ export const FORM_SIGNAL_WEIGHTS = {
   text: 3,
   headingText: 2,
   submitText: 3,
+  /** Toggle / navigation buttons next to a real submit control. */
+  secondaryText: 1,
   url: 3,
   loginShape: 4,
   credentialPair: 1,
@@ -777,6 +794,7 @@ export function scoreAutofillFormType(signals: AutofillFormSignals): AutofillFor
   const blob = signals.formTextBlob;
   const heading = signals.headingText ?? "";
   const submit = signals.submitText ?? "";
+  const secondary = signals.secondaryText ?? "";
   const url = signals.urlPath;
   const text = `${blob} ${url}`;
 
@@ -815,6 +833,9 @@ export function scoreAutofillFormType(signals: AutofillFormSignals): AutofillFor
     }
     if (submit && test(submit)) {
       scores[intent] += w.submitText;
+    }
+    if (secondary && test(secondary)) {
+      scores[intent] += w.secondaryText;
     }
   };
   const addUrl = (intent: AutofillFormIntent, pattern: RegExp): void => {
@@ -965,6 +986,7 @@ export function detectFormTypeForInput(
     formTextBlob: text.blob,
     headingText: text.heading,
     submitText: text.submit,
+    secondaryText: text.secondary,
     inputs,
   });
   return detectAutofillFormType(signals);
@@ -987,6 +1009,7 @@ export function detectFormTypeForRoot(
       formTextBlob: text.blob,
       headingText: text.heading,
       submitText: text.submit,
+      secondaryText: text.secondary,
     }),
   );
 }
