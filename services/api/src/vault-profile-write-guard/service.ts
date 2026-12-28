@@ -27,6 +27,11 @@ export type SyncAppendGuardInput = {
   eventType: string;
   referencedItemId?: string | null;
   itemSoftDeleted?: boolean;
+  /**
+   * Item ids created earlier in the same batch by `userId`. They are treated as
+   * created by `userId` even though no ITEM_CREATE row is stored yet.
+   */
+  batchCreatedItemIds?: ReadonlySet<string>;
 };
 
 export type AttachmentGuardInput = {
@@ -109,6 +114,7 @@ export class VaultProfileWriteGuardService {
       action,
       itemId: input.referencedItemId ?? null,
       eventType: input.eventType,
+      batchCreatedItemIds: input.batchCreatedItemIds,
     });
   }
 
@@ -148,6 +154,7 @@ export class VaultProfileWriteGuardService {
     action: VaultWriteAction;
     itemId: string | null;
     eventType?: string;
+    batchCreatedItemIds?: ReadonlySet<string>;
   }): Promise<void> {
     const row = await this.profiles.findVaultProfile(input.vaultId, input.userId);
     if (!row) {
@@ -215,10 +222,9 @@ export class VaultProfileWriteGuardService {
       input.action === "entries.delete" ||
       input.action === "entries.get";
     if (needsOwnScope && input.itemId) {
-      itemCreatedByUserId = await this.profiles.findItemCreatorUserId(
-        input.vaultId,
-        input.itemId,
-      );
+      itemCreatedByUserId = input.batchCreatedItemIds?.has(input.itemId)
+        ? input.userId
+        : await this.profiles.findItemCreatorUserId(input.vaultId, input.itemId);
     }
 
     // Put/delete require a prior ITEM_CREATE for this id — otherwise put-only

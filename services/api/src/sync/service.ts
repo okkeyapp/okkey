@@ -31,6 +31,10 @@ import type {
 import type { VaultItemSoftDeletesRepository } from "../storage/vault-item-soft-deletes.ts";
 import type { UsersRepository } from "../storage/repositories.ts";
 import type { ApiConfig } from "../config.ts";
+import {
+  VaultProfileWriteGuardError,
+  type VaultProfileWriteGuardService,
+} from "../vault-profile-write-guard/service.ts";
 import { SYNC_EVENTS_BATCH_MAX } from "@okkey/types";
 import {
   decodeEncryptedBlobFromStorage,
@@ -154,6 +158,8 @@ export interface SyncServiceDeps {
   workspaces?: Pick<WorkspacesRepository, "findById">;
   /** When set, SaaS item writes are rejected once encrypted content exceeds the plan ceiling. */
   storageQuota?: WorkspaceStorageQuotaService;
+  /** When set, shared-vault writes are checked against the caller's vault access profile. */
+  vaultProfileWriteGuard?: Pick<VaultProfileWriteGuardService, "assertSyncAppendAllowed">;
   config?: Partial<
     Pick<
       ApiConfig,
@@ -209,6 +215,7 @@ export class SyncService {
   private readonly users: SyncServiceDeps["users"];
   private readonly workspaces: SyncServiceDeps["workspaces"];
   private readonly storageQuota: SyncServiceDeps["storageQuota"];
+  private readonly vaultProfileWriteGuard: SyncServiceDeps["vaultProfileWriteGuard"];
   /**
    * Shared runtime config (or a test partial). Do not snapshot via object
    * spread at construction — license / deployment flags are mutated later.
@@ -224,6 +231,7 @@ export class SyncService {
     this.users = deps.users;
     this.workspaces = deps.workspaces;
     this.storageQuota = deps.storageQuota;
+    this.vaultProfileWriteGuard = deps.vaultProfileWriteGuard;
     this.configSource = deps.config;
     this.log = deps.log;
   }
@@ -767,6 +775,26 @@ export class SyncService {
           referencedItemId,
           itemDeletedAtMs: input.itemDeletedAtMs,
         };
+      }
+    }
+
+    // Idempotent replays above return committed rows without a new write.
+    // Everything below may lead to an insert, so check the vault access profile.
+    if (this.vaultProfileWriteGuard) {
+      try {
+        await this.vaultProfileWriteGuard.assertSyncAppendAllowed({
+          vaultId,
+          userId,
+          eventType: input.eventType,
+          referencedItemId: referencedItemId ?? undefined,
+          itemSoftDeleted: input.itemSoftDeleted ?? undefined,
+          batchCreatedItemIds: options?.batchCreatedItemIds,
+        });
+      } catch (error) {
+        if (error instanceof VaultProfileWriteGuardError) {
+          throw new SyncServiceError(error.code, error.statusCode, error.message);
+        }
+        throw error;
       }
     }
 

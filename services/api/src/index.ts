@@ -31,6 +31,8 @@ import { SessionService } from "./session/service.ts";
 import { ExtensionAuthService } from "./extension-auth/service.ts";
 import { createStorageLayer } from "./storage/index.ts";
 import { SyncService } from "./sync/service.ts";
+import { VaultProfileWriteGuardRepository } from "./vault-profile-write-guard/repository.ts";
+import { VaultProfileWriteGuardService } from "./vault-profile-write-guard/service.ts";
 import { WorkspacePersonalSyncService } from "./workspace-personal-sync/service.ts";
 import { WorkspaceKeyService, WorkspaceKeyServiceError } from "./workspace-key/service.ts";
 import { PlanQuotaExceededError } from "./storage-quota/service.ts";
@@ -591,6 +593,10 @@ async function main(): Promise<void> {
     users: storage.repositories.users,
     workspaces: storage.repositories.workspaces,
     storageQuota,
+    vaultProfileWriteGuard: new VaultProfileWriteGuardService(
+      new VaultProfileWriteGuardRepository(storage.postgres),
+      storage.repositories.vaults,
+    ),
     config,
     log: logger,
   });

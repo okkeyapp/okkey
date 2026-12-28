@@ -4,10 +4,12 @@ import {
   decodePathSegment,
   json,
   readJsonBody,
+  readJsonBodyLimited,
   rethrowIfRequestBodyTooLarge,
   type Middleware,
   type RequestContext,
 } from "../http.ts";
+import { SYNC_EVENTS_BATCH_JSON_BODY_MAX_BYTES } from "../request-body-limits.ts";
 import { findInvalidEntityIdPathParam, invalidEntityIdErrorCode } from "../http-params.ts";
 
 import {
@@ -24,6 +26,7 @@ type SyncedBody = {
 
 type MatchedWrite =
   | { kind: "sync"; vaultId: string }
+  | { kind: "sync_batch"; vaultId: string }
   | {
       kind: "attachment";
       vaultId: string;
@@ -44,6 +47,17 @@ function matchWriteRequest(ctx: RequestContext): MatchedWrite | null {
     parts[2] === "events"
   ) {
     return { kind: "sync", vaultId: decodePathSegment(parts[1]!) };
+  }
+
+  // POST /vaults/:vaultId/events/batch
+  if (
+    method === "POST" &&
+    parts.length === 4 &&
+    parts[0] === "vaults" &&
+    parts[2] === "events" &&
+    parts[3] === "batch"
+  ) {
+    return { kind: "sync_batch", vaultId: decodePathSegment(parts[1]!) };
   }
 
   // POST /vaults/:vaultId/items/:itemId/attachments
@@ -153,6 +167,53 @@ export function createVaultProfileWriteGuardMiddleware(
           referencedItemId: body.referencedItemId,
           itemSoftDeleted: body.itemSoftDeleted,
         });
+      } else if (matched.kind === "sync_batch") {
+        let body: { events?: unknown };
+        try {
+          body = await readJsonBodyLimited<{ events?: unknown }>(
+            ctx.req,
+            SYNC_EVENTS_BATCH_JSON_BODY_MAX_BYTES,
+          );
+        } catch (error) {
+          rethrowIfRequestBodyTooLarge(error);
+          // Invalid JSON: let Core return 400.
+          await next();
+          return;
+        }
+        (ctx.req as IncomingMessage & { body?: unknown }).body = body;
+
+        const events = body?.events;
+        if (
+          !Array.isArray(events) ||
+          events.length === 0 ||
+          events.some((e) => !e || typeof e !== "object" || Array.isArray(e))
+        ) {
+          // Malformed batch: let Core return its own 400.
+          await next();
+          return;
+        }
+
+        // Items created earlier in this batch count as created by the caller.
+        const batchCreatedItemIds = new Set<string>();
+        for (const element of events as SyncedBody[]) {
+          if (typeof element.eventType !== "string" || element.eventType === "") {
+            // Core validation rejects the whole batch; keep checking the rest.
+            continue;
+          }
+          const referencedItemId =
+            typeof element.referencedItemId === "string" ? element.referencedItemId : undefined;
+          await service.assertSyncAppendAllowed({
+            vaultId: matched.vaultId,
+            userId,
+            eventType: element.eventType,
+            referencedItemId,
+            itemSoftDeleted: element.itemSoftDeleted,
+            batchCreatedItemIds,
+          });
+          if (element.eventType.trim() === "ITEM_CREATE" && referencedItemId) {
+            batchCreatedItemIds.add(referencedItemId);
+          }
+        }
       } else {
         await service.assertAttachmentAllowed({
           vaultId: matched.vaultId,
