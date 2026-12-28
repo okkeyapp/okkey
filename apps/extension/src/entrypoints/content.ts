@@ -105,6 +105,12 @@ import {
 } from "../lib/okkeyWebAppOrigin";
 import { shouldFreezeOverlayUpdates } from "../lib/pageBlockingOverlayUi";
 import {
+  isDismissibleOverlayMode,
+  listCloseButtonHtml,
+  shouldDismissOnOutsidePointer,
+  shouldHandleEscapeKey,
+} from "../lib/autofillOverlayDismiss";
+import {
   loadExtensionLocale,
   subscribeExtensionLocale,
 } from "../lib/locale";
@@ -358,6 +364,12 @@ export default defineContentScript({
     let stopCreditCardFillWatch: (() => void) | null = null;
     let overlayMode: OverlayMode = "hidden";
     let listOpen = false;
+    /**
+     * Field whose dropdown the user dismissed (Escape / outside click / close button).
+     * Blocks automatic re-open (queries, bootstrap, observers) until the user re-focuses
+     * a field, clears it, or clicks the Okkey toggle.
+     */
+    let dismissedInput: HTMLInputElement | null = null;
     /** When true, suggestion list shows separator + «Генератор логина» CTA (register username). */
     let listOffersUsernameGenerator = false;
     let cachedSuggestions: AutofillSuggestion[] = [];
@@ -585,6 +597,28 @@ export default defineContentScript({
       if (!pendingSave) {
         restoreNativeAutocomplete();
       }
+    }
+
+    /**
+     * Close the dropdown list / generator / tooltip but keep the Okkey toggle in the field.
+     * Returns true when an overlay was actually closed.
+     */
+    function dismissAutofillOverlay(): boolean {
+      if (!isDismissibleOverlayMode(overlayMode)) {
+        return false;
+      }
+      window.clearTimeout(hideTimer);
+      // Invalidate in-flight queries so a late result cannot re-open the list.
+      overlayQueryGeneration += 1;
+      dismissedInput = activeInput;
+      listOpen = false;
+      listOffersUsernameGenerator = false;
+      generatorState = null;
+      generatorSliderActive = false;
+      clearGeneratorCopyFeedback();
+      overlayMode = "hidden";
+      void paintOverlay({ showToggleOnly: true });
+      return true;
     }
 
     /**
@@ -855,6 +889,17 @@ export default defineContentScript({
             flex-direction: column;
             gap: 0;
             padding: 8px;
+          }
+          .list-header {
+            display: flex;
+            justify-content: flex-end;
+            padding: 4px 4px 0;
+            margin-bottom: -4px;
+          }
+          button.close-btn.list-close-btn {
+            width: 24px;
+            height: 24px;
+            margin: 0;
           }
           /* Edge-to-edge under suggestion rows (outside .list padding). */
           .list-sep {
@@ -2012,7 +2057,8 @@ export default defineContentScript({
            <button type="button" class="list-gen-cta" data-open-username-generator="1">${escapeHtml(strings.usernameGeneratorCta)}</button>`
         : "";
       // Separator + CTA sit outside `.list` padding so they run edge-to-edge on the panel.
-      return `<div class="panel"><div class="list">${rows}</div>${generatorFooter}</div>`;
+      const closeButton = listCloseButtonHtml(strings.closeAria, overlayIconUrl("lucide-x"));
+      return `<div class="panel">${closeButton}<div class="list">${rows}</div>${generatorFooter}</div>`;
     }
 
     function toggleAnchorInput(input: HTMLInputElement): HTMLInputElement {
@@ -2138,6 +2184,10 @@ export default defineContentScript({
         }
         if (target.closest("[data-toggle]")) {
           void onToggleClick();
+          return;
+        }
+        if (target.closest("[data-list-close]")) {
+          dismissAutofillOverlay();
           return;
         }
         if (target.closest("[data-open-username-generator]")) {
@@ -2926,6 +2976,8 @@ export default defineContentScript({
         return;
       }
       const kind = resolveToggleKind();
+      // An explicit toggle click re-enables opening; the close branches below re-set it.
+      dismissedInput = null;
 
       // Empty round mark: tooltip only — never open a dropdown.
       if (kind === "empty" || overlayMode === "empty-tooltip") {
@@ -2955,6 +3007,7 @@ export default defineContentScript({
 
       // Chevron open → close list / generator (arrow rotates back to right).
       if (listOpen && overlayMode === "list") {
+        dismissedInput = activeInput;
         listOpen = false;
         overlayMode = "hidden";
         await paintOverlay({ showToggleOnly: true });
@@ -2964,6 +3017,7 @@ export default defineContentScript({
         overlayMode === "password-generator" ||
         overlayMode === "username-generator"
       ) {
+        dismissedInput = activeInput;
         generatorState = null;
         clearGeneratorCopyFeedback();
         listOpen = false;
@@ -3042,6 +3096,11 @@ export default defineContentScript({
       activeInput = input;
       // While datepicker / Select is open — do not start or apply query-driven overlays.
       if (isOverlayUpdateFrozen()) {
+        return;
+      }
+      // User dismissed the dropdown for this field: keep the toggle, never auto-reopen.
+      if (dismissedInput === input) {
+        await paintOverlay({ showToggleOnly: true });
         return;
       }
       const formType = formTypeOverride ?? resolveFormType(input);
@@ -3952,6 +4011,8 @@ export default defineContentScript({
           clearActiveInputAndHide();
           return;
         }
+        // A fresh focus (user left the field and came back) resumes normal auto-open.
+        dismissedInput = null;
         const target = eventComposedInputTarget(event);
         if (target && !isPageVisibleAutofillInput(target)) {
           // Mount/animation-time focus (e.g. cdkfocusinitial): layout is not ready yet.
@@ -4051,6 +4112,45 @@ export default defineContentScript({
       true,
     );
 
+    // Escape closes the dropdown list / generator / tooltips (never the save popups).
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (!shouldHandleEscapeKey(event, overlayMode)) {
+          return;
+        }
+        if (dismissAutofillOverlay()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true,
+    );
+
+    // Pointer down outside the overlay host and the active field closes the dropdown.
+    document.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (!isDismissibleOverlayMode(overlayMode)) {
+          return;
+        }
+        const anchor =
+          activeInput && isPageConnected(activeInput) ? toggleAnchorInput(activeInput) : null;
+        if (
+          shouldDismissOnOutsidePointer(overlayMode, {
+            target: event.target,
+            path: typeof event.composedPath === "function" ? event.composedPath() : [],
+            host,
+            activeInput,
+            anchorInput: anchor,
+          })
+        ) {
+          dismissAutofillOverlay();
+        }
+      },
+      true,
+    );
+
     const onAutofillFieldEdited = (event: Event): void => {
       const target = eventComposedInputTarget(event);
       if (!target) {
@@ -4087,6 +4187,7 @@ export default defineContentScript({
       // Cleared while focused — re-show suggestions without blur→focus.
       clearFilledByOkkey();
       window.clearTimeout(hideTimer);
+      dismissedInput = null;
       void showForInput(target);
     };
     document.addEventListener("input", onAutofillFieldEdited, true);
@@ -4327,6 +4428,7 @@ export default defineContentScript({
         return undefined;
       }
       if (message.type === AUTOFILL_MSG.unlocked) {
+        dismissedInput = null;
         if (pendingSave) {
           // Fire-and-forget: ack sync so the message channel closes cleanly.
           // Pending offers (incl. register + generator) must survive wasFilledByOkkey.
