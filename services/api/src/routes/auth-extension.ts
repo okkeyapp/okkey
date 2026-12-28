@@ -1,4 +1,4 @@
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import {
   ExtensionAuthError,
   type ExtensionAuthService,
@@ -83,7 +83,8 @@ export function createExtensionAuthIssueCodeRoute(
     let body: IssueCodeBody;
     try {
       body = await readJsonBody<IssueCodeBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("EXTENSION_AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -117,7 +118,8 @@ export function createExtensionAuthTokenRoute(
     let body: ExchangeBody;
     try {
       body = await readJsonBody<ExchangeBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("EXTENSION_AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

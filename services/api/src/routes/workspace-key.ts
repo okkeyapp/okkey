@@ -1,6 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import {
+  getHeader,
+  json,
+  readJsonBody,
+  readJsonBodyLimited,
+  readRawBodyLimited,
+  rethrowIfRequestBodyTooLarge,
+  type RouteHandler,
+} from "../http.ts";
+import { WORKSPACE_KEY_WRAPS_JSON_BODY_MAX_BYTES } from "../request-body-limits.ts";
 import {
   sanitizeTileColor,
   WorkspaceSettingsServiceError,
@@ -8,6 +17,7 @@ import {
 import { WorkspaceKeyRotationError } from "../workspace-key/removal.ts";
 import {
   parseWorkspaceKeyWrap,
+  WORKSPACE_LOGO_CIPHERTEXT_MAX_BYTES,
   WorkspaceKeyService,
   WorkspaceKeyServiceError,
 } from "../workspace-key/service.ts";
@@ -24,6 +34,7 @@ function errorPayload(code: string, message: string, requestId: string, details?
 }
 
 function handleError(requestId: string, res: ServerResponse, error: unknown): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (
     error instanceof WorkspaceKeyServiceError ||
     error instanceof WorkspaceKeyRotationError ||
@@ -49,24 +60,9 @@ async function requireUser(
   return userId;
 }
 
-async function readRawBody(req: IncomingMessage): Promise<Uint8Array> {
-  const mockedBody = (req as IncomingMessage & { body?: unknown }).body;
-  if (mockedBody !== undefined) {
-    if (mockedBody instanceof Uint8Array) {
-      return mockedBody;
-    }
-    if (Buffer.isBuffer(mockedBody)) {
-      return Uint8Array.from(mockedBody);
-    }
-    if (typeof mockedBody === "string") {
-      return Uint8Array.from(Buffer.from(mockedBody));
-    }
-  }
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  return Uint8Array.from(Buffer.concat(chunks));
+/** Buffer the logo ciphertext, failing with HTTP 413 once it exceeds `maxBytes`. */
+export async function readRawBody(req: IncomingMessage, maxBytes: number): Promise<Uint8Array> {
+  return readRawBodyLimited(req, maxBytes);
 }
 
 function sendBinary(
@@ -129,7 +125,7 @@ export function createWorkspaceKeyPublishRoute(
       if (!userId) {
         return;
       }
-      const body = await readJsonBody<{ wraps?: unknown }>(ctx.req);
+      const body = await readJsonBodyLimited<{ wraps?: unknown }>(ctx.req, WORKSPACE_KEY_WRAPS_JSON_BODY_MAX_BYTES);
       if (!Array.isArray(body.wraps) || body.wraps.length === 0) {
         json(ctx.res, 400, errorPayload("BAD_REQUEST", "wraps are required", ctx.requestId));
         return;
@@ -216,7 +212,7 @@ export function createWorkspaceLogoPutRoute(
       if (!userId) {
         return;
       }
-      const ciphertext = await readRawBody(ctx.req);
+      const ciphertext = await readRawBody(ctx.req, WORKSPACE_LOGO_CIPHERTEXT_MAX_BYTES);
       const result = await service.putLogo(workspaceId, userId, ciphertext);
       json(ctx.res, 200, {
         key_version: result.keyVersion,

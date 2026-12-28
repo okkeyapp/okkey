@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, type RouteHandler, rethrowIfRequestBodyTooLarge } from "../http.ts";
 import { VaultService, VaultServiceError } from "../vault/service.ts";
 
 export function createWorkspaceVaultsListRoute(
@@ -112,6 +112,7 @@ function handleVaultError(
   res: Parameters<typeof json>[0],
   error: unknown,
 ): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (error instanceof VaultServiceError) {
     json(res, error.statusCode, errorPayload(error.code, error.message, requestId));
     return;

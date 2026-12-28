@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 
 import { createLoginVerifier, decodeLoginKey } from "../crypto/login-verifier.ts";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import type { UsersRepository } from "../storage/repositories.ts";
 
 function errorPayload(code: string, message: string, requestId: string) {
@@ -48,7 +48,8 @@ export function createLoginVerifierEnrollRoute(
     let body: { login_key?: unknown; loginKey?: unknown };
     try {
       body = await readJsonBody(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

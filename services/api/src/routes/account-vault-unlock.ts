@@ -9,7 +9,7 @@ import {
   type VaultUnlockAttemptRedis,
   type VaultUnlockAttemptStore,
 } from "../account/vault-unlock-attempts.ts";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 
 type VaultUnlockUsers = {
   recordVaultUnlock(userId: string): Promise<boolean>;
@@ -208,7 +208,8 @@ export function createAccountVaultUnlockRoute(
     let body: unknown = {};
     try {
       body = await readJsonBody<unknown>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       const limited = await recordUnlockRejection(store, userId, now);
       if (limited.limited) {
         await respondLimited(ctx, limited.remainingMs);

@@ -1,6 +1,6 @@
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { AuthError } from "../auth/service.ts";
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import { requestClientIp } from "../request-ip.ts";
 import {
   WebAuthnError,
@@ -105,7 +105,8 @@ export function createLoginMethodsPrimaryPatchRoute(
     let body: { primary?: string };
     try {
       body = await readJsonBody<{ primary?: string }>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -140,7 +141,8 @@ export function createWebAuthnRegisterOptionsRoute(
     let body: { attachment?: string };
     try {
       body = await readJsonBody<{ attachment?: string }>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -182,7 +184,8 @@ export function createWebAuthnRegisterVerifyRoute(
     };
     try {
       body = await readJsonBody(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -249,7 +252,8 @@ export function createWebAuthnCredentialRenameRoute(
     let body: { name?: string };
     try {
       body = await readJsonBody<{ name?: string }>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -305,7 +309,8 @@ export function createAuthLoginDiscoverRoute(webauthnService: WebAuthnService): 
     let body: { email?: string };
     try {
       body = await readJsonBody<{ email?: string }>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -330,7 +335,8 @@ export function createWebAuthnLoginOptionsRoute(
     let body: { email?: string; attachment?: string };
     try {
       body = await readJsonBody<{ email?: string; attachment?: string }>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -368,7 +374,8 @@ export function createWebAuthnLoginVerifyRoute(webauthnService: WebAuthnService)
     };
     try {
       body = await readJsonBody(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { MldsaIdentityKeyError, MldsaIdentityKeyService } from "../account/mldsa-identity-key.ts";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBodyLimited, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
+import { SINGLE_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES } from "../request-body-limits.ts";
 
 function errorPayload(code: string, message: string, requestId: string) {
   return { error: code, message, requestId };
@@ -25,8 +26,9 @@ export function createAccountMlDsaIdentityKeyRoute(
     }
     let body: UploadBody;
     try {
-      body = await readJsonBody<UploadBody>(ctx.req);
-    } catch {
+      body = await readJsonBodyLimited<UploadBody>(ctx.req, SINGLE_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("MLDSA_KEY_INVALID", "invalid json", ctx.requestId));
       return;
     }

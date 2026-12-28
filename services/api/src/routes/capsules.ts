@@ -1,5 +1,6 @@
 import type { IncomingMessage } from "node:http";
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, readJsonBodyLimited, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
+import { MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES } from "../request-body-limits.ts";
 import { CapsuleService, CapsuleServiceError } from "../capsule/service.ts";
 import { clientIpFromTrustedProxy } from "../capsule/geoip.ts";
 import {
@@ -63,8 +64,9 @@ export function createCapsuleCreateRoute(
 
     let body: CreateCapsuleBody;
     try {
-      body = await readJsonBody<CreateCapsuleBody>(ctx.req);
-    } catch {
+      body = await readJsonBodyLimited<CreateCapsuleBody>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("CAPSULE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -153,8 +155,9 @@ export function createCapsuleUpdateRoute(
     }
     let body: CreateCapsuleBody;
     try {
-      body = await readJsonBody<CreateCapsuleBody>(ctx.req);
-    } catch {
+      body = await readJsonBodyLimited<CreateCapsuleBody>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("CAPSULE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -252,7 +255,8 @@ export function createCapsuleOpenRoute(
     let body: OpenCapsuleBody;
     try {
       body = await readJsonBody<OpenCapsuleBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("CAPSULE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -385,6 +389,7 @@ function handleCapsuleError(
   res: Parameters<typeof json>[0],
   error: unknown,
 ): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (error instanceof CapsuleServiceError) {
     json(res, error.statusCode, {
       ...errorPayload(error.code, error.message, requestId),

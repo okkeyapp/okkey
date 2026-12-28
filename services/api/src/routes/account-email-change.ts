@@ -1,5 +1,5 @@
 import { EmailChangeError, type EmailChangeService } from "../account/email-change.ts";
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import { EmailTemplateError, toPublicEmailErrorResponse } from "../email/errors.ts";
 
 import { requestClientIp } from "../request-ip.ts";
@@ -43,7 +43,8 @@ export function createAccountEmailChangeStartRoute(
     let body: StartBody;
     try {
       body = await readJsonBody<StartBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("EMAIL_CHANGE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -75,7 +76,8 @@ export function createAccountEmailChangeResendRoute(
     let body: ResendBody;
     try {
       body = await readJsonBody<ResendBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("EMAIL_CHANGE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -111,7 +113,8 @@ export function createAccountEmailChangeConfirmRoute(
     let body: ConfirmBody;
     try {
       body = await readJsonBody<ConfirmBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("EMAIL_CHANGE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

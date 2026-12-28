@@ -1,6 +1,6 @@
 import { AuthError, type AuthService } from "../auth/service.ts";
 import { decodeLoginKey } from "../crypto/login-verifier.ts";
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import { sanitizeAuditClient } from "../plugins/audit-events.ts";
 import { requestClientIp } from "../request-ip.ts";
 
@@ -24,7 +24,8 @@ export function createAuthMasterPasswordLoginRoute(
     let body: LoginBody;
     try {
       body = await readJsonBody<LoginBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

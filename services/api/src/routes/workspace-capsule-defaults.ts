@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, type RouteHandler, rethrowIfRequestBodyTooLarge } from "../http.ts";
 import {
   CapsuleDefaultsService,
   CapsuleDefaultsServiceError,
@@ -66,6 +66,7 @@ function handleError(
   res: Parameters<typeof json>[0],
   error: unknown,
 ): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (error instanceof CapsuleDefaultsServiceError) {
     json(res, error.statusCode, errorPayload(error.code, error.message, requestId));
     return;

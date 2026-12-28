@@ -1,7 +1,14 @@
 import { createTestApiConfig } from "./test-api-config.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AttachmentService, AttachmentServiceError } from "../src/attachments/service.ts";
+import {
+  ATTACHMENT_PURPOSE_ITEM_FAVICON,
+  AttachmentService,
+  AttachmentServiceError,
+  ENCRYPTED_BODY_SIZE_OVERHEAD_BYTES,
+  ITEM_FAVICON_MAX_SIZE_BYTES,
+} from "../src/attachments/service.ts";
+import { DEFAULT_MAX_FILE_SIZE_MB } from "@okkey/types";
 import type { KeyFieldFileStorage } from "../src/storage/key-field-file-storage.ts";
 import type { AttachmentsRepository } from "../src/storage/attachments.ts";
 import type { VaultsRepository, WorkspacesRepository, WorkspaceRecord } from "../src/storage/repositories.ts";
@@ -1058,5 +1065,68 @@ test("AttachmentService.attachmentBelongsToVault treats foreign and missing the 
       "1000000000000000091",
     ),
     false,
+  );
+});
+
+test("resolveMaxEncryptedUploadBytes uses the default file limit plus encryption overhead", async () => {
+  const { service } = uploadMocks({ filesInItemsEnabled: true });
+  const max = await service.resolveMaxEncryptedUploadBytes({
+    vaultId: VAULT_ID,
+    itemId: REGULAR_ITEM_ID,
+    userId: USER_ID,
+  });
+  assert.equal(max, DEFAULT_MAX_FILE_SIZE_MB * 1024 * 1024 + ENCRYPTED_BODY_SIZE_OVERHEAD_BYTES);
+});
+
+test("resolveMaxEncryptedUploadBytes follows the workspace max file size", async () => {
+  const { service } = uploadMocks({ filesInItemsEnabled: true, maxFileSizeMb: 10 });
+  const max = await service.resolveMaxEncryptedUploadBytes({
+    vaultId: VAULT_ID,
+    itemId: REGULAR_ITEM_ID,
+    userId: USER_ID,
+  });
+  assert.equal(max, 10 * 1024 * 1024 + ENCRYPTED_BODY_SIZE_OVERHEAD_BYTES);
+});
+
+test("resolveMaxEncryptedUploadBytes caps item favicon uploads independently of the workspace limit", async () => {
+  const { service } = uploadMocks({ filesInItemsEnabled: true, maxFileSizeMb: 100 });
+  const max = await service.resolveMaxEncryptedUploadBytes({
+    vaultId: VAULT_ID,
+    itemId: REGULAR_ITEM_ID,
+    userId: USER_ID,
+    purpose: ATTACHMENT_PURPOSE_ITEM_FAVICON,
+  });
+  assert.equal(max, ITEM_FAVICON_MAX_SIZE_BYTES + ENCRYPTED_BODY_SIZE_OVERHEAD_BYTES);
+});
+
+test("resolveMaxEncryptedUploadBytes keeps the vault access check of upload", async () => {
+  const service = new AttachmentService({
+    storage: {} as unknown as KeyFieldFileStorage,
+    attachments: {} as unknown as AttachmentsRepository,
+    vaults: {
+      async canReadVault() {
+        return false;
+      },
+      async findById() {
+        return null;
+      },
+    } as unknown as Pick<VaultsRepository, "canReadVault" | "findById">,
+    workspaces: {
+      async findById() {
+        return null;
+      },
+    } as unknown as Pick<WorkspacesRepository, "findById">,
+    ...emptyEventsAndTemplates(),
+    config: createTestApiConfig({ deploymentMode: "saas" }),
+    canUpdateWorkspaceBranding: async () => false,
+  });
+  await assert.rejects(
+    () =>
+      service.resolveMaxEncryptedUploadBytes({
+        vaultId: VAULT_ID,
+        itemId: REGULAR_ITEM_ID,
+        userId: USER_ID,
+      }),
+    (error: unknown) => error instanceof AttachmentServiceError && error.statusCode >= 400,
   );
 });

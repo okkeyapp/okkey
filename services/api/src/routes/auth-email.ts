@@ -1,6 +1,6 @@
 import { AuthError, type AuthService } from "../auth/service.ts";
 import { EmailTemplateError, toPublicEmailErrorResponse } from "../email/errors.ts";
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import { sanitizeAuditClient } from "../plugins/audit-events.ts";
 import { requestClientIp } from "../request-ip.ts";
 
@@ -30,7 +30,8 @@ export function createAuthEmailStartRoute(
     let body: StartBody;
     try {
       body = await readJsonBody<StartBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -65,7 +66,8 @@ export function createAuthEmailResendRoute(
     let body: ResendBody;
     try {
       body = await readJsonBody<ResendBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -101,7 +103,8 @@ export function createAuthEmailConfirmRoute(
     let body: ConfirmBody;
     try {
       body = await readJsonBody<ConfirmBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

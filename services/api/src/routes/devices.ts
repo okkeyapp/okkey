@@ -7,7 +7,7 @@ import {
 import { resolveClientIpForGeo } from "../capsule/geoip.ts";
 import type { ApiConfig } from "../config.ts";
 import { isEntityId } from "../entity-id.ts";
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import type { SessionService } from "../session/service.ts";
 import { isFullSessionScope } from "../session/scopes.ts";
 
@@ -322,7 +322,8 @@ export function createRegisterDeviceRoute(
     let body: RegisterDeviceBody;
     try {
       body = await readJsonBody<RegisterDeviceBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -595,7 +596,8 @@ export function createRequestDeviceKeyRebindRoute(
     let body: RegisterDeviceBody;
     try {
       body = await readJsonBody<RegisterDeviceBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -732,7 +734,8 @@ export function createBindDeviceSessionRoute(
     let body: BindDeviceSessionBody;
     try {
       body = await readJsonBody<BindDeviceSessionBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -908,7 +911,8 @@ export function createPatchDeviceRoute(
     let body: PatchDeviceBody;
     try {
       body = await readJsonBody<PatchDeviceBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -970,7 +974,8 @@ export function createRevokeDeviceRoute(
     let body: RevokeDeviceBody = {};
     try {
       body = await readJsonBody<RevokeDeviceBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       // Empty body is allowed for revoke.
       body = {};
     }
@@ -1052,7 +1057,8 @@ export function createApproveDeviceRoute(
     let body: { share_delivery_envelope?: string; device_share?: string } = {};
     try {
       body = await readOptionalJsonObject(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -1177,7 +1183,8 @@ export function createConfirmShareDeliveryRoute(
     let body: { device_share?: string };
     try {
       body = await readJsonBody(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -1256,7 +1263,8 @@ export function createRejectDeviceRoute(
     let body: RejectDeviceBody;
     try {
       body = await readJsonBody<RejectDeviceBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -1311,7 +1319,8 @@ export function createBlockDeviceRoute(
     let body: BlockDeviceBody;
     try {
       body = await readJsonBody<BlockDeviceBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -1379,7 +1388,8 @@ export function createUnblockDeviceRoute(
     let body: UnblockDeviceBody = {};
     try {
       body = await readJsonBody<UnblockDeviceBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       body = {};
     }
 

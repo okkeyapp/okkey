@@ -24,7 +24,7 @@ import {
   sessionAttemptKey,
   type RecoveryProofAttemptStore,
 } from "../account-recovery/recovery-proof-attempts.ts";
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import type { ResolveAuthenticatedSession } from "./auth-context.ts";
 import {
   bearerTokenFromRequest,
@@ -119,7 +119,8 @@ export function createAccountRecoverySettingsPatchRoute(
       let body: AccountRecoverySettingsUpdateRequestDto;
       try {
         body = await readJsonBody<AccountRecoverySettingsUpdateRequestDto>(ctx.req);
-      } catch {
+      } catch (error) {
+        rethrowIfRequestBodyTooLarge(error);
         json(ctx.res, 400, errorPayload("RECOVERY_BAD_REQUEST", "invalid json", ctx.requestId));
         return;
       }
@@ -162,7 +163,8 @@ export function createAccountRecoveryKeyEnrollRoute(
       };
       try {
         body = await readJsonBody(ctx.req);
-      } catch {
+      } catch (error) {
+        rethrowIfRequestBodyTooLarge(error);
         json(ctx.res, 400, errorPayload("RECOVERY_BAD_REQUEST", "invalid json", ctx.requestId));
         return;
       }
@@ -204,7 +206,8 @@ export function createAccountRecoveryKeyRotateRoute(
       };
       try {
         body = await readJsonBody(ctx.req);
-      } catch {
+      } catch (error) {
+        rethrowIfRequestBodyTooLarge(error);
         json(ctx.res, 400, errorPayload("RECOVERY_BAD_REQUEST", "invalid json", ctx.requestId));
         return;
       }
@@ -387,7 +390,8 @@ export function createAccountRecoveryKeyProveRoute(
       let body: unknown;
       try {
         body = await readJsonBody<unknown>(ctx.req);
-      } catch {
+      } catch (error) {
+        rethrowIfRequestBodyTooLarge(error);
         json(ctx.res, 400, errorPayload("RECOVERY_BAD_REQUEST", "invalid json", ctx.requestId));
         return;
       }

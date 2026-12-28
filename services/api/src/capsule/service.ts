@@ -77,7 +77,7 @@ import {
 } from "./geoip.ts";
 
 const CAPSULE_TYPES = new Set(["text", "item", "file", "field"]);
-const MAX_ENCRYPTED_PAYLOAD_BYTES = 1024 * 1024;
+export const MAX_ENCRYPTED_PAYLOAD_BYTES = 1024 * 1024;
 
 export class CapsuleServiceError extends Error {
   readonly code: string;

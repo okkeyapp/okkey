@@ -198,6 +198,9 @@ export function respondWithRequestError(
   }
 
   if (error instanceof HttpRequestError) {
+    if (isRequestBodyTooLargeError(error)) {
+      closeConnectionAfterResponse(ctx);
+    }
     json(ctx.res, error.statusCode, {
       error: error.code,
       message: error.message,
@@ -210,6 +213,27 @@ export function respondWithRequestError(
     error: "INTERNAL_SERVER_ERROR",
     message: "Internal server error",
     requestId: ctx.requestId,
+  });
+}
+
+/** Grace period between flushing a 413 and dropping the connection that still carries unread body bytes. */
+export const REQUEST_ABORT_GRACE_MS = 1000;
+
+/**
+ * After a 413 the unread remainder of the body is never consumed. Ask the client
+ * to close the connection and drop the request only after the response was flushed
+ * (plus a short grace period), so the 413 is delivered instead of a connection reset.
+ */
+function closeConnectionAfterResponse(ctx: RequestContext): void {
+  if (ctx.res.headersSent) {
+    return;
+  }
+  ctx.res.setHeader("Connection", "close");
+  ctx.res.once?.("finish", () => {
+    const timer = setTimeout(() => {
+      ctx.req.destroy?.();
+    }, REQUEST_ABORT_GRACE_MS);
+    timer.unref();
   });
 }
 
@@ -227,50 +251,164 @@ export function json(
   res.end(JSON.stringify(payload));
 }
 
-export async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
-  return readJsonBodyLimited(req);
+/** Default cap for JSON request bodies read via {@link readJsonBody}. */
+export const DEFAULT_JSON_BODY_MAX_BYTES = 1024 * 1024;
+
+/** Neutral error code returned with HTTP 413 when a request body exceeds its limit. */
+export const REQUEST_BODY_TOO_LARGE_CODE = "PAYLOAD_TOO_LARGE";
+
+export function createRequestBodyTooLargeError(): HttpRequestError {
+  return new HttpRequestError(
+    413,
+    REQUEST_BODY_TOO_LARGE_CODE,
+    "Request body exceeds the size limit",
+  );
+}
+
+/** True when `error` signals that a request body exceeded its size limit (HTTP 413). */
+export function isRequestBodyTooLargeError(error: unknown): error is HttpRequestError {
+  return (
+    error instanceof HttpRequestError &&
+    error.statusCode === 413 &&
+    error.code === REQUEST_BODY_TOO_LARGE_CODE
+  );
 }
 
 /**
- * Read a JSON body and reject when the raw byte length exceeds `maxBytes`.
- * Pass `maxBytes` for routes that accept large offline update documents.
+ * Call at the top of a `catch` block that otherwise maps body errors to 400
+ * "invalid json" so the 413 still reaches the router / error handler.
  */
-export async function readJsonBodyLimited<T>(
+export function rethrowIfRequestBodyTooLarge(error: unknown): void {
+  if (isRequestBodyTooLargeError(error)) {
+    throw error;
+  }
+}
+
+export interface BodyReadOptions {
+  /** Error to throw when the body exceeds the limit. Defaults to HTTP 413 PAYLOAD_TOO_LARGE. */
+  createTooLargeError?: () => HttpRequestError;
+}
+
+function declaredContentLength(req: IncomingMessage): number | undefined {
+  const raw = req.headers?.["content-length"];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== "string" || !/^\d+$/.test(value.trim())) {
+    return undefined;
+  }
+  const parsed = Number(value.trim());
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+/** After aborting a read, a client reset must not surface as an unhandled stream error. */
+function swallowLateStreamErrors(req: IncomingMessage): void {
+  req.on?.("error", () => undefined);
+}
+
+/**
+ * Buffer a request stream, failing as soon as the running byte total exceeds
+ * `maxBytes` (or immediately when Content-Length already does).
+ *
+ * The stream iterator is deliberately NOT closed on abort: closing it would
+ * destroy the request and its socket before the 413 response is flushed.
+ * Nothing further is buffered; the router closes the connection after the
+ * response is sent (see {@link respondWithRequestError}).
+ */
+export async function readRequestBodyBuffer(
   req: IncomingMessage,
-  maxBytes?: number,
-): Promise<T> {
-  const mockedBody = (req as IncomingMessage & { body?: unknown }).body;
-  if (mockedBody !== undefined) {
-    if (typeof mockedBody === "string") {
-      if (maxBytes !== undefined && Buffer.byteLength(mockedBody) > maxBytes) {
-        throw new HttpRequestError(400, "PACKAGE_TOO_LARGE", "Request body exceeds the size limit");
-      }
-      return JSON.parse(mockedBody) as T;
-    }
-    if (maxBytes !== undefined) {
-      const encoded = JSON.stringify(mockedBody);
-      if (Buffer.byteLength(encoded) > maxBytes) {
-        throw new HttpRequestError(400, "PACKAGE_TOO_LARGE", "Request body exceeds the size limit");
-      }
-    }
-    return mockedBody as T;
+  maxBytes: number,
+  options: BodyReadOptions = {},
+): Promise<Buffer> {
+  const tooLarge = options.createTooLargeError ?? createRequestBodyTooLargeError;
+  const declared = declaredContentLength(req);
+  if (declared !== undefined && declared > maxBytes) {
+    swallowLateStreamErrors(req);
+    throw tooLarge();
   }
 
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+  const iterator = req[Symbol.asyncIterator]();
+  for (;;) {
+    const step = await iterator.next();
+    if (step.done) {
+      break;
+    }
+    const chunk: unknown = step.value;
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array | string);
     size += buffer.length;
-    if (maxBytes !== undefined && size > maxBytes) {
-      throw new HttpRequestError(400, "PACKAGE_TOO_LARGE", "Request body exceeds the size limit");
+    if (size > maxBytes) {
+      chunks.length = 0;
+      swallowLateStreamErrors(req);
+      throw tooLarge();
     }
     chunks.push(buffer);
   }
+  return Buffer.concat(chunks, size);
+}
 
-  if (chunks.length === 0) {
+/**
+ * Read a raw binary body, rejecting with HTTP 413 PAYLOAD_TOO_LARGE once more than
+ * `maxBytes` have been received (or Content-Length already exceeds it).
+ * Honors the mocked `body` property used by tests, with the same limit.
+ */
+export async function readRawBodyLimited(
+  req: IncomingMessage,
+  maxBytes: number,
+): Promise<Uint8Array> {
+  const mockedBody = (req as IncomingMessage & { body?: unknown }).body;
+  if (mockedBody !== undefined) {
+    let mocked: Uint8Array | null = null;
+    if (typeof mockedBody === "string") {
+      mocked = Uint8Array.from(Buffer.from(mockedBody));
+    } else if (Buffer.isBuffer(mockedBody)) {
+      mocked = Uint8Array.from(mockedBody);
+    } else if (mockedBody instanceof Uint8Array) {
+      mocked = mockedBody;
+    }
+    if (mocked) {
+      if (mocked.byteLength > maxBytes) {
+        throw createRequestBodyTooLargeError();
+      }
+      return mocked;
+    }
+  }
+  return Uint8Array.from(await readRequestBodyBuffer(req, maxBytes));
+}
+
+export async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+  return readJsonBodyLimited(req, DEFAULT_JSON_BODY_MAX_BYTES);
+}
+
+/**
+ * Read a JSON body and reject with HTTP 413 PAYLOAD_TOO_LARGE when the raw byte
+ * length exceeds `maxBytes` (default {@link DEFAULT_JSON_BODY_MAX_BYTES}).
+ * Pass an explicit `maxBytes` for routes that legitimately accept larger JSON.
+ */
+export async function readJsonBodyLimited<T>(
+  req: IncomingMessage,
+  maxBytes: number = DEFAULT_JSON_BODY_MAX_BYTES,
+  options: BodyReadOptions = {},
+): Promise<T> {
+  const tooLarge = options.createTooLargeError ?? createRequestBodyTooLargeError;
+  const mockedBody = (req as IncomingMessage & { body?: unknown }).body;
+  if (mockedBody !== undefined) {
+    if (typeof mockedBody === "string") {
+      if (Buffer.byteLength(mockedBody) > maxBytes) {
+        throw tooLarge();
+      }
+      return JSON.parse(mockedBody) as T;
+    }
+    if (Buffer.byteLength(JSON.stringify(mockedBody) ?? "") > maxBytes) {
+      throw tooLarge();
+    }
+    return mockedBody as T;
+  }
+
+  const body = await readRequestBodyBuffer(req, maxBytes, options);
+  if (body.length === 0) {
     return {} as T;
   }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as T;
+  return JSON.parse(body.toString("utf8")) as T;
 }
 
 export function getHeader(req: IncomingMessage, name: string): string | undefined {

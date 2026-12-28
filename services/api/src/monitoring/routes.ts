@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { workspaceMonitoringCardSettingsToDto } from "@okkey/types";
 
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import { MonitoringService, MonitoringServiceError } from "./service.ts";
 
 /** `GET/PUT/PATCH` path for workspace monitoring card settings. */
@@ -57,7 +57,8 @@ export function createMonitoringCardSettingsUpdateRoute(
     let body: unknown;
     try {
       body = await readJsonBody<unknown>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(
         ctx.res,
         400,

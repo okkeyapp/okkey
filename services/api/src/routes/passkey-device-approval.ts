@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import { requestClientIp } from "../request-ip.ts";
 import type { ResolvedAccessToken } from "../session/service.ts";
 import {
@@ -105,7 +105,8 @@ export function createPasskeyShareWrapVerifyRoute(
     let body: Record<string, unknown>;
     try {
       body = await readJsonBody<Record<string, unknown>>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -249,7 +250,8 @@ export function createPasskeyApprovalVerifyRoute(
     };
     try {
       body = await readJsonBody(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -432,7 +434,8 @@ export function createPasskeyHandoffPublicVerifyRoute(
     let body: Record<string, unknown>;
     try {
       body = await readJsonBody<Record<string, unknown>>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("DEVICE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

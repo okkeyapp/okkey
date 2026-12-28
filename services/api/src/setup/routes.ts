@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 
 import type { ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
-import { HttpRequestError, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { HttpRequestError, json, readJsonBody, type RouteHandler, rethrowIfRequestBodyTooLarge } from "../http.ts";
 import { getHeader } from "../http.ts";
 import { MailSettingsError } from "../mail-settings/service.ts";
 import { serializeSettings } from "../mail-settings/routes.ts";
@@ -43,6 +43,7 @@ function writeSetupError(
   ctx: { res: Parameters<typeof json>[0]; requestId: string },
   error: unknown,
 ): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (error instanceof SetupError || error instanceof MailSettingsError) {
     json(ctx.res, error.statusCode, errorBody(error.code, error.message, ctx.requestId));
     return;

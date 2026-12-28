@@ -1,5 +1,6 @@
 import type { IncomingMessage } from "node:http";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBodyLimited, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
+import { MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES } from "../request-body-limits.ts";
 import { asVaultSharingServiceError } from "../workspace-shared-vaults/vault-sharing-error.ts";
 import {
   VaultSharingService,
@@ -27,7 +28,7 @@ export function createWorkspaceVaultCreateRoute(
         json(ctx.res, 401, errorPayload("AUTH_REQUIRED", "auth required", ctx.requestId));
         return;
       }
-      const body = await readJsonBody<Record<string, unknown>>(ctx.req);
+      const body = await readJsonBodyLimited<Record<string, unknown>>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
       const membersRaw = Array.isArray(body.members) ? body.members : null;
       if (!membersRaw) {
         json(ctx.res, 400, errorPayload("BAD_REQUEST", "members is required", ctx.requestId));
@@ -131,7 +132,7 @@ export function createVaultAccessUpdateRoute(
         json(ctx.res, 401, errorPayload("AUTH_REQUIRED", "auth required", ctx.requestId));
         return;
       }
-      const body = await readJsonBody<Record<string, unknown>>(ctx.req);
+      const body = await readJsonBodyLimited<Record<string, unknown>>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
       const grantsRaw = Array.isArray(body.grants) ? body.grants : [];
       const profileUpdatesRaw = Array.isArray(body.profileUpdates) ? body.profileUpdates : [];
       const revokesRaw = Array.isArray(body.revokes) ? body.revokes : [];
@@ -193,6 +194,7 @@ function handleVaultError(
   res: Parameters<typeof json>[0],
   error: unknown,
 ): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (error instanceof WorkspaceSharedVaultsServiceError) {
     json(res, error.statusCode, errorPayload(error.code, error.message, requestId));
     return;
@@ -306,8 +308,9 @@ export function createVaultShareUpsertRoute(
 
     let body: ShareVaultBody;
     try {
-      body = await readJsonBody<ShareVaultBody>(ctx.req);
-    } catch {
+      body = await readJsonBodyLimited<ShareVaultBody>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("VAULT_SHARE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -366,8 +369,9 @@ export function createVaultShareRevokeRoute(
 
     let body: RevokeVaultBody;
     try {
-      body = await readJsonBody<RevokeVaultBody>(ctx.req);
-    } catch {
+      body = await readJsonBodyLimited<RevokeVaultBody>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("VAULT_SHARE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -450,8 +454,9 @@ export function createVaultKeyRotateRoute(
 
     let body: RotateVaultKeyBody;
     try {
-      body = await readJsonBody<RotateVaultKeyBody>(ctx.req);
-    } catch {
+      body = await readJsonBodyLimited<RotateVaultKeyBody>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("VAULT_SHARE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -539,8 +544,9 @@ export function createVaultMemberRoleUpdateRoute(
 
     let body: UpdateVaultMemberRoleBody;
     try {
-      body = await readJsonBody<UpdateVaultMemberRoleBody>(ctx.req);
-    } catch {
+      body = await readJsonBodyLimited<UpdateVaultMemberRoleBody>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("VAULT_SHARE_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -616,6 +622,7 @@ function handleSharingError(
   res: Parameters<typeof json>[0],
   error: unknown,
 ): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (error instanceof VaultSharingServiceError) {
     json(res, error.statusCode, {
       error: error.code,

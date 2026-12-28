@@ -80,7 +80,8 @@ export interface AttachmentServiceDeps {
   canUpdateWorkspaceBranding: (workspaceId: string, userId: string) => Promise<boolean>;
 }
 
-const ENCRYPTED_BODY_SIZE_OVERHEAD_BYTES = 1024 * 1024;
+/** Extra room an encrypted upload body may take beyond the plaintext size limit. */
+export const ENCRYPTED_BODY_SIZE_OVERHEAD_BYTES = 1024 * 1024;
 
 export class AttachmentService {
   private readonly storage: KeyFieldFileStorage;
@@ -108,6 +109,26 @@ export class AttachmentService {
     this.config = deps.config;
     this.storageQuota = deps.storageQuota;
     this.canUpdateWorkspaceBranding = deps.canUpdateWorkspaceBranding;
+  }
+
+  /**
+   * Largest encrypted request body `upload` would accept for this target, so the
+   * HTTP layer can stop reading oversized bodies early. Performs the same vault
+   * access check as `upload` and throws the same errors for unauthorized callers.
+   */
+  async resolveMaxEncryptedUploadBytes(input: {
+    vaultId: string;
+    itemId: string;
+    userId: string;
+    purpose?: AttachmentUploadPurpose;
+  }): Promise<number> {
+    await this.assertVaultAccess(input.vaultId, input.userId);
+    const uploadLimits = await this.resolveUploadLimits(input.vaultId, input.itemId, input.userId);
+    const maxSizeBytes =
+      input.purpose === ATTACHMENT_PURPOSE_ITEM_FAVICON
+        ? ITEM_FAVICON_MAX_SIZE_BYTES
+        : uploadLimits.maxSizeBytes;
+    return maxSizeBytes + ENCRYPTED_BODY_SIZE_OVERHEAD_BYTES;
   }
 
   async upload(input: AttachmentUploadInput): Promise<AttachmentUploadResult> {

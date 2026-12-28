@@ -7,7 +7,8 @@ import {
   CLIENT_UPGRADE_REQUIRED_STATUS,
 } from "../crypto/client-upgrade.ts";
 import { normalizeSupportedLocaleTag } from "../email/locale.ts";
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBodyLimited, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
+import { SINGLE_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES } from "../request-body-limits.ts";
 import { RegistrationError, type RegistrationService } from "../registration/service.ts";
 import type { EncryptedBlob } from "../crypto/encrypted-blob.ts";
 import { requestClientIp } from "../request-ip.ts";
@@ -165,8 +166,9 @@ export function createRegisterCompleteRoute(
   return async (ctx) => {
     let body: RegisterCompleteBody;
     try {
-      body = await readJsonBody<RegisterCompleteBody>(ctx.req);
-    } catch {
+      body = await readJsonBodyLimited<RegisterCompleteBody>(ctx.req, SINGLE_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(
         ctx.res,
         400,

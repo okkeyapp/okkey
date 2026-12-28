@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 
 import type { ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
-import { HttpRequestError, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { HttpRequestError, json, readJsonBody, type RouteHandler, rethrowIfRequestBodyTooLarge } from "../http.ts";
 import { isEntityId } from "../entity-id.ts";
 import { MailSettingsError, type MailSettingsService } from "./service.ts";
 import type { ServerMailSettingsPatch, ServerMailSettingsPublic, SmtpTlsMode } from "./types.ts";
@@ -175,6 +175,7 @@ function hideInSaas(
 }
 
 function writeError(ctx: Parameters<RouteHandler>[0], error: unknown): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (error instanceof HttpRequestError) {
     json(ctx.res, error.statusCode, errorBody(error.code, error.message, ctx.requestId));
     return;

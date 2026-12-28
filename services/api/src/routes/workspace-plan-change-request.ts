@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import {
   PlanChangeRequestService,
   PlanChangeRequestServiceError,
@@ -83,7 +83,8 @@ export function createWorkspacePlanChangeRequestRoute(
     let body: PlanChangeRequestBody;
     try {
       body = (await readJsonBody(ctx.req)) as PlanChangeRequestBody;
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("INVALID_JSON", "invalid json body", ctx.requestId));
       return;
     }

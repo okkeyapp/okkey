@@ -4,6 +4,7 @@ import {
   decodePathSegment,
   json,
   readJsonBody,
+  rethrowIfRequestBodyTooLarge,
   type Middleware,
   type RequestContext,
 } from "../http.ts";
@@ -132,7 +133,8 @@ export function createVaultProfileWriteGuardMiddleware(
         let body: SyncedBody;
         try {
           body = await readJsonBody<SyncedBody>(ctx.req);
-        } catch {
+        } catch (error) {
+          rethrowIfRequestBodyTooLarge(error);
           // Invalid JSON: let Core return SYNC_BAD_REQUEST.
           await next();
           return;

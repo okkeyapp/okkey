@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { detectFaviconImageMediaType, type FaviconImageMediaType } from "../favicon/fetch-remote.ts";
 import { ItemFaviconService, ItemFaviconServiceError } from "../favicon/service.ts";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 
 /** Document policy sent with SVG preview bodies. */
 export const FAVICON_SVG_PREVIEW_CONTENT_SECURITY_POLICY =
@@ -83,7 +83,8 @@ export function createItemFaviconPreviewRoute(
     let body: PreviewBody;
     try {
       body = (await readJsonBody(ctx.req)) as PreviewBody;
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       sendJson(ctx.res, 400, { error: "BAD_REQUEST", message: "Invalid JSON body", requestId: ctx.requestId });
       return;
     }

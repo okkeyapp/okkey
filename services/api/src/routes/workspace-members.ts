@@ -1,7 +1,11 @@
 import type { IncomingMessage } from "node:http";
 
 import { isEntityId } from "../entity-id.ts";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, readJsonBodyLimited, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
+import {
+  MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES,
+  WORKSPACE_KEY_WRAPS_JSON_BODY_MAX_BYTES,
+} from "../request-body-limits.ts";
 import {
   enforceInvitePreviewRateLimit,
   type InvitePreviewRateLimit,
@@ -35,6 +39,7 @@ function handleMembersError(
   res: Parameters<typeof json>[0],
   error: unknown,
 ): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (
     error instanceof WorkspaceMembersServiceError ||
     error instanceof WorkspaceKeyServiceError ||
@@ -139,7 +144,8 @@ export function createWorkspaceInvitationsCreateRoute(
       let body: unknown;
       try {
         body = await readJsonBody<unknown>(ctx.req);
-      } catch {
+      } catch (error) {
+        rethrowIfRequestBodyTooLarge(error);
         json(ctx.res, 400, errorPayload("BAD_REQUEST", "invalid JSON body", ctx.requestId));
         return;
       }
@@ -404,8 +410,9 @@ export function createWorkspaceMemberDeleteRoute(
       }
       let body: { workspace_key_rotation?: { wraps?: unknown } };
       try {
-        body = await readJsonBody<{ workspace_key_rotation?: { wraps?: unknown } }>(ctx.req);
-      } catch {
+        body = await readJsonBodyLimited<{ workspace_key_rotation?: { wraps?: unknown } }>(ctx.req, WORKSPACE_KEY_WRAPS_JSON_BODY_MAX_BYTES);
+      } catch (error) {
+        rethrowIfRequestBodyTooLarge(error);
         json(ctx.res, 400, errorPayload("BAD_REQUEST", "invalid json body", ctx.requestId));
         return;
       }
@@ -485,7 +492,7 @@ export function createWorkspaceKeyDeferredRotationRoute(
         json(ctx.res, 401, errorPayload("AUTH_REQUIRED", "auth required", ctx.requestId));
         return;
       }
-      const body = await readJsonBody<{ wraps?: unknown }>(ctx.req);
+      const body = await readJsonBodyLimited<{ wraps?: unknown }>(ctx.req, WORKSPACE_KEY_WRAPS_JSON_BODY_MAX_BYTES);
       if (!Array.isArray(body.wraps)) {
         json(ctx.res, 400, errorPayload("BAD_REQUEST", "wraps are required", ctx.requestId));
         return;
@@ -541,7 +548,7 @@ export function createMemberVaultAccessPutRoute(
         json(ctx.res, 401, errorPayload("AUTH_REQUIRED", "auth required", ctx.requestId));
         return;
       }
-      const body = await readJsonBody<Record<string, unknown>>(ctx.req);
+      const body = await readJsonBodyLimited<Record<string, unknown>>(ctx.req, MULTI_ENCRYPTED_BLOB_JSON_BODY_MAX_BYTES);
       const raw = Array.isArray(body.changes) ? body.changes : [];
       const changes = raw.map((entry) => {
         const row = (entry ?? {}) as Record<string, unknown>;

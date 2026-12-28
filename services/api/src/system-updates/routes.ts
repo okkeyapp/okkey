@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 
 import type { ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
-import { getHeader, HttpRequestError, json, readJsonBody, readJsonBodyLimited, type RouteHandler } from "../http.ts";
+import { getHeader, HttpRequestError, json, readJsonBody, readJsonBodyLimited, type RouteHandler, rethrowIfRequestBodyTooLarge } from "../http.ts";
 import { isSystemUpdateError } from "./errors.ts";
 import { BUNDLE_MAX_APPLY_BODY_BYTES } from "./offline-bundle.ts";
 import type { UpdateComponent } from "./package-format.ts";
@@ -95,7 +95,11 @@ export function registerSystemUpdateRoutes(
         source?: unknown;
         component?: unknown;
         document?: unknown;
-      }>(ctx.req, BUNDLE_MAX_APPLY_BODY_BYTES);
+      }>(ctx.req, BUNDLE_MAX_APPLY_BODY_BYTES, {
+        // Existing API contract for this route: oversized bodies answer 400 PACKAGE_TOO_LARGE.
+        createTooLargeError: () =>
+          new HttpRequestError(400, "PACKAGE_TOO_LARGE", "Request body exceeds the size limit"),
+      });
       if (body.source !== "feed" && body.source !== "file") {
         throw new HttpRequestError(400, "PACKAGE_INVALID", "source must be feed or file");
       }
@@ -210,6 +214,7 @@ function parseComponent(value: unknown): UpdateComponent {
 }
 
 function writeUpdateError(ctx: Parameters<RouteHandler>[0], error: unknown): void {
+  rethrowIfRequestBodyTooLarge(error);
   if (error instanceof HttpRequestError) {
     json(ctx.res, error.statusCode, errorBody(error.code, error.message, ctx.requestId));
     return;

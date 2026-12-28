@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { getHeader, json, type RouteHandler } from "../http.ts";
+import { getHeader, json, readRawBodyLimited, type RouteHandler } from "../http.ts";
 import { isEntityId } from "../entity-id.ts";
 import {
   ATTACHMENT_PURPOSE_ITEM_FAVICON,
@@ -9,26 +9,12 @@ import {
   type AttachmentUploadPurpose,
 } from "../attachments/service.ts";
 
-async function readRawBody(req: IncomingMessage): Promise<Uint8Array> {
-  const mockedBody = (req as IncomingMessage & { body?: unknown }).body;
-  if (mockedBody !== undefined) {
-    if (typeof mockedBody === "string") {
-      return Uint8Array.from(Buffer.from(mockedBody));
-    }
-    if (mockedBody instanceof Uint8Array) {
-      return mockedBody;
-    }
-    if (Buffer.isBuffer(mockedBody)) {
-      return Uint8Array.from(mockedBody);
-    }
-  }
-
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.from(chunk));
-  }
-
-  return Uint8Array.from(Buffer.concat(chunks));
+/**
+ * Buffer the encrypted upload body, failing with HTTP 413 as soon as it exceeds
+ * `maxBytes` (or the declared Content-Length does).
+ */
+export async function readRawBody(req: IncomingMessage, maxBytes: number): Promise<Uint8Array> {
+  return readRawBodyLimited(req, maxBytes);
 }
 
 function decodeFileName(raw: string | undefined): string {
@@ -148,11 +134,27 @@ export function createAttachmentUploadRoute(
       return;
     }
 
-    const encryptedBody = await readRawBody(ctx.req);
+    const purpose = parseAttachmentPurposeHeader(getHeader(ctx.req, "x-attachment-purpose"));
+    // Resolve the ceiling the service itself would enforce (same access check as upload)
+    // so oversized bodies are rejected while streaming instead of after full buffering.
+    let maxEncryptedBytes: number;
+    try {
+      maxEncryptedBytes = await service.resolveMaxEncryptedUploadBytes({
+        vaultId: params.vaultId,
+        itemId: params.itemId,
+        userId,
+        purpose,
+      });
+    } catch (error) {
+      sendServiceError(ctx, error, "ATTACHMENT_UPLOAD_FAILED", "Attachment upload failed");
+      return;
+    }
+
+    // Throws HttpRequestError 413 (PAYLOAD_TOO_LARGE); the router answers it.
+    const encryptedBody = await readRawBody(ctx.req, maxEncryptedBytes);
     const fileName = decodeFileName(getHeader(ctx.req, "x-file-name"));
     const mimeType = getHeader(ctx.req, "x-file-mime-type") ?? "application/octet-stream";
     const sizeBytes = parseSizeHeader(getHeader(ctx.req, "x-file-size"), encryptedBody.byteLength);
-    const purpose = parseAttachmentPurposeHeader(getHeader(ctx.req, "x-attachment-purpose"));
 
     try {
       const result = await service.upload({

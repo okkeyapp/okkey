@@ -1,4 +1,4 @@
-import { getHeader, json, readJsonBody, type RouteHandler } from "../http.ts";
+import { getHeader, json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import { sanitizeAuditClient } from "../plugins/audit-events.ts";
 import { requestClientIp } from "../request-ip.ts";
 import { SessionServiceError } from "../session/service.ts";
@@ -52,7 +52,8 @@ export function createTwoFactorVerifyRoute(
     let body: VerifyBody;
     try {
       body = await readJsonBody<VerifyBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -174,7 +175,8 @@ export function createTotpEnrollConfirmRoute(
     let body: EnrollConfirmBody;
     try {
       body = await readJsonBody<EnrollConfirmBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -220,7 +222,8 @@ export function createBackupCodesRegenerateRoute(
     let body: RegenerateBody;
     try {
       body = await readJsonBody<RegenerateBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -264,7 +267,8 @@ export function createTwoFactorDisableRoute(
     let body: DisableBody;
     try {
       body = await readJsonBody<DisableBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("AUTH_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

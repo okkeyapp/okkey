@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import {
   WorkspacePersonalSyncService,
   WorkspacePersonalSyncServiceError,
@@ -65,7 +65,8 @@ export function createWorkspacePersonalEventsAppendRoute(
     let body: AppendEventBody;
     try {
       body = await readJsonBody<AppendEventBody>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("SYNC_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

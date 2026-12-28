@@ -1,7 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import { isSignatureRequired } from "../crypto/signature-requirement.ts";
 import type { CryptoRolloutMode } from "../crypto/policy-matrix.ts";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, readJsonBodyLimited, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
+import { SYNC_EVENTS_BATCH_JSON_BODY_MAX_BYTES } from "../request-body-limits.ts";
 import { SYNC_EVENTS_BATCH_MAX, SyncService, SyncServiceError } from "../sync/service.ts";
 
 interface AppendEventBody {
@@ -76,7 +77,8 @@ export function createSyncEventsAppendRoute(
     let raw: unknown;
     try {
       raw = await readJsonBody<unknown>(ctx.req);
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("SYNC_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }
@@ -160,8 +162,9 @@ export function createSyncEventsAppendBatchRoute(
 
     let raw: unknown;
     try {
-      raw = await readJsonBody<unknown>(ctx.req);
-    } catch {
+      raw = await readJsonBodyLimited<unknown>(ctx.req, SYNC_EVENTS_BATCH_JSON_BODY_MAX_BYTES);
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("SYNC_BAD_REQUEST", "invalid json", ctx.requestId));
       return;
     }

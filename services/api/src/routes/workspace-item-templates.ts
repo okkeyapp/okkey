@@ -1,5 +1,5 @@
 import type { IncomingMessage } from "node:http";
-import { json, readJsonBody, type RouteHandler } from "../http.ts";
+import { json, readJsonBody, rethrowIfRequestBodyTooLarge, type RouteHandler } from "../http.ts";
 import { ItemTemplatesService, ItemTemplatesServiceError } from "../item-templates/service.ts";
 import { createLogger } from "../logger.ts";
 
@@ -63,7 +63,8 @@ export function createWorkspaceItemTemplatesCreateRoute(
     let body: CreateTemplateBody;
     try {
       body = (await readJsonBody(ctx.req)) as CreateTemplateBody;
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("BAD_REQUEST", "invalid JSON body", ctx.requestId));
       return;
     }
@@ -149,7 +150,8 @@ export function createWorkspaceItemTemplatesUpdateRoute(
     let body: UpdateTemplateBody;
     try {
       body = (await readJsonBody(ctx.req)) as UpdateTemplateBody;
-    } catch {
+    } catch (error) {
+      rethrowIfRequestBodyTooLarge(error);
       json(ctx.res, 400, errorPayload("BAD_REQUEST", "invalid JSON body", ctx.requestId));
       return;
     }

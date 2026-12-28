@@ -2,7 +2,7 @@ import type { EncryptedBlob } from "../crypto/encrypted-blob.ts";
 import { parseEncryptedBlobInput } from "../crypto/encrypted-blob.ts";
 import type { WorkspaceKeyStore, WorkspaceKeyWrapRecord } from "./store.ts";
 
-const WRAP_PAYLOAD_MAX_BYTES = 64 * 1024;
+export const WRAP_PAYLOAD_MAX_BYTES = 64 * 1024;
 
 export class WorkspaceKeyRotationError extends Error {
   readonly code: string;
