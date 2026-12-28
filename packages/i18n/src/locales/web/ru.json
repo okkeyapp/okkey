@@ -2088,6 +2088,7 @@
   "extension.authCallback.errorMissingCode": "В URL callback нет code или state.",
   "extension.authCallback.errorNoPending": "В расширении нет незавершённого входа. Начните снова из popup.",
   "extension.authCallback.errorStateMismatch": "Несовпадение state — возможен CSRF. Начните вход снова.",
+  "extension.devicePending.claimFailed": "Подтверждение получено, но это устройство не смогло завершить настройку. Повторите попытку или запросите подтверждение ещё раз.",
   "web.systemUpdate.version": "Okkey {version}",
   "web.systemUpdate.notice": "Доступно обновление",
   "web.systemUpdate.noticeShort": "Up",

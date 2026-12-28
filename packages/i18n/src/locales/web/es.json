@@ -2088,6 +2088,7 @@
   "extension.authCallback.errorMissingCode": "Falta el código o el estado en la URL de callback.",
   "extension.authCallback.errorNoPending": "No hay un inicio de sesión pendiente en esta extensión. Empiece de nuevo desde la ventana emergente.",
   "extension.authCallback.errorStateMismatch": "El estado no coincide — posible CSRF. Inicie sesión de nuevo.",
+  "extension.devicePending.claimFailed": "Se recibió la aprobación, pero este dispositivo no pudo completar la configuración. Inténtelo de nuevo o solicite la aprobación otra vez.",
   "web.systemUpdate.version": "Okkey {version}",
   "web.systemUpdate.notice": "Actualización disponible",
   "web.systemUpdate.noticeShort": "Act.",

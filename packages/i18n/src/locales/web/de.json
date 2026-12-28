@@ -2088,6 +2088,7 @@
   "extension.authCallback.errorMissingCode": "Code oder state in der Callback-URL fehlt.",
   "extension.authCallback.errorNoPending": "Keine ausstehende Anmeldung in dieser Erweiterung. Beginnen Sie erneut über das Popup.",
   "extension.authCallback.errorStateMismatch": "State stimmt nicht überein — möglicher CSRF. Beginnen Sie die Anmeldung erneut.",
+  "extension.devicePending.claimFailed": "Die Genehmigung wurde empfangen, aber dieses Gerät konnte die Einrichtung nicht abschließen. Versuchen Sie es erneut oder fordern Sie die Genehmigung erneut an.",
   "web.systemUpdate.version": "Okkey {version}",
   "web.systemUpdate.notice": "Update verfügbar",
   "web.systemUpdate.noticeShort": "Up",

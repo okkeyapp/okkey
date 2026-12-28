@@ -37,6 +37,35 @@ function isMissingShareDeliveryError(err: unknown): boolean {
   );
 }
 
+export type ExtensionShareDeliveryStage = "fetch" | "open" | "wrap" | "confirm";
+
+/**
+ * A share delivery claim failed for a reason other than "envelope not ready yet".
+ * Carries only the stage and the HTTP status / server error code, never keys,
+ * shares, envelopes, or error message text.
+ */
+export class ExtensionShareDeliveryError extends Error {
+  readonly stage: ExtensionShareDeliveryStage;
+  readonly status?: number;
+  readonly code?: string;
+
+  constructor(stage: ExtensionShareDeliveryStage, cause: unknown) {
+    super(`share delivery ${stage} failed`);
+    this.name = "ExtensionShareDeliveryError";
+    this.stage = stage;
+    const candidate = (typeof cause === "object" && cause !== null ? cause : {}) as {
+      status?: unknown;
+      body?: { error?: unknown };
+    };
+    if (typeof candidate.status === "number") {
+      this.status = candidate.status;
+    }
+    if (typeof candidate.body?.error === "string") {
+      this.code = candidate.body.error;
+    }
+  }
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) {
@@ -104,17 +133,54 @@ export async function prepareExtensionShareDelivery(
   }
 }
 
+const claimsInFlight = new Map<string, Promise<boolean>>();
+
 /**
  * Decrypt a waiting envelope and confirm receipt.
- * Returns `trusted` after the server deletes the envelope.
+ * Returns `true` after the server deletes the envelope and trusts the device.
+ * Returns `false` while nothing is waiting (null envelope, 404, 410) or when
+ * another extension context already confirmed it.
+ * Any other failure throws {@link ExtensionShareDeliveryError}.
+ *
+ * Concurrent calls for the same device share one attempt, so popup polling and a
+ * resolve at popup open cannot decrypt and confirm the same envelope twice.
  */
-export async function claimExtensionShareDelivery(
+export function claimExtensionShareDelivery(
   core: CoreApiClient,
   fingerprint: string,
   deviceId: string,
   open: typeof openDeviceShareDelivery = openDeviceShareDelivery,
   init: () => Promise<void> = initCrypto,
   userId = "",
+  encodeShare?: (share: Uint8Array, userId: string) => Promise<string>,
+): Promise<boolean> {
+  const key = `${fingerprint}\n${deviceId}`;
+  const running = claimsInFlight.get(key);
+  if (running) {
+    return running;
+  }
+  const attempt = claimExtensionShareDeliveryOnce(
+    core,
+    fingerprint,
+    deviceId,
+    open,
+    init,
+    userId,
+    encodeShare,
+  ).finally(() => {
+    claimsInFlight.delete(key);
+  });
+  claimsInFlight.set(key, attempt);
+  return attempt;
+}
+
+async function claimExtensionShareDeliveryOnce(
+  core: CoreApiClient,
+  fingerprint: string,
+  deviceId: string,
+  open: typeof openDeviceShareDelivery,
+  init: () => Promise<void>,
+  userId: string,
   encodeShare?: (share: Uint8Array, userId: string) => Promise<string>,
 ): Promise<boolean> {
   const stored = await readShareDeliveryKey();
@@ -129,27 +195,45 @@ export async function claimExtensionShareDelivery(
     if (isMissingShareDeliveryError(error)) {
       return false;
     }
-    throw error;
+    throw new ExtensionShareDeliveryError("fetch", error);
   }
   const envelopeB64 = delivery.share_delivery_envelope?.trim() ?? "";
   if (!envelopeB64) {
     return false;
   }
-  await init();
   const x25519PrivateKey = base64ToBytes(stored.x25519PrivateB64);
   const mlkemPrivateKey = base64ToBytes(stored.mlkemPrivateB64);
   let share: Uint8Array | null = null;
   try {
-    share = await open({
-      envelope: base64ToBytes(envelopeB64),
-      x25519PrivateKey,
-      mlkemPrivateKey,
-      deviceId,
-    });
-    const wireB64 = encodeShare
-      ? await encodeShare(share, userId)
-      : await envelopeB64ForPlaintextShare(userId, share);
-    await core.confirmDeviceShareDelivery(deviceId, wireB64);
+    try {
+      await init();
+      share = await open({
+        envelope: base64ToBytes(envelopeB64),
+        x25519PrivateKey,
+        mlkemPrivateKey,
+        deviceId,
+      });
+    } catch (error: unknown) {
+      throw new ExtensionShareDeliveryError("open", error);
+    }
+    let wireB64: string;
+    try {
+      wireB64 = encodeShare
+        ? await encodeShare(share, userId)
+        : await envelopeB64ForPlaintextShare(userId, share);
+    } catch (error: unknown) {
+      throw new ExtensionShareDeliveryError("wrap", error);
+    }
+    try {
+      await core.confirmDeviceShareDelivery(deviceId, wireB64);
+    } catch (error: unknown) {
+      // The envelope is gone: another extension context (popup or background)
+      // already confirmed it, or it expired. The next poll sees the real state.
+      if (isMissingShareDeliveryError(error)) {
+        return false;
+      }
+      throw new ExtensionShareDeliveryError("confirm", error);
+    }
     await discardExtensionShareDeliveryKey(fingerprint);
     await writeShareDeliveryReapproval(false);
     return true;

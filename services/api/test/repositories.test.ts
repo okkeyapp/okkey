@@ -1243,3 +1243,80 @@ test("EventsRepository.append returns existing row when idempotency_key matches"
   assert.equal(db.queries.length, 2);
   assert.match(db.queries[1].sql, /idempotency_key/);
 });
+
+test("DevicesRepository.deleteExpiredShareDeliveries resets approval only for pending devices", async () => {
+  const db = new FakeDb();
+  const repo = new DevicesRepository(db);
+
+  await repo.deleteExpiredShareDeliveries("u1", "2026-01-01T00:10:00.000Z");
+
+  const { sql, params } = db.queries[0]!;
+  assert.deepEqual(params, ["u1", "2026-01-01T00:10:00.000Z"]);
+  assert.match(sql, /share_delivery_envelope = NULL/);
+  assert.match(sql, /approved_by = CASE WHEN status = 'pending' THEN NULL ELSE approved_by END/);
+  assert.match(sql, /approved_at = CASE WHEN status = 'pending' THEN NULL ELSE approved_at END/);
+  assert.match(sql, /share_delivery_expires_at <= \$2::timestamptz/);
+});
+
+test("DevicesRepository.readShareDelivery clears an expired envelope and approval marks", async () => {
+  const db = new FakeDb();
+  db.enqueueResult([
+    {
+      share_delivery_envelope: Buffer.from([1, 2, 3]),
+      share_delivery_expires_at: "2026-01-01T00:05:00.000Z",
+      status: "pending",
+    },
+  ]);
+  const repo = new DevicesRepository(db);
+
+  const delivery = await repo.readShareDelivery({
+    userId: "u1",
+    deviceId: "d1",
+    now: "2026-01-01T00:10:00.000Z",
+  });
+
+  assert.equal(delivery, null);
+  assert.equal(db.queries.length, 2);
+  assert.match(db.queries[1]!.sql, /approved_at = CASE WHEN status = 'pending' THEN NULL/);
+  assert.match(db.queries[1]!.sql, /approved_by = CASE WHEN status = 'pending' THEN NULL/);
+});
+
+test("DevicesRepository.confirmShareDelivery expiry resets approval of the pending device", async () => {
+  const db = new FakeDb();
+  db.enqueueResult([{ share_delivery_expires_at: "2026-01-01T00:05:00.000Z" }]);
+  const repo = new DevicesRepository(db);
+
+  const result = await repo.confirmShareDelivery({
+    userId: "u1",
+    deviceId: "d1",
+    deviceShare: new Uint8Array(32).fill(1),
+    now: "2026-01-01T00:10:00.000Z",
+  });
+
+  assert.equal(result, "expired");
+  assert.equal(db.queries.length, 2);
+  const { sql } = db.queries[1]!;
+  assert.match(sql, /share_delivery_envelope = NULL/);
+  assert.match(sql, /approved_by = NULL/);
+  assert.match(sql, /approved_at = NULL/);
+  assert.match(sql, /status = 'pending'/);
+  assert.doesNotMatch(sql, /status = 'trusted'/);
+});
+
+test("DevicesRepository.confirmShareDelivery keeps approval marks when it trusts the device", async () => {
+  const db = new FakeDb();
+  db.enqueueResult([{ share_delivery_expires_at: "2026-01-01T00:20:00.000Z" }]);
+  const repo = new DevicesRepository(db);
+
+  const result = await repo.confirmShareDelivery({
+    userId: "u1",
+    deviceId: "d1",
+    deviceShare: new Uint8Array(32).fill(1),
+    now: "2026-01-01T00:10:00.000Z",
+  });
+
+  assert.equal(result, "confirmed");
+  const { sql } = db.queries[1]!;
+  assert.match(sql, /status = 'trusted'/);
+  assert.match(sql, /approved_at = COALESCE\(approved_at/);
+});

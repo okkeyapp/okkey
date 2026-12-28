@@ -2088,6 +2088,7 @@
   "extension.authCallback.errorMissingCode": "Missing code or state in callback URL.",
   "extension.authCallback.errorNoPending": "No pending sign-in in this extension. Start again from the popup.",
   "extension.authCallback.errorStateMismatch": "State mismatch — possible CSRF. Start sign-in again.",
+  "extension.devicePending.claimFailed": "Approval was received, but this device could not finish setting up. Try again or request approval again.",
   "web.systemUpdate.version": "Okkey {version}",
   "web.systemUpdate.notice": "Update available",
   "web.systemUpdate.noticeShort": "Up",

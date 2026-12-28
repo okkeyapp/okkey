@@ -68,6 +68,7 @@ import {
   markExtensionDeviceDeferred,
   pollExtensionDeviceTrust,
   resolveExtensionDeviceTrust,
+  requestExtensionShareReapproval,
   retryExtensionDeviceRegistration,
   revokeExtensionDeviceBestEffort,
 } from "../../lib/deviceTrust";
@@ -852,12 +853,19 @@ export function PopupApp() {
     }
     const core = createCoreClient(profile.apiBaseUrl, session.access_token);
     const timer = window.setInterval(() => {
-      void pollExtensionDeviceTrust(core, trust?.deviceId ?? null).then(async (snapshot) => {
-        if (snapshot.status === "rejected") {
-          await markExtensionDeviceDeferred(snapshot.deviceId);
-        }
-        await applyTrustSnapshot(snapshot, session.user_id);
-      });
+      void pollExtensionDeviceTrust(core, trust?.deviceId ?? null)
+        .then(async (snapshot) => {
+          if (snapshot.status === "rejected") {
+            await markExtensionDeviceDeferred(snapshot.deviceId);
+          }
+          await applyTrustSnapshot(snapshot, session.user_id);
+        })
+        .catch((err: unknown) => {
+          // Transient list failure: keep waiting. Log the error name only.
+          console.warn("[okkey] device trust poll failed", {
+            name: err instanceof Error ? err.name : typeof err,
+          });
+        });
     }, 4_000);
     return () => window.clearInterval(timer);
   }, [screen, profile, session, trust?.deviceId, applyTrustSnapshot]);
@@ -1064,6 +1072,50 @@ export function PopupApp() {
       setError(message);
       toast.error(message);
       setScreen("error");
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  /** Pending screen: claim a received approval again right away. */
+  const onRetryClaim = async () => {
+    if (!profile || !session || retrying) {
+      return;
+    }
+    setRetrying(true);
+    try {
+      const core = createCoreClient(profile.apiBaseUrl, session.access_token);
+      const snapshot = await pollExtensionDeviceTrust(core, trust?.deviceId ?? null);
+      await applyTrustSnapshot(snapshot, session.user_id);
+    } catch (err: unknown) {
+      console.warn("[okkey] device approval retry failed", {
+        name: err instanceof Error ? err.name : typeof err,
+      });
+      toast.error(t("web.devicePending.errorTitle"));
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  /** Pending screen: publish a fresh one-time key so trusted devices can approve again. */
+  const onRequestApprovalAgain = async () => {
+    if (!profile || !session || retrying) {
+      return;
+    }
+    setRetrying(true);
+    try {
+      const core = createCoreClient(profile.apiBaseUrl, session.access_token);
+      const shareB64 = (await readExtensionVaultBundle(session.user_id))?.device_share_b64;
+      const snapshot = await requestExtensionShareReapproval(core, {
+        deviceShareB64: shareB64,
+        userId: session.user_id,
+      });
+      await applyTrustSnapshot(snapshot, session.user_id);
+    } catch (err: unknown) {
+      console.warn("[okkey] device approval re-request failed", {
+        name: err instanceof Error ? err.name : typeof err,
+      });
+      toast.error(t("web.devicePending.errorTitle"));
     } finally {
       setRetrying(false);
     }
@@ -1430,6 +1482,32 @@ export function PopupApp() {
                     ? t("web.devicePending.shareDeliveryReset")
                     : t("web.devicePending.bodyCompact")}
                 </p>
+                {trust?.claimError ? (
+                  <div className="flex w-full flex-col gap-3" role="alert">
+                    <p className="text-center text-sm text-destructive">
+                      {t("extension.devicePending.claimFailed")}
+                    </p>
+                    <Button
+                      type="button"
+                      className="w-full"
+                      disabled={retrying}
+                      aria-busy={retrying || undefined}
+                      onClick={() => void onRetryClaim()}
+                    >
+                      {retrying ? <Spinner className="size-4" /> : null}
+                      {t("web.devicePending.errorRetry")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full"
+                      disabled={retrying}
+                      onClick={() => void onRequestApprovalAgain()}
+                    >
+                      {t("web.devicePending.retry")}
+                    </Button>
+                  </div>
+                ) : null}
                 {trust?.deviceId ? (
                   <div className="flex w-full flex-col gap-3">
                     <Button

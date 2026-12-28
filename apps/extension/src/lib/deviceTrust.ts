@@ -19,6 +19,8 @@ import { parseBrowserEnvironment } from "./browserEnvironment.ts";
 import {
   claimExtensionShareDelivery,
   discardExtensionShareDeliveryKey,
+  ExtensionShareDeliveryError,
+  type ExtensionShareDeliveryStage,
   extensionShareDeliveryReapproval,
   hasExtensionShareDeliveryKey,
   markExtensionShareDeliveryReapproval,
@@ -38,11 +40,14 @@ import {
   clearSessionAfterLostDeviceTrust,
   readDeviceDeferred,
   readDeviceFingerprint,
+  clearShareDeliveryKey,
   readDeviceId,
   readSession,
+  readShareDeliveryKey,
   writeDeviceDeferred,
   writeDeviceFingerprint,
   writeDeviceId,
+  writeShareDeliveryKey,
 } from "./storage.ts";
 import { readExtensionVaultBundle } from "./vaultStorage.ts";
 
@@ -54,6 +59,13 @@ export type DeviceTrustStatus =
   | "rejected"
   | "error";
 
+/** Diagnostic-only summary of a failed share delivery claim. Never holds secrets. */
+export type ExtensionClaimErrorInfo = {
+  stage: ExtensionShareDeliveryStage | "unknown";
+  status?: number;
+  code?: string;
+};
+
 export type DeviceTrustSnapshot = {
   status: DeviceTrustStatus;
   deviceId: string | null;
@@ -63,6 +75,11 @@ export type DeviceTrustSnapshot = {
   needsRecovery?: boolean;
   /** Pending install lost its one-time key and must be approved again. */
   needsShareReapproval?: boolean;
+  /**
+   * Pending install received an approval but could not finish claiming it
+   * (not the normal "not approved yet" case). The pending screen offers retry.
+   */
+  claimError?: ExtensionClaimErrorInfo;
   /**
    * When `status === "error"`: true only for transport failure / timeout / 5xx.
    * Auth answers (401/403/404) are thrown instead. Other server-side failures
@@ -236,8 +253,6 @@ export async function registerExtensionDevice(
     : await ensureExtensionDeviceSigningPublicKey();
 
   const locale = await loadExtensionLocale();
-  const prepare = options?.prepareShareDelivery ?? prepareExtensionShareDelivery;
-  const oneTime = await prepare(fingerprint).catch(() => null);
   // The server only accepts a hybrid share envelope, so a user id is mandatory.
   const userId = options?.userId?.trim() || (await readSession())?.user_id?.trim() || "";
   if (!userId) {
@@ -247,7 +262,12 @@ export async function registerExtensionDevice(
     userId,
     existingShareB64: options?.existingShareB64,
   });
-  const result = await core.registerDevice({
+  // Preparing a key replaces the stored private key. Keep the previous one so a failed
+  // registration does not leave the server holding a public key we can no longer open.
+  const previousKey = await readShareDeliveryKey();
+  const prepare = options?.prepareShareDelivery ?? prepareExtensionShareDelivery;
+  const oneTime = await prepare(fingerprint).catch(() => null);
+  const body = {
     device_public_key: devicePublicKeyB64,
     device_share: wire.shareB64,
     device_fingerprint: fingerprint,
@@ -269,7 +289,20 @@ export async function registerExtensionDevice(
     metadata: {
       crypto_capable: true,
     },
-  });
+  };
+  let result: DeviceRegisterResponseDto;
+  try {
+    result = await core.registerDevice(body);
+  } catch (error: unknown) {
+    if (oneTime) {
+      if (previousKey) {
+        await writeShareDeliveryKey(previousKey);
+      } else {
+        await clearShareDeliveryKey();
+      }
+    }
+    throw error;
+  }
   await writeDeviceId(result.device_id);
   await clearDeviceDeferred();
   if (result.status === "trusted") {
@@ -305,7 +338,80 @@ export async function markExtensionDeviceDeferred(deviceId: string | null): Prom
 type ResolveTrustDeps = {
   register?: typeof registerExtensionDevice;
   bindWithWrapProof?: typeof bindExtensionDeviceWithWrapProof;
+  claim?: typeof claimExtensionShareDelivery;
 };
+
+function describeClaimError(error: unknown): ExtensionClaimErrorInfo {
+  if (error instanceof ExtensionShareDeliveryError) {
+    return {
+      stage: error.stage,
+      ...(error.status !== undefined ? { status: error.status } : {}),
+      ...(error.code !== undefined ? { code: error.code } : {}),
+    };
+  }
+  return { stage: "unknown" };
+}
+
+/** Diagnostics only: stage, HTTP status and server code. No keys, shares or envelopes. */
+function logClaimFailure(info: ExtensionClaimErrorInfo): void {
+  console.warn("[okkey] device approval claim failed", info);
+}
+
+/** The pending session is not bound to this device (or to another one). */
+function isShareDeliveryForbidden(error: unknown): boolean {
+  return (
+    error instanceof ExtensionShareDeliveryError &&
+    error.status === 403 &&
+    error.code === "DEVICE_SHARE_DELIVERY_FORBIDDEN"
+  );
+}
+
+async function rebindPendingSessionForClaim(
+  core: CoreApiClient,
+  deviceId: string,
+): Promise<boolean> {
+  if (!(await hasExtensionDeviceSigningKey())) {
+    return false;
+  }
+  try {
+    await bindExtensionDeviceWithProof(core, deviceId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Claim a waiting approval. "Not approved yet" is a normal `claimed: false`.
+ * Real failures are logged and returned as `claimError` so the pending screen can
+ * show them. A 403 because the session lost its device binding is retried once
+ * after proving possession of the device signing key.
+ */
+async function claimPendingApproval(
+  core: CoreApiClient,
+  fingerprint: string,
+  deviceId: string,
+  userId: string,
+  deps?: ResolveTrustDeps,
+): Promise<{ claimed: boolean; claimError?: ExtensionClaimErrorInfo }> {
+  const claim = deps?.claim ?? claimExtensionShareDelivery;
+  const run = () => claim(core, fingerprint, deviceId, undefined, undefined, userId);
+  try {
+    return { claimed: await run() };
+  } catch (error: unknown) {
+    let failure = error;
+    if (isShareDeliveryForbidden(error) && (await rebindPendingSessionForClaim(core, deviceId))) {
+      try {
+        return { claimed: await run() };
+      } catch (retryError: unknown) {
+        failure = retryError;
+      }
+    }
+    const info = describeClaimError(failure);
+    logClaimFailure(info);
+    return { claimed: false, claimError: info };
+  }
+}
 
 /**
  * Resolve whether this extension install is trusted; register as pending when new.
@@ -445,22 +551,21 @@ export async function resolveExtensionDeviceTrust(
         needsShareReapproval: true,
       };
     }
-    if (
-      await claimExtensionShareDelivery(
-        core,
-        fingerprint,
-        pendingMatch.device_id,
-        undefined,
-        undefined,
-        options?.userId ?? "",
-      ).catch(() => false)
-    ) {
+    const claimResult = await claimPendingApproval(
+      core,
+      fingerprint,
+      pendingMatch.device_id,
+      options?.userId ?? "",
+      options?.deps,
+    );
+    if (claimResult.claimed) {
       return {
         status: "trusted",
         deviceId: pendingMatch.device_id,
         approverDevices: listed.devices,
       };
     }
+    const claimFailure = claimResult.claimError ? { claimError: claimResult.claimError } : {};
     const needsShareReapproval = await extensionShareDeliveryReapproval();
     if (!(await hasExtensionDeviceSigningKey())) {
       const shareB64 = options?.deviceShareB64?.trim() ?? "";
@@ -475,6 +580,7 @@ export async function resolveExtensionDeviceTrust(
             deviceId: pendingMatch.device_id,
             approverDevices: listed.devices,
             needsShareReapproval,
+            ...claimFailure,
           };
         } catch (error: unknown) {
           await writeDeviceId(pendingMatch.device_id);
@@ -483,6 +589,7 @@ export async function resolveExtensionDeviceTrust(
             deviceId: pendingMatch.device_id,
             approverDevices: listed.devices,
             errorMessage: error instanceof Error ? error.message : String(error),
+            ...claimFailure,
           };
         }
       }
@@ -492,6 +599,7 @@ export async function resolveExtensionDeviceTrust(
         approverDevices: listed.devices,
         needsRecovery: listed.devices.length < 1,
         errorMessage: listed.devices.length < 1 ? "DEVICE_REBIND_REQUIRES_RECOVERY" : undefined,
+        ...claimFailure,
       };
     }
     try {
@@ -503,6 +611,7 @@ export async function resolveExtensionDeviceTrust(
         deviceId: pendingMatch.device_id,
         approverDevices: listed.devices,
         needsShareReapproval,
+        ...claimFailure,
       };
     } catch (error: unknown) {
       await writeDeviceId(pendingMatch.device_id);
@@ -512,6 +621,7 @@ export async function resolveExtensionDeviceTrust(
         deviceId: pendingMatch.device_id,
         approverDevices: listed.devices,
         errorMessage: error instanceof Error ? error.message : String(error),
+        ...claimFailure,
       };
     }
   }
@@ -670,6 +780,29 @@ export async function retryExtensionDeviceRegistration(
 }
 
 /**
+ * Pending install could not finish an approval it received: publish a fresh one-time
+ * key for the same pending row. The server drops the old envelope and approval, so
+ * the request shows up again on trusted devices.
+ */
+export async function requestExtensionShareReapproval(
+  core: CoreApiClient,
+  options?: { deviceShareB64?: string; userId?: string },
+): Promise<DeviceTrustSnapshot> {
+  await registerExtensionDevice(core, {
+    userId: options?.userId,
+    existingShareB64: options?.deviceShareB64,
+  });
+  await markExtensionShareDeliveryReapproval();
+  const snapshot = await resolveExtensionDeviceTrust(core, {
+    deviceShareB64: options?.deviceShareB64,
+    userId: options?.userId,
+  });
+  return snapshot.status === "pending"
+    ? { ...snapshot, needsShareReapproval: true, claimError: undefined }
+    : snapshot;
+}
+
+/**
  * Background / autofill trust probe: list devices and confirm this install is still
  * trusted. Does **not** auto-register (unlike `resolveExtensionDeviceTrust`).
  *
@@ -751,6 +884,7 @@ async function rotateLostExtensionShareDeliveryKey(
 export async function pollExtensionDeviceTrust(
   core: CoreApiClient,
   pendingDeviceId: string | null,
+  deps?: ResolveTrustDeps,
 ): Promise<DeviceTrustSnapshot> {
   const fingerprint = await ensureFingerprint();
   const listed = await core.listDevices(fingerprint);
@@ -782,6 +916,7 @@ export async function pollExtensionDeviceTrust(
     (pendingDeviceId
       ? listed.pending.find((device) => device.device_id === pendingDeviceId)
       : undefined);
+  let claimError: ExtensionClaimErrorInfo | undefined;
   if (pendingForDelivery) {
     const session = await readSession();
     const rotated = await rotateLostExtensionShareDeliveryKey(
@@ -804,16 +939,15 @@ export async function pollExtensionDeviceTrust(
         needsShareReapproval: true,
       };
     }
-    if (
-      await claimExtensionShareDelivery(
-        core,
-        fingerprint,
-        pendingForDelivery.device_id,
-        undefined,
-        undefined,
-        session?.user_id ?? "",
-      ).catch(() => false)
-    ) {
+    const claimResult = await claimPendingApproval(
+      core,
+      fingerprint,
+      pendingForDelivery.device_id,
+      session?.user_id ?? "",
+      deps,
+    );
+    claimError = claimResult.claimError;
+    if (claimResult.claimed) {
       const refreshed = await core.listDevices(fingerprint);
       const trustedAfter = refreshed.devices.find((device) =>
         fingerprintMatch(device, fingerprint),
@@ -858,6 +992,7 @@ export async function pollExtensionDeviceTrust(
       deviceId: pendingMatch.device_id,
       approverDevices: listed.devices,
       needsShareReapproval: await extensionShareDeliveryReapproval(),
+      ...(claimError ? { claimError } : {}),
     };
   }
 

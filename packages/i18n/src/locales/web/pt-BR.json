@@ -2088,6 +2088,7 @@
   "extension.authCallback.errorMissingCode": "Código ou estado ausente no URL de retorno de chamada.",
   "extension.authCallback.errorNoPending": "Nenhum login pendente nesta extensão. Comece novamente a partir do pop-up.",
   "extension.authCallback.errorStateMismatch": "Incompatibilidade de estado — possível CSRF. Comece o login novamente.",
+  "extension.devicePending.claimFailed": "A aprovação foi recebida, mas este dispositivo não conseguiu concluir a configuração. Tente novamente ou solicite a aprovação outra vez.",
   "web.systemUpdate.version": "Okkey {version}",
   "web.systemUpdate.notice": "Atualização disponível",
   "web.systemUpdate.noticeShort": "Acima",

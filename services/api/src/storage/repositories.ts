@@ -3897,13 +3897,19 @@ export class DevicesRepository {
     });
   }
 
+  /**
+   * Drop envelopes past their TTL. A device that is still pending also loses its
+   * approval marks, so it shows up again for approvers. Trusted rows keep theirs.
+   */
   async deleteExpiredShareDeliveries(userId: string, now: string): Promise<void> {
     await this.db.query(
       `
         UPDATE devices
         SET
           share_delivery_envelope = NULL,
-          share_delivery_expires_at = NULL
+          share_delivery_expires_at = NULL,
+          approved_by = CASE WHEN status = 'pending' THEN NULL ELSE approved_by END,
+          approved_at = CASE WHEN status = 'pending' THEN NULL ELSE approved_at END
         WHERE user_id = $1::bigint
           AND share_delivery_envelope IS NOT NULL
           AND share_delivery_expires_at IS NOT NULL
@@ -4004,9 +4010,12 @@ export class DevicesRepository {
             UPDATE devices
             SET
               share_delivery_envelope = NULL,
-              share_delivery_expires_at = NULL
+              share_delivery_expires_at = NULL,
+              approved_by = NULL,
+              approved_at = NULL
             WHERE id = $1::bigint
               AND user_id = $2::bigint
+              AND status = 'pending'
           `,
           [input.deviceId, input.userId],
         );

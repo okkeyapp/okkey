@@ -2088,6 +2088,7 @@
   "extension.authCallback.errorMissingCode": "Code ou état manquant dans l’URL de rappel.",
   "extension.authCallback.errorNoPending": "Aucune connexion en attente dans cette extension. Recommencez depuis la fenêtre contextuelle.",
   "extension.authCallback.errorStateMismatch": "État non concordant — CSRF possible. Recommencez la connexion.",
+  "extension.devicePending.claimFailed": "L’approbation a été reçue, mais cet appareil n’a pas pu terminer la configuration. Réessayez ou demandez à nouveau l’approbation.",
   "web.systemUpdate.version": "Okkey {version}",
   "web.systemUpdate.notice": "Mise à jour disponible",
   "web.systemUpdate.noticeShort": "Maj",

@@ -2088,6 +2088,7 @@
   "extension.authCallback.errorMissingCode": "Ontbrekende code of staat in callback-URL.",
   "extension.authCallback.errorNoPending": "Geen lopende aanmelding in deze extensie. Begin opnieuw vanuit de pop-up.",
   "extension.authCallback.errorStateMismatch": "Status komt niet overeen — mogelijk CSRF. Start het inloggen opnieuw.",
+  "extension.devicePending.claimFailed": "De goedkeuring is ontvangen, maar dit apparaat kon de installatie niet afronden. Probeer het opnieuw of vraag opnieuw om goedkeuring.",
   "web.systemUpdate.version": "Okkey {version}",
   "web.systemUpdate.notice": "Update beschikbaar",
   "web.systemUpdate.noticeShort": "Up",

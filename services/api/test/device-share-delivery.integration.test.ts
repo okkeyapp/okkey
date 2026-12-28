@@ -696,3 +696,229 @@ test("integration: replacing one-time keys drops an unclaimed envelope", async (
   assert.equal(row?.share_delivery_envelope, null);
   assert.deepEqual(Uint8Array.from(row!.one_time_x25519_public!), new Uint8Array(32).fill(8));
 });
+
+async function approvalMarks(
+  storage: NonNullable<Awaited<ReturnType<typeof createIntegrationStorage>>>,
+  deviceId: string,
+) {
+  const rows = await storage.postgres.query<{
+    status: string;
+    approved_by: string | null;
+    approved_at: Date | string | null;
+    share_delivery_envelope: Buffer | null;
+  }>(
+    `
+      SELECT status, approved_by::text AS approved_by, approved_at, share_delivery_envelope
+      FROM devices
+      WHERE id = $1::bigint
+    `,
+    [deviceId],
+  );
+  return rows[0];
+}
+
+async function setupApprovedPending(
+  t: Parameters<typeof createIntegrationStorage>[0],
+  label: string,
+) {
+  const config = loadConfig();
+  const storage = await createIntegrationStorage(t, config);
+  if (!storage) {
+    return null;
+  }
+  await applyMigrations(storage);
+  const email = `share-delivery-${label}-${testEntityId()}@okkey.local`;
+  const deviceService = new DeviceService({
+    devices: storage.repositories.devices,
+    config,
+    users: storage.repositories.users,
+    log: createLoggerStub(),
+  });
+  const sessionService = new SessionService({
+    sessions: storage.repositories.sessions,
+    config,
+  });
+  const handler = createApiApp(config, createLoggerStub(), {
+    deviceService,
+    sessionService,
+  }).handler();
+  t.after(async () => {
+    try {
+      await cleanupUserData(storage, email);
+    } finally {
+      await storage.close();
+    }
+  });
+
+  const { userId } = await registerUser(storage, config, email);
+  const trustedRows = await storage.postgres.query<{ id: string }>(
+    `SELECT id FROM devices WHERE user_id = $1::bigint AND status = 'trusted'`,
+    [userId],
+  );
+  const trusted = trustedRows[0];
+  assert.ok(trusted);
+  const approver = await sessionService.createSession(userId);
+  await bindApprover(storage, sessionService, userId, approver.accessToken, trusted.id);
+  const pendingSession = await sessionService.createSession(userId);
+  const registered = await dispatch(
+    handler,
+    "POST",
+    "/devices/register",
+    pendingSession.accessToken,
+    registerBody({
+      fingerprint: fingerprint(label),
+      publicKey: `pending-${label}`,
+      shareByte: 6,
+      oneTime: true,
+    }),
+  );
+  assert.equal(registered.statusCode, 200);
+  const pendingId = String(registered.json.device_id);
+  const approved = await dispatch(
+    handler,
+    "POST",
+    `/devices/${pendingId}/approve`,
+    approver.accessToken,
+    { share_delivery_envelope: hybridEnvelope() },
+    { "x-device-id": trusted.id },
+  );
+  assert.equal(approved.statusCode, 200);
+  const marked = await approvalMarks(storage, pendingId);
+  assert.ok(marked?.approved_at);
+  assert.ok(marked?.approved_by);
+  assert.ok(marked?.share_delivery_envelope);
+
+  const expireEnvelope = async () => {
+    await storage.postgres.query(
+      `UPDATE devices SET share_delivery_expires_at = now() - interval '1 second' WHERE id = $1::bigint`,
+      [pendingId],
+    );
+  };
+  return {
+    storage,
+    handler,
+    userId,
+    trusted,
+    approver,
+    pendingSession,
+    pendingId,
+    expireEnvelope,
+  };
+}
+
+test("integration: reading an expired envelope makes the pending device approvable again", async (t) => {
+  const ctx = await setupApprovedPending(t, "c1");
+  if (!ctx) {
+    return;
+  }
+  await ctx.expireEnvelope();
+
+  const fetched = await dispatch(
+    ctx.handler,
+    "GET",
+    `/devices/${ctx.pendingId}/share-delivery`,
+    ctx.pendingSession.accessToken,
+  );
+  assert.equal(fetched.statusCode, 200);
+  assert.equal(fetched.json.share_delivery_envelope, null);
+
+  const row = await approvalMarks(ctx.storage, ctx.pendingId);
+  assert.equal(row?.status, "pending");
+  assert.equal(row?.share_delivery_envelope, null);
+  assert.equal(row?.approved_at, null);
+  assert.equal(row?.approved_by, null);
+
+  const listed = await dispatch(
+    ctx.handler,
+    "GET",
+    "/devices",
+    ctx.approver.accessToken,
+    undefined,
+    { "x-device-id": ctx.trusted.id },
+  );
+  const pending = (listed.json.pending as Array<Record<string, unknown>>).find(
+    (item) => item.device_id === ctx.pendingId,
+  );
+  assert.ok(pending);
+  assert.equal(pending.approved_at, null);
+});
+
+test("integration: listing devices clears an expired envelope and resets approval", async (t) => {
+  const ctx = await setupApprovedPending(t, "c2");
+  if (!ctx) {
+    return;
+  }
+  await ctx.expireEnvelope();
+
+  const listed = await dispatch(
+    ctx.handler,
+    "GET",
+    "/devices",
+    ctx.approver.accessToken,
+    undefined,
+    { "x-device-id": ctx.trusted.id },
+  );
+  assert.equal(listed.statusCode, 200);
+
+  const row = await approvalMarks(ctx.storage, ctx.pendingId);
+  assert.equal(row?.status, "pending");
+  assert.equal(row?.share_delivery_envelope, null);
+  assert.equal(row?.approved_at, null);
+  assert.equal(row?.approved_by, null);
+});
+
+test("integration: confirming an expired envelope resets approval on the pending device", async (t) => {
+  const ctx = await setupApprovedPending(t, "c3");
+  if (!ctx) {
+    return;
+  }
+  await ctx.expireEnvelope();
+
+  const confirmed = await dispatch(
+    ctx.handler,
+    "POST",
+    `/devices/${ctx.pendingId}/share-delivery/confirm`,
+    ctx.pendingSession.accessToken,
+    { device_share: hybridDeviceShareB64(9) },
+  );
+  assert.equal(confirmed.statusCode, 410);
+
+  const row = await approvalMarks(ctx.storage, ctx.pendingId);
+  assert.equal(row?.status, "pending");
+  assert.equal(row?.share_delivery_envelope, null);
+  assert.equal(row?.approved_at, null);
+  assert.equal(row?.approved_by, null);
+});
+
+test("integration: expiring an envelope does not reset approval of a trusted device", async (t) => {
+  const ctx = await setupApprovedPending(t, "c4");
+  if (!ctx) {
+    return;
+  }
+  await ctx.storage.postgres.query(
+    `
+      UPDATE devices
+      SET
+        approved_by = $2::bigint,
+        approved_at = now() - interval '1 day',
+        share_delivery_envelope = $3,
+        share_delivery_expires_at = now() - interval '1 second'
+      WHERE id = $1::bigint
+    `,
+    [ctx.trusted.id, ctx.userId, Buffer.from("stale-envelope")],
+  );
+  const before = await approvalMarks(ctx.storage, ctx.trusted.id);
+  assert.equal(before?.status, "trusted");
+  assert.ok(before?.approved_at);
+
+  await ctx.storage.repositories.devices.deleteExpiredShareDeliveries(
+    ctx.userId,
+    new Date().toISOString(),
+  );
+
+  const after = await approvalMarks(ctx.storage, ctx.trusted.id);
+  assert.equal(after?.status, "trusted");
+  assert.equal(after?.share_delivery_envelope, null);
+  assert.equal(after?.approved_by, ctx.userId);
+  assert.deepEqual(new Date(after!.approved_at as string), new Date(before!.approved_at as string));
+});
