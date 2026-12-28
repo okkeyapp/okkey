@@ -97,7 +97,7 @@ import {
 } from "../lib/autofillSaveUrls";
 import {
   applyPageLocaleAddressFormat,
-  captureLoginCredentials,
+  captureLoginCredentialsForOffer,
   classifyAutofillInput,
   suggestionFieldKindsForFocus,
   collectInputHints,
@@ -4131,7 +4131,9 @@ export default defineContentScript({
       const oauthProviderHint =
         snapshotOauth?.oauthProviderHint || (oauthDetected ? cues.providerHint : undefined);
       if (!password) {
-        const raw = captureLoginCredentials(scope) ?? (form ? captureLoginCredentials(document) : null);
+        const raw = captureLoginCredentialsForOffer(scope, {
+          fallbackRoot: form ? document : null,
+        });
         if (!raw && !oauthDetected) {
           return;
         }
@@ -4172,8 +4174,9 @@ export default defineContentScript({
       form: HTMLFormElement | null,
     ): { username: string; password: string; captureUrl: string } | null {
       const scope: ParentNode = form ?? document;
-      const raw =
-        captureLoginCredentials(scope) ?? (form ? captureLoginCredentials(document) : null);
+      const raw = captureLoginCredentialsForOffer(scope, {
+        fallbackRoot: form ? document : null,
+      });
       if (!raw) {
         return null;
       }

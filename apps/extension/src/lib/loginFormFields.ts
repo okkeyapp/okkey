@@ -13,11 +13,14 @@ import {
   isBackupOrRecoveryCodeField,
   queryAutofillInputs,
   resolveFocusedAutofillKind,
+  tokenizeHintText,
   type AutofillFieldKind,
   type AutofillInputHints,
 } from "./autofillFieldClassify.ts";
 import {
+  NON_OTP_CODE_HINT,
   OTP_HINT,
+  OTP_WEAK_TOKEN,
   SEGMENTED_OTP_MAX_FIELDS,
   SEGMENTED_OTP_MIN_FIELDS,
 } from "./autofillDictionaries.ts";
@@ -1345,6 +1348,138 @@ export function captureLoginCredentials(
     return null;
   }
   const username =
-    fields.username.map((el) => el.value?.trim() ?? "").find((value) => value.length > 0) ?? "";
+    fields.username
+      .filter((el) => !isOneTimeCodeUsernameCandidate(el))
+      .map((el) => el.value?.trim() ?? "")
+      .find((value) => value.length > 0) ?? "";
   return { username, password };
+}
+
+const OTP_CONFIRMATION_VALUE = /^\d{6,8}$/;
+
+/** Hint blob plus its tokenized form (`otp_attempt` → `otp attempt`) for keyword tests. */
+function hintBlobVariants(hints: AutofillInputHints): string[] {
+  const blob = attrBlob(hints);
+  return [blob, tokenizeHintText(blob)];
+}
+
+/**
+ * True when the field is a one-time code / PIN input (2FA, TOTP, SMS, verification code).
+ * Backup / recovery code fields are excluded (they never classify as OTP).
+ */
+export function isOneTimeCodeField(el: HTMLInputElement): boolean {
+  const hints = collectInputHints(el);
+  if (isBackupOrRecoveryCodeField(hints)) {
+    return false;
+  }
+  if (autocompleteIncludes(el, "one-time-code")) {
+    return true;
+  }
+  if (classifyLoginInput(hints) === "otp") {
+    return true;
+  }
+  return hintBlobVariants(hints).some((blob) => OTP_HINT.test(blob));
+}
+
+/**
+ * A field that must never supply the username of a save/update offer: an OTP-like field,
+ * or a 6-8 digit confirmation code coming from a field with weak code / PIN / token hints.
+ */
+function isOneTimeCodeUsernameCandidate(el: HTMLInputElement): boolean {
+  if (isOneTimeCodeField(el)) {
+    return true;
+  }
+  const value = el.value?.trim() ?? "";
+  if (!OTP_CONFIRMATION_VALUE.test(value)) {
+    return false;
+  }
+  const blob = attrBlob(collectInputHints(el));
+  return OTP_WEAK_TOKEN.test(tokenizeHintText(blob)) && !NON_OTP_CODE_HINT.test(blob);
+}
+
+/** URL path of a 2FA management page (`/-/profile/two_factor_auth`, `/settings/2fa`, `/mfa`, `/totp`). */
+export function isTwoFactorManagementUrl(url: string): boolean {
+  let path = url;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    /* treat the input as a bare path */
+  }
+  return /two[-_]?factor|(?<![a-z0-9])(?:2fa|mfa|totp)(?![a-z0-9])/i.test(path);
+}
+
+function rootPageUrl(root: ParentNode): string {
+  // Duck-typed: in unit tests the jsdom realm differs from the global Document.
+  const node = root as Node;
+  const doc = node.nodeType === 9 ? (root as Document) : (node.ownerDocument ?? null);
+  try {
+    return doc?.defaultView?.location?.href ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * True for a 2FA setup / confirmation / disable form: a current-password field with no
+ * new-password field and no real identifier, where the form carries an OTP / PIN field
+ * or the page is a 2FA management page. Such a form must never produce a save offer.
+ */
+export function isTwoFactorManagementForm(root: ParentNode, pageUrl?: string): boolean {
+  const fields = findLoginFields(root, { includeOpenShadow: false });
+  if (fields.password.length === 0) {
+    return false;
+  }
+  const hints = fields.password.map((el) => collectInputHints(el));
+  const hasNewPassword = fields.password.some((el, index) => {
+    if (autocompleteIncludes(el, "new-password")) {
+      return true;
+    }
+    const role = resolvePasswordFieldRole(hints[index]!, hints, {
+      passwordIndex: index,
+      passwordCount: fields.password.length,
+    });
+    return role === "new" || role === "confirm";
+  });
+  if (hasNewPassword) {
+    return false;
+  }
+  // A real identifier means a sign-in form (possibly with an inline OTP step).
+  if (fields.username.some((el) => !isOneTimeCodeUsernameCandidate(el))) {
+    return false;
+  }
+  if (isTwoFactorManagementUrl(pageUrl ?? rootPageUrl(root))) {
+    return true;
+  }
+  const inputs = Array.from(root.querySelectorAll("input")).filter(
+    (el): el is HTMLInputElement => el instanceof HTMLInputElement,
+  );
+  return (
+    fields.otp.length > 0 ||
+    fields.username.length > 0 ||
+    inputs.some((el) => el.type.toLowerCase() !== "password" && isOneTimeCodeField(el))
+  );
+}
+
+/**
+ * {@link captureLoginCredentials} for save/update offers: returns null for 2FA
+ * management forms. `fallbackRoot` (usually the document) is tried when `root`
+ * yields nothing and is not itself a 2FA management form.
+ */
+export function captureLoginCredentialsForOffer(
+  root: ParentNode,
+  options?: { pageUrl?: string; fallbackRoot?: ParentNode | null },
+): { username: string; password: string } | null {
+  const pageUrl = options?.pageUrl;
+  if (isTwoFactorManagementForm(root, pageUrl)) {
+    return null;
+  }
+  const raw = captureLoginCredentials(root);
+  if (raw) {
+    return raw;
+  }
+  const fallback = options?.fallbackRoot;
+  if (!fallback || isTwoFactorManagementForm(fallback, pageUrl)) {
+    return null;
+  }
+  return captureLoginCredentials(fallback);
 }
