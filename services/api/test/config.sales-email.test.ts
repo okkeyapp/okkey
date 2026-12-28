@@ -48,6 +48,7 @@ test("loadConfig uses hello@okkey.io without OKKEY_SALES_EMAIL outside test prel
     {
       NODE_ENV: "production",
       DEPLOY_ENV: "prod",
+      SESSION_SECRET: "test-session-secret-0123456789abcdef",
       OKKEY_SALES_EMAIL: "",
       CRYPTO_ALLOWED_PROFILE_VERSIONS: "2",
       CRYPTO_ROLLOUT_MODE: "strict",

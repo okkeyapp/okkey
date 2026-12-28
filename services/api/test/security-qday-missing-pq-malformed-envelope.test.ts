@@ -14,6 +14,12 @@ import {
   registerUser,
 } from "./two-factor-test-helpers.ts";
 
+// The strict lane runs with DEPLOY_ENV=prod, which requires a session secret of at
+// least 32 characters. Other lanes keep whatever the environment provides.
+if (process.env.DEPLOY_ENV === "prod" && (process.env.SESSION_SECRET ?? "").trim().length < 32) {
+  process.env.SESSION_SECRET = "test-session-secret-0123456789abcdef";
+}
+
 function errorChainCode(error: unknown): string | undefined {
   const seen = new Set<unknown>();
   let current: unknown = error;

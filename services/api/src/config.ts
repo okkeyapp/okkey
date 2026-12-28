@@ -563,6 +563,19 @@ export function resolveEmailLogoUrl(raw: string | undefined): string {
   return normalized;
 }
 
+const DEV_SESSION_SECRET = "dev-session-secret";
+const MIN_SESSION_SECRET_LENGTH = 32;
+
+/** Fail closed in production-like environments; never echoes the secret value. */
+function assertSessionSecretStrength(secret: string): void {
+  const trimmed = secret.trim();
+  if (trimmed.length < MIN_SESSION_SECRET_LENGTH || trimmed === DEV_SESSION_SECRET) {
+    throw new Error(
+      `SESSION_SECRET (JWT_SECRET is accepted as an alias) must be set to at least ${MIN_SESSION_SECRET_LENGTH} characters and must not be the development default in production. Generate one with: openssl rand -hex 32`,
+    );
+  }
+}
+
 export function loadConfig(): ApiConfig {
   loadEnvFile(".env");
   loadEnvFile(".env.local");
@@ -619,7 +632,10 @@ export function loadConfig(): ApiConfig {
   const cryptoRolloutState = parseCryptoRolloutState(process.env.CRYPTO_ROLLOUT_STATE);
   const cryptoRolloutStopWritePaths = parseCsvList(process.env.CRYPTO_ROLLOUT_STOP_WRITE_PATHS);
   const sessionSecret =
-    process.env.SESSION_SECRET ?? process.env.JWT_SECRET ?? "dev-session-secret";
+    process.env.SESSION_SECRET ?? process.env.JWT_SECRET ?? DEV_SESSION_SECRET;
+  if (nodeEnv === "production" || deployEnv === "prod") {
+    assertSessionSecretStrength(sessionSecret);
+  }
   return {
     nodeEnv,
     deployEnv,
@@ -767,8 +783,9 @@ export function loadConfig(): ApiConfig {
       10,
     ),
     allowHeaderUserIdAuth:
-      nodeEnv !== "production" ||
-      parseBoolean(process.env.ALLOW_HEADER_USER_ID_AUTH, false),
+      deployEnv !== "prod" &&
+      (nodeEnv !== "production" ||
+        parseBoolean(process.env.ALLOW_HEADER_USER_ID_AUTH, false)),
     enterpriseModulesEnv,
     enterpriseModulesRequested,
     enterpriseModulesUnknownTokens: enterpriseModulesUnknown,

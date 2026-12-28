@@ -30,6 +30,7 @@ test("loadConfig defaults crypto policy by deploy environment", () => {
   withEnv(
     {
       DEPLOY_ENV: "prod",
+      SESSION_SECRET: "test-session-secret-0123456789abcdef",
       // Empty string: use policy-matrix defaults without letting `.env` repopulate after delete.
       CRYPTO_ALLOWED_PROFILE_VERSIONS: "",
       CRYPTO_ROLLOUT_MODE: "",
@@ -166,6 +167,7 @@ test("loadConfig accepts explicit strict rollout mode in prod", () => {
   withEnv(
     {
       DEPLOY_ENV: "prod",
+      SESSION_SECRET: "test-session-secret-0123456789abcdef",
       CRYPTO_ROLLOUT_MODE: "strict",
       CRYPTO_ALLOWED_PROFILE_VERSIONS: "",
     },

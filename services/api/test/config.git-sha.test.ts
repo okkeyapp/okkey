@@ -40,6 +40,8 @@ function configEnv(extra: Record<string, string | undefined> = {}): Record<strin
   return {
     NODE_ENV: "test",
     DEPLOY_ENV: "dev",
+    // NODE_ENV=production cases require a session secret of at least 32 characters.
+    SESSION_SECRET: "test-session-secret-0123456789abcdef",
     OKKEY_SALES_EMAIL: process.env.OKKEY_SALES_EMAIL || "sales@okkey.test",
     OKKEY_GIT_SHA: undefined,
     OKKEY_ENTERPRISE_GIT_SHA: undefined,
