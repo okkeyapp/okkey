@@ -502,7 +502,18 @@ export type FillLoginFormOptions = Pick<AutofillFillTargetOptions, "onlyEmpty" |
      * current-password role fields — never into new/confirm generator fields.
      */
     currentPasswordOnly?: boolean;
+    /**
+     * Explicit user selection of a saved login: overwrite already-filled username and
+     * password target fields. OTP, confirm/new-password and non-visible fields keep
+     * their usual skip rules.
+     */
+    overwriteLoginFields?: boolean;
   };
+
+/** Options used for the username/password target checks (ignores onlyEmpty when overwriting). */
+function loginTargetOptions(options?: FillLoginFormOptions): FillLoginFormOptions | undefined {
+  return options?.overwriteLoginFields ? { ...options, onlyEmpty: false } : options;
+}
 
 /**
  * Fill scope for the focused field: open shadow root (same tree the detector used),
@@ -571,7 +582,7 @@ function mayFillLoginTarget(
   ) {
     return false;
   }
-  if (isAutofillTargetElement(el, kind, options)) {
+  if (isAutofillTargetElement(el, kind, loginTargetOptions(options))) {
     return true;
   }
   // Open-shadow / focus races: keep filling the focused ref and its same-tree siblings.
@@ -700,7 +711,7 @@ export function fillLoginForm(
   }
   if (payload.username) {
     for (const el of pickLoginIdentifierFields(fields.username)) {
-      if (shouldSkipNonEmptyField(el, options)) {
+      if (shouldSkipNonEmptyField(el, loginTargetOptions(options))) {
         continue;
       }
       if (!mayFillLoginTarget(el, "username", options)) {
@@ -752,7 +763,7 @@ export function fillLoginForm(
           continue;
         }
       }
-      if (shouldSkipNonEmptyField(el, options)) {
+      if (shouldSkipNonEmptyField(el, loginTargetOptions(options))) {
         continue;
       }
       if (!mayFillLoginTarget(el, "password", options)) {

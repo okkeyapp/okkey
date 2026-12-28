@@ -2255,7 +2255,7 @@ export default defineContentScript({
             (key
               ? cachedSuggestions.find((s) => (s.suggestionKey || s.itemId) === key)
               : undefined) ?? cachedSuggestions.find((s) => s.itemId === row.dataset.item);
-          void applyFillForItem(row.dataset.item, match?.fillOverrides).then(() => {
+          void applyFillForItem(row.dataset.item, match?.fillOverrides, { explicitSelection: true }).then(() => {
             listOpen = false;
             listOffersUsernameGenerator = false;
             overlayMode = "hidden";
@@ -3600,7 +3600,7 @@ export default defineContentScript({
     async function applyFillForItem(
       itemId: string,
       fillOverrides?: Record<string, string>,
-      options?: { requireVisibleTarget?: boolean },
+      options?: { requireVisibleTarget?: boolean; explicitSelection?: boolean },
     ): Promise<void> {
       // Capture before await — blur / overlay paint must not drop the open-shadow ref.
       const deepFocused = deepActiveElement();
@@ -3639,7 +3639,8 @@ export default defineContentScript({
       overlayMode = "hidden";
       // Keep toggle on the filled field (do not hideOverlay).
       void paintOverlay({ showToggleOnly: true });
-      // Focused field always overwrites; other form fields only when empty.
+      // Focused field always overwrites. Explicit user selection also overwrites prefilled
+      // login/password targets; automatic continuations fill other fields only when empty.
       // Open shadow: fill inside the same shadow root the detector used (not light-DOM query).
       const fillRoot = resolveAutofillFillRoot(fillTarget, document);
       const passwordHints =
@@ -3655,6 +3656,7 @@ export default defineContentScript({
         forceFill: fillTarget,
         // Fill response already passed loginItemMatchesTab(frame pageUrl).
         credentialMatchedToFrameOrigin: true as const,
+        ...(options?.explicitSelection ? { overwriteLoginFields: true as const } : {}),
         ...(currentPasswordOnly ? { currentPasswordOnly: true as const } : {}),
       };
       const isLogin = !result.fill.categoryId || result.fill.categoryId === "login";
@@ -4462,7 +4464,7 @@ export default defineContentScript({
         if (typeof itemId === "string" && itemId) {
           // Return a Promise so MV3 keeps the channel open until fill finishes
           // (avoids "async response… channel closed" when sender awaits sendMessage).
-          return applyFillForItem(itemId).then(() => ({ ok: true as const }));
+          return applyFillForItem(itemId, undefined, { explicitSelection: true }).then(() => ({ ok: true as const }));
         }
         return Promise.resolve({ ok: false as const });
       }
