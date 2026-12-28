@@ -28,6 +28,17 @@ import {
   subscribeMessageListener,
 } from "../lib/autofillSaveOfferRefresh";
 import {
+  buildSaveConfirmRequest,
+  buildSaveFormQuery,
+  createSavePromptModeState,
+  hasSavePromptModeSwitch,
+  switchSavePromptMode,
+  type SavePromptExistingRecord,
+  type SavePromptMode,
+  type SavePromptModeDraft,
+  type SavePromptModeState,
+} from "../lib/autofillSavePromptMode";
+import {
   detectOauthFromControl,
   detectOauthSignInCues,
   isOauthIdpHost,
@@ -150,7 +161,7 @@ type OverlayMode =
   | "password-generator"
   | "username-generator";
 
-type SavePromptKind = "create" | "update";
+type SavePromptKind = SavePromptMode;
 
 /** Credentials + capture-time URLs for the save-login prompt (survives redirects). */
 type PendingSaveCreds = {
@@ -213,6 +224,10 @@ function overlayStrings(locale: WebLocale) {
     ),
     saveConfirm: msg(locale, "extension.autofill.saveConfirm", "Save"),
     updateConfirm: msg(locale, "extension.autofill.updateConfirm", "Update"),
+    modeAddNew: msg(locale, "extension.autofill.modeAddNew", "Add new"),
+    modeUpdate: msg(locale, "extension.autofill.modeUpdate", "Update"),
+    modeAria: msg(locale, "extension.autofill.modeAria", "Save mode"),
+    modeExistingLogin: msg(locale, "extension.autofill.modeExistingLogin", "Existing login"),
     saveCancel: msg(locale, "extension.autofill.saveCancel", "Cancel"),
     closeAria: msg(locale, "extension.autofill.closeAria", "Close"),
     updateFieldsTemplate: msg(locale, "extension.autofill.updateFields", "Update: {fields}"),
@@ -353,7 +368,13 @@ export default defineContentScript({
     const unlockRefreshGuard = createSaveOfferRefreshGuard();
     let pendingUpdateItemId: string | null = null;
     let pendingUpdateChangedFields: AutofillUpdateFieldKey[] = [];
+    /** Selected save mode ("create" = new login, "update" = overwrite the existing match). */
     let savePromptKind: SavePromptKind = "create";
+    /** Existing matched login (title / username) shown in "update" mode; set with pendingUpdateItemId. */
+    let saveExistingTitle = "";
+    let saveExistingUsername = "";
+    /** Per-mode drafts kept while the user switches between "Add new" and "Update". */
+    let saveModeDrafts: SavePromptModeState["drafts"] = {};
     /** True while Save/Update footer CTA awaits async commit (blocks double-submit). */
     let saveConfirmBusy = false;
     /**
@@ -1358,6 +1379,43 @@ export default defineContentScript({
             border: 0;
             margin: 0;
           }
+          [data-save-mode-host] {
+            display: contents;
+          }
+          .mode-switch {
+            display: flex;
+            gap: 2px;
+            padding: 2px;
+            border-radius: 8px;
+            background: hsl(var(--ok-row-muted));
+            box-sizing: border-box;
+          }
+          .panel-save-form .mode-switch {
+            margin: 0 16px 12px;
+          }
+          button.mode-btn {
+            flex: 1 1 0;
+            min-width: 0;
+            height: 28px;
+            padding: 0 8px;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            color: hsl(var(--ok-muted));
+            font: inherit;
+            font-size: 14px;
+            font-weight: 500;
+            line-height: 20px;
+            cursor: pointer;
+          }
+          button.mode-btn[data-state="on"] {
+            background: hsl(var(--ok-bg));
+            color: hsl(var(--ok-fg));
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+          }
+          .panel-save-form [data-save-path] .update-target {
+            padding-bottom: 0;
+          }
           .update-fields {
             display: block;
             width: 100%;
@@ -1934,9 +1992,46 @@ export default defineContentScript({
       }
     }
 
+    function currentSaveModeState(): SavePromptModeState {
+      return {
+        mode: savePromptKind,
+        existing: pendingUpdateItemId
+          ? {
+              itemId: pendingUpdateItemId,
+              title: saveExistingTitle,
+              ...(saveExistingUsername ? { username: saveExistingUsername } : {}),
+            }
+          : null,
+        changedFields: pendingUpdateChangedFields,
+        drafts: saveModeDrafts,
+      };
+    }
+
+    /** "Add new" / "Update" switch; only rendered when an existing login matched. */
+    function saveModeSwitchHtml(): string {
+      if (!hasSavePromptModeSwitch(currentSaveModeState())) {
+        return "";
+      }
+      const option = (mode: SavePromptMode, label: string): string => {
+        const selected = savePromptKind === mode;
+        return `<button type="button" role="radio" class="mode-btn" data-save-mode="${mode}" aria-checked="${selected ? "true" : "false"}" data-state="${selected ? "on" : "off"}">${escapeHtml(label)}</button>`;
+      };
+      return `<div class="mode-switch" role="radiogroup" aria-label="${escapeHtml(strings.modeAria)}">${option("create", strings.modeAddNew)}${option("update", strings.modeUpdate)}</div>`;
+    }
+
+    function saveExistingTargetText(): string {
+      const title = saveExistingTitle || domainTitle();
+      return saveExistingUsername
+        ? `${strings.modeExistingLogin}: ${title} (${saveExistingUsername})`
+        : `${strings.modeExistingLogin}: ${title}`;
+    }
+
     function savePathSecondaryHtml(isUpdate: boolean, formMode = false): string {
       if (isUpdate) {
-        const fields = `<span class="update-fields">${escapeHtml(
+        const target = formMode
+          ? `<span class="update-fields update-target">${escapeHtml(truncateWithEllipsis(saveExistingTargetText(), 64))}</span>`
+          : "";
+        const fields = `${target}<span class="update-fields">${escapeHtml(
           formatUpdateFieldsLine(
             pendingUpdateChangedFields.length > 0
               ? pendingUpdateChangedFields
@@ -1992,6 +2087,7 @@ export default defineContentScript({
               <img src="${escapeHtml(overlayIconUrl("lucide-x"))}" alt="" />
             </button>
           </div>
+          <div data-save-mode-host>${saveModeSwitchHtml()}</div>
           <div class="save-form-body" data-key-form-root></div>
           <div class="save-actions">
             ${saveCancelCtaHtml()}
@@ -2001,10 +2097,13 @@ export default defineContentScript({
         </div>`;
       }
       const secondaryBlock = savePathSecondaryHtml(isUpdate, false);
-      const title = saveTitleDraft || domainTitle();
+      // Update mode previews the existing record that would be overwritten.
+      const title = isUpdate
+        ? saveExistingTitle || domainTitle()
+        : saveTitleDraft || domainTitle();
       const preview = previewRowHtml({
         title,
-        username: pendingSave?.username ?? "",
+        username: isUpdate ? saveExistingUsername : (pendingSave?.username ?? ""),
         iconUrl: saveIconUrl,
         iconPending: saveIconLoading && !saveIconUrl,
       });
@@ -2026,6 +2125,7 @@ export default defineContentScript({
             <img src="${escapeHtml(overlayIconUrl("lucide-x"))}" alt="" />
           </button>
         </div>
+        <div data-save-mode-host>${saveModeSwitchHtml()}</div>
         ${bodyMarkup}
         <div class="save-card">
           ${preview}
@@ -2230,6 +2330,11 @@ export default defineContentScript({
               await confirmSave();
             }
           });
+          return;
+        }
+        const modeBtn = target.closest("[data-save-mode]");
+        if (modeBtn instanceof HTMLElement) {
+          onSaveModeSelected(modeBtn.dataset.saveMode);
           return;
         }
         if (target.closest("[data-open-key-form]")) {
@@ -2503,15 +2608,13 @@ export default defineContentScript({
         return null;
       }
       return {
-        kind: savePromptKind,
-        title: saveTitleDraft || domainTitleFromCapture(pendingSave.captureUrl),
-        username: pendingSave.username,
-        password: pendingSave.password,
-        websiteUrl: pendingSave.websiteUrl,
-        ...(savePromptKind === "create" && saveVaultId ? { vaultId: saveVaultId } : {}),
-        ...(savePromptKind === "update" && pendingUpdateItemId
-          ? { itemId: pendingUpdateItemId }
-          : {}),
+        ...buildSaveFormQuery(currentSaveModeState(), {
+          title: saveTitleDraft || domainTitleFromCapture(pendingSave.captureUrl),
+          username: pendingSave.username,
+          password: pendingSave.password,
+          websiteUrl: pendingSave.websiteUrl,
+          vaultId: saveVaultId || undefined,
+        }),
         ...(pendingSave.linkedAccountItemId
           ? { linkedAccountItemId: pendingSave.linkedAccountItemId }
           : {}),
@@ -2536,7 +2639,7 @@ export default defineContentScript({
       try {
         const response = await browser.runtime.sendMessage({
           type: AUTOFILL_MSG.loginLinkTargets,
-          excludeItemId: pendingUpdateItemId || undefined,
+          excludeItemId: (savePromptKind === "update" && pendingUpdateItemId) || undefined,
         });
         if (response?.status === "ok" && Array.isArray(response.targets)) {
           saveLoginLinkTargets = response.targets as AutofillLoginLinkTarget[];
@@ -2621,7 +2724,45 @@ export default defineContentScript({
       if (pathEl instanceof HTMLElement) {
         pathEl.innerHTML = savePathSecondaryHtml(savePromptKind === "update", true);
       }
+      // Keep header / switch / footer CTA in sync with the selected mode (React form stays mounted).
+      const isUpdate = savePromptKind === "update";
+      const titleEl = root.querySelector(".panel-save-form .save-title");
+      if (titleEl instanceof HTMLElement) {
+        titleEl.textContent = isUpdate ? strings.updateTitle : strings.saveTitle;
+      }
+      const confirmLabel = root.querySelector(".save-actions [data-save-confirm] > span");
+      if (confirmLabel instanceof HTMLElement) {
+        confirmLabel.textContent = isUpdate ? strings.updateConfirm : strings.saveConfirm;
+      }
+      const modeHost = root.querySelector("[data-save-mode-host]");
+      if (modeHost instanceof HTMLElement) {
+        modeHost.innerHTML = saveModeSwitchHtml();
+      }
       syncFormVaultMenuPortal(root);
+    }
+
+    function onSaveModeSelected(raw: string | undefined): void {
+      if (saveConfirmBusy || (raw !== "create" && raw !== "update")) {
+        return;
+      }
+      const draft: SavePromptModeDraft = { title: saveTitleDraft, vaultId: saveVaultId };
+      const step = switchSavePromptMode(currentSaveModeState(), raw, draft);
+      if (step.state.mode === savePromptKind) {
+        return;
+      }
+      savePromptKind = step.state.mode;
+      saveModeDrafts = step.state.drafts;
+      if (step.restored.title !== undefined) {
+        saveTitleDraft = step.restored.title;
+      }
+      if (step.restored.vaultId) {
+        saveVaultId = step.restored.vaultId;
+      }
+      vaultMenuOpen = false;
+      if (overlayMode === "save-form") {
+        getSavePromptKeyFormHandle()?.switchKind(savePromptKind);
+      }
+      void paintOverlay();
     }
 
     function mountSaveKeyFormIntoPanel(root: ShadowRoot): void {
@@ -2633,6 +2774,7 @@ export default defineContentScript({
       const portalEl = root.querySelector("[data-key-form-portal]");
       mountSavePromptKeyForm(mountEl, {
         query,
+        existingItemId: pendingUpdateItemId ?? undefined,
         locale: overlayLocale,
         iconUrl: saveIconUrl,
         getVaultId: () => saveVaultId || query.vaultId,
@@ -3250,9 +3392,10 @@ export default defineContentScript({
       creds: PendingSaveCreds,
       locked: boolean,
       opts?: {
-        kind?: SavePromptKind;
-        itemId?: string;
-        title?: string;
+        /** Existing matched login (update offer); enables the "Add new" / "Update" switch. */
+        existing?: SavePromptExistingRecord;
+        /** Keep this mode instead of the default (e.g. re-showing after a locked save). */
+        mode?: SavePromptKind;
         iconUrl?: string;
         changedFields?: AutofillUpdateFieldKey[];
       },
@@ -3261,16 +3404,22 @@ export default defineContentScript({
       // Persist whenever the prompt is shown so a reload right after still restores it.
       void persistPendingSaveOffer(creds);
       lastSaveOfferKey = pendingOfferKey(creds);
-      savePromptKind = opts?.kind ?? "create";
-      pendingUpdateItemId = savePromptKind === "update" ? opts?.itemId ?? null : null;
-      pendingUpdateChangedFields =
-        savePromptKind === "update" ? opts?.changedFields ?? [] : [];
+      const existing = opts?.existing ?? null;
+      const modeState = createSavePromptModeState({
+        existing,
+        changedFields: opts?.changedFields,
+        username: creds.username,
+      });
+      savePromptKind = existing && opts?.mode ? opts.mode : modeState.mode;
+      pendingUpdateItemId = existing?.itemId ?? null;
+      saveExistingTitle = existing?.title ?? "";
+      saveExistingUsername = existing?.username ?? "";
+      pendingUpdateChangedFields = opts?.changedFields ?? [];
+      saveModeDrafts = {};
       listOpen = false;
       closeSaveKeyForm();
       vaultMenuOpen = false;
-      if (opts?.title) {
-        saveTitleDraft = opts.title;
-      } else if (!saveTitleDraft) {
+      if (!saveTitleDraft) {
         saveTitleDraft = domainTitleFromCapture(creds.captureUrl);
       }
       if (opts?.iconUrl) {
@@ -3283,7 +3432,8 @@ export default defineContentScript({
       }
       overlayMode = locked ? "unlock-save" : "save";
       void paintOverlay();
-      if (!locked && savePromptKind === "create") {
+      // Vault list is needed in "create" mode, including after switching from "update".
+      if (!locked) {
         void hydrateSaveContext();
       }
       if (
@@ -3758,18 +3908,19 @@ export default defineContentScript({
       try {
         result = (await browser.runtime.sendMessage({
           type: AUTOFILL_MSG.save,
-          // Always the capture-time URLs — never the post-login redirect location.
-          pageUrl: creds.captureUrl,
-          websiteUrl: creds.websiteUrl,
-          title,
-          username: creds.username,
-          password: creds.password,
-          vaultId: savePromptKind === "create" ? saveVaultId || undefined : undefined,
-          itemId: savePromptKind === "update" ? pendingUpdateItemId || undefined : undefined,
-          ...(creds.linkedAccountItemId
-            ? { linkedAccountItemId: creds.linkedAccountItemId }
-            : {}),
-          ...(creds.oauthDetected ? { oauthDetected: true } : {}),
+          ...buildSaveConfirmRequest(currentSaveModeState(), {
+            // Always the capture-time URLs — never the post-login redirect location.
+            pageUrl: creds.captureUrl,
+            websiteUrl: creds.websiteUrl,
+            title,
+            username: creds.username,
+            password: creds.password,
+            vaultId: saveVaultId || undefined,
+            ...(creds.linkedAccountItemId
+              ? { linkedAccountItemId: creds.linkedAccountItemId }
+              : {}),
+            ...(creds.oauthDetected ? { oauthDetected: true } : {}),
+          }),
         })) as AutofillSaveResponse;
       } catch (err: unknown) {
         console.error("[okkey] autofill save failed", err);
@@ -3777,9 +3928,10 @@ export default defineContentScript({
       }
       if (result.status === "locked") {
         showSavePrompt(creds, true, {
-          kind: savePromptKind,
-          itemId: pendingUpdateItemId || undefined,
-          title: saveTitleDraft,
+          mode: savePromptKind,
+          existing: pendingUpdateItemId
+            ? currentSaveModeState().existing ?? undefined
+            : undefined,
           iconUrl: saveIconUrl,
           changedFields: pendingUpdateChangedFields,
         });
@@ -3884,7 +4036,7 @@ export default defineContentScript({
       }
       if (response.status === "locked") {
         // Kind (save vs update) is resolved after unlock when secrets are available.
-        showSavePrompt(creds, true, { kind: "create" });
+        showSavePrompt(creds, true);
         return;
       }
       if (shouldClearPendingAfterSaveOffer(response.status)) {
@@ -3901,15 +4053,17 @@ export default defineContentScript({
       }
       if (response.status === "update") {
         showSavePrompt(creds, false, {
-          kind: "update",
-          itemId: response.itemId,
-          title: response.title,
+          existing: {
+            itemId: response.itemId,
+            title: response.title,
+            ...(response.username ? { username: response.username } : {}),
+          },
           iconUrl: response.iconUrl,
           changedFields: response.changedFields,
         });
         return;
       }
-      showSavePrompt(creds, false, { kind: "create" });
+      showSavePrompt(creds, false);
     }
 
     function resolveSaveOfferFormType(form: HTMLFormElement | null): AutofillFormType {

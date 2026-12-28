@@ -132,6 +132,8 @@ export type AutofillSaveOfferResponse =
       itemId: string;
       title: string;
       iconUrl?: string;
+      /** Saved username of the existing record (shown to disambiguate accounts). */
+      username?: string;
       /** Labels of fields that will actually change (login / password / url). */
       changedFields: AutofillUpdateFieldKey[];
     };
@@ -208,6 +210,11 @@ export type AutofillSaveMessage = {
   vaultId?: string;
   /** When set, update this existing login instead of creating a new one. */
   itemId?: string;
+  /**
+   * Explicit opt-in to create a new login even when the site already has a saved one.
+   * Ignored when `itemId` is set.
+   */
+  forceCreate?: boolean;
   /** Optional "Sign in with" login item id stored in encrypted plaintext. */
   linkedAccountItemId?: string;
   /** Allow create/update without a password when OAuth was detected. */

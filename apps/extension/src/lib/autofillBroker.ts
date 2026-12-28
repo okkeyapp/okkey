@@ -35,6 +35,7 @@ import {
 } from "./linkedAccountSave";
 
 import { createCoreClient, isUnauthorizedApiError } from "./api";
+import { isDuplicateSaveBlocked } from "./autofillSavePromptMode";
 import {
   extensionMayRequestServerFavicon,
   fetchClientOriginFavicon,
@@ -1160,10 +1161,12 @@ export async function handleAutofillSaveOffer(input: {
     websiteUrl: input.websiteUrl,
     pageUrl: input.pageUrl,
   });
+  const existingUsername = extractLoginAutofillSecrets(target)?.username?.trim();
   return {
     status: "update",
     itemId: target.itemId,
     title: target.title || target.itemId,
+    ...(existingUsername ? { username: existingUsername } : {}),
     changedFields,
     ...(iconUrl ? { iconUrl } : {}),
   };
@@ -1231,6 +1234,8 @@ export async function handleAutofillSave(input: {
   password: string;
   vaultId?: string;
   itemId?: string;
+  /** Explicit opt-in: create a separate login even if the site already has one. */
+  forceCreate?: boolean;
   linkedAccountItemId?: string;
   oauthDetected?: boolean;
 }): Promise<AutofillSaveResponse> {
@@ -1266,9 +1271,9 @@ export async function handleAutofillSave(input: {
     return { status: "error", message: "PASSWORD_REQUIRED" };
   }
 
-  if (!input.itemId) {
+  if (!input.itemId && !input.forceCreate) {
     const existing = await matchingLoginItems(session.user_id, input.pageUrl);
-    if (existing.length > 0) {
+    if (isDuplicateSaveBlocked({ ...input, existingCount: existing.length })) {
       return { status: "exists" };
     }
   }

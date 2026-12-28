@@ -58,10 +58,23 @@ export type SavePromptKeyFormQuery = {
 
 export type SavePromptKeyFormHandle = {
   submit: () => Promise<boolean>;
+  /** Switch between "create" and "update" while keeping each mode's edited data. */
+  switchKind: (next: "create" | "update") => void;
+};
+
+/** Edited form state kept per mode so switching back and forth loses nothing. */
+type KeyFormModeSnapshot = {
+  baseItem: ItemPlaintextV2;
+  recordName: string;
+  sections: KeyFormEditorSection[];
+  linkedAccountItemId: string;
+  loginLinkTargets: AutofillLoginLinkTarget[];
 };
 
 export type SavePromptKeyFormProps = {
   query: SavePromptKeyFormQuery;
+  /** Existing login targeted by "update" mode (needed when the form starts in "create"). */
+  existingItemId?: string;
   /** Extension UI locale from chrome.storage (not navigator.language). */
   locale: WebLocale;
   /** Site / stored favicon preview (same source as the compact save card). */
@@ -157,6 +170,7 @@ export const SavePromptKeyForm = forwardRef<SavePromptKeyFormHandle, SavePromptK
   function SavePromptKeyForm(
     {
       query,
+      existingItemId,
       locale,
       iconUrl,
       getVaultId,
@@ -202,24 +216,42 @@ export const SavePromptKeyForm = forwardRef<SavePromptKeyFormHandle, SavePromptK
       setPreviewIconUrl(iconUrl);
     }, [iconUrl]);
 
-    useEffect(() => {
-      let cancelled = false;
-      setLoading(true);
-      setError(null);
-      void (async () => {
+    const draftsRef = useRef<Partial<Record<"create" | "update", KeyFormModeSnapshot>>>({});
+    const loadSeqRef = useRef(0);
+    const latestRef = useRef({
+      kind,
+      baseItem,
+      recordName,
+      sections,
+      linkedAccountItemId,
+      loginLinkTargets,
+    });
+    latestRef.current = {
+      kind,
+      baseItem,
+      recordName,
+      sections,
+      linkedAccountItemId,
+      loginLinkTargets,
+    };
+
+    const loadDraft = useCallback(
+      async (targetKind: "create" | "update", seq: number): Promise<void> => {
+        setLoading(true);
+        setError(null);
         try {
           const response = await browser.runtime.sendMessage({
             type: AUTOFILL_MSG.saveFormDraft,
-            kind: query.kind,
+            kind: targetKind,
             title: query.title,
             username: query.username,
             password: query.password,
             websiteUrl: query.websiteUrl,
-            vaultId: query.vaultId,
-            itemId: query.itemId,
+            vaultId: targetKind === "create" ? getVaultId?.() || query.vaultId : undefined,
+            itemId: targetKind === "update" ? (existingItemId ?? query.itemId) : undefined,
             linkedAccountItemId: query.linkedAccountItemId,
           });
-          if (cancelled) {
+          if (seq !== loadSeqRef.current) {
             return;
           }
           if (!response || response.status !== "ok") {
@@ -261,16 +293,60 @@ export const SavePromptKeyForm = forwardRef<SavePromptKeyFormHandle, SavePromptK
           setLoginLinkTargets(targets);
           setLoading(false);
         } catch {
-          if (!cancelled) {
+          if (seq === loadSeqRef.current) {
             setError(t(locale, "extension.autofill.saveFormError"));
             setLoading(false);
           }
         }
-      })();
+      },
+      [existingItemId, getVaultId, keyFormMessages, locale, onLocked, query],
+    );
+
+    useEffect(() => {
+      draftsRef.current = {};
+      const seq = ++loadSeqRef.current;
+      void loadDraft(query.kind, seq);
       return () => {
-        cancelled = true;
+        loadSeqRef.current += 1;
       };
-    }, [keyFormMessages, locale, onLocked, query]);
+      // Reload only when the query itself changes, not when callbacks are recreated.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [query]);
+
+    const switchKind = useCallback(
+      (next: "create" | "update") => {
+        const cur = latestRef.current;
+        if (next === cur.kind) {
+          return;
+        }
+        if (cur.baseItem && cur.sections) {
+          draftsRef.current[cur.kind] = {
+            baseItem: cur.baseItem,
+            recordName: cur.recordName,
+            sections: cur.sections,
+            linkedAccountItemId: cur.linkedAccountItemId,
+            loginLinkTargets: cur.loginLinkTargets,
+          };
+        }
+        const seq = ++loadSeqRef.current;
+        setKind(next);
+        const saved = draftsRef.current[next];
+        if (saved) {
+          setBaseItem(saved.baseItem);
+          setRecordName(saved.recordName);
+          setSections(saved.sections);
+          setLinkedAccountItemId(saved.linkedAccountItemId);
+          setLoginLinkTargets(saved.loginLinkTargets);
+          setError(null);
+          setLoading(false);
+          return;
+        }
+        setBaseItem(null);
+        setSections(null);
+        void loadDraft(next, seq);
+      },
+      [loadDraft],
+    );
 
     const refreshFaviconFromUrls = useCallback(async (urls: readonly string[]) => {
       const websiteUrl = urls[0] || query.websiteUrl;
@@ -398,7 +474,7 @@ export const SavePromptKeyForm = forwardRef<SavePromptKeyFormHandle, SavePromptK
       sections,
     ]);
 
-    useImperativeHandle(ref, () => ({ submit }), [submit]);
+    useImperativeHandle(ref, () => ({ submit, switchKind }), [submit, switchKind]);
 
     useLayoutEffect(() => {
       applySaveChromeShadows(scrollAreaRef.current, scrollEdges);

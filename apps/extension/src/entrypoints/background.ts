@@ -248,6 +248,7 @@ export default defineBackground(() => {
         password: message.password,
         vaultId: message.vaultId,
         itemId: message.itemId,
+        forceCreate: message.forceCreate,
         linkedAccountItemId: message.linkedAccountItemId,
         oauthDetected: message.oauthDetected,
       });
