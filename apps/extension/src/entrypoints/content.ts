@@ -45,6 +45,11 @@ import {
   isOauthSignInControl,
 } from "../lib/oauthLoginDetect";
 import {
+  recallTwoStepLogin,
+  rememberTwoStepLogin,
+  withRememberedLogin,
+} from "../lib/twoStepLoginMemory";
+import {
   preselectLinkedAccountItemId,
   shouldLoadLoginLinkTargets,
 } from "../lib/linkedAccountSave";
@@ -69,6 +74,7 @@ import {
   detectFormTypeForInput,
   detectFormTypeForRoot,
   isAuthCredentialSubmitControl,
+  isIdentifierStepNextControl,
   isCurrentPasswordField,
   isSaveOfferFormType,
   isUsernameGeneratorField,
@@ -104,6 +110,7 @@ import {
   applyPageLocaleAddressFormat,
   captureCredentialsForScopeOffer,
   captureLoginCredentialsForOffer,
+  captureUsernameOnlyStep,
   classifyAutofillInput,
   suggestionFieldKindsForFocus,
   collectInputHints,
@@ -3529,7 +3536,7 @@ export default defineContentScript({
     ): PendingSaveCreds | null {
       // Cheap timestamp gate — do not stage autofilled logins (register handled below).
       const filledByOkkey = wasFilledByOkkey();
-      const cues = detectOauthSignInCues(document);
+      const cues = detectOauthSignInCues(document, location.hostname);
       const oauthDetected = Boolean(snapshot.oauthDetected) || cues.detected;
       const oauthProviderHint =
         snapshot.oauthProviderHint || (oauthDetected ? cues.providerHint : undefined);
@@ -4161,7 +4168,7 @@ export default defineContentScript({
         | { oauthDetected?: boolean; oauthProviderHint?: string }
         | null
         | undefined;
-      const cues = detectOauthSignInCues(document);
+      const cues = detectOauthSignInCues(document, location.hostname);
       const oauthDetected = Boolean(snapshotOauth?.oauthDetected) || cues.detected;
       const oauthProviderHint =
         snapshotOauth?.oauthProviderHint || (oauthDetected ? cues.providerHint : undefined);
@@ -4173,8 +4180,12 @@ export default defineContentScript({
           return;
         }
         if (raw) {
-          username = raw.username;
-          password = raw.password;
+          const withLogin = withRememberedLogin(
+            raw,
+            recallTwoStepLogin(safeSessionStorage(), { origin: location.origin }),
+          );
+          username = withLogin.username;
+          password = withLogin.password;
         }
       }
       // Prefer offering on explicit login/register; unknown still offers when creds exist.
@@ -4207,6 +4218,27 @@ export default defineContentScript({
      * Snapshot username/password + form URL during capture phase (before page handlers /
      * redirects run). Same timing as the demoqa register fix.
      */
+    function safeSessionStorage(): Storage | null {
+      try {
+        return window.sessionStorage;
+      } catch {
+        return null;
+      }
+    }
+
+    /** Username-only first step of a two-step login: remember the login (never a password). */
+    function rememberUsernameOnlyStep(form: HTMLFormElement | null): void {
+      const scope: ParentNode = form ?? document;
+      const firstStep =
+        captureUsernameOnlyStep(scope) ?? (form ? captureUsernameOnlyStep(document) : null);
+      if (firstStep) {
+        rememberTwoStepLogin(safeSessionStorage(), {
+          origin: location.origin,
+          username: firstStep,
+        });
+      }
+    }
+
     function snapshotCredentialsForOffer(
       form: HTMLFormElement | null,
       scope?: ParentNode | null,
@@ -4222,11 +4254,16 @@ export default defineContentScript({
         fallbackRoot: root !== document ? document : null,
       });
       if (!raw) {
+        rememberUsernameOnlyStep(form);
         return null;
       }
+      const withLogin = withRememberedLogin(
+        raw,
+        recallTwoStepLogin(safeSessionStorage(), { origin: location.origin }),
+      );
       return {
-        username: raw.username,
-        password: raw.password,
+        username: withLogin.username,
+        password: withLogin.password,
         captureUrl: resolveOfferCaptureUrl(
           formInteractionUrl,
           form ?? document,
@@ -4682,6 +4719,23 @@ export default defineContentScript({
       true,
     );
 
+    // Enter in a form-less identifier step (SPA, no submit event): still remember the login.
+    // Forms that do submit are covered by the capture-phase submit listener above.
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Enter" || event.isComposing) {
+          return;
+        }
+        const target = event.target;
+        if (!(target instanceof HTMLInputElement) || target.form) {
+          return;
+        }
+        rememberUsernameOnlyStep(null);
+      },
+      true,
+    );
+
     document.addEventListener(
       "click",
       (event) => {
@@ -4721,6 +4775,13 @@ export default defineContentScript({
           return;
         }
         if (!isAuthCredentialSubmitControl(control)) {
+          // "Next" on a username-only step (e.g. Google identifier): remember the login.
+          if (isIdentifierStepNextControl(control)) {
+            rememberUsernameOnlyStep(
+              control.closest("form") ??
+                (activeInput?.form && isPageConnected(activeInput) ? activeInput.form : null),
+            );
+          }
           return;
         }
         const form =

@@ -1136,6 +1136,9 @@ export async function handleAutofillSaveOffer(input: {
     websiteUrl: input.websiteUrl,
     pageUrl: input.pageUrl,
   });
+  if (changedFields.length === 0) {
+    return { status: "none" };
+  }
   const existingUsername = extractLoginAutofillSecrets(target)?.username?.trim();
   return {
     status: "update",

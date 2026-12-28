@@ -107,3 +107,22 @@ describe("detectOauthSignInCues / isOauthSignInControl", () => {
     assert.deepEqual(detectOauthSignInCues(dom.window.document), { detected: false });
   });
 });
+
+describe("detectOauthSignInCues on login provider hosts", () => {
+  const footerHtml = `<a href="https://accounts.google.com/TOS?hl=en">Terms</a>
+    <a href="https://accounts.google.com/TOS?hl=en&type=privacy">Privacy</a>`;
+
+  it("does not flag the IdP page itself (footer links to accounts.google.com)", () => {
+    const { document } = new JSDOM(`<body>${footerHtml}</body>`).window;
+    assert.deepEqual(detectOauthSignInCues(document, "accounts.google.com"), { detected: false });
+  });
+
+  it("still detects a Google link on a relying-party site", () => {
+    const { document } = new JSDOM(
+      `<body><a href="https://accounts.google.com/o/oauth2/auth?x=1">Continue</a></body>`,
+    ).window;
+    const result = detectOauthSignInCues(document, "example.com");
+    assert.equal(result.detected, true);
+    assert.equal(result.providerHint, "Google");
+  });
+});

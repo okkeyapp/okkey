@@ -1549,3 +1549,23 @@ export function captureCredentialsForScopeOffer(
   }
   return captureCredentialsForScope(fallback, options);
 }
+
+/**
+ * Login typed on a username-only step (no password value on the page yet).
+ * Returns null when a password is present or no login value was typed.
+ */
+export function captureUsernameOnlyStep(
+  root: ParentNode,
+  options?: FindLoginFieldsOptions,
+): string | null {
+  const fields = findLoginFields(root, { includeOpenShadow: false, ...options });
+  if (fields.password.some((el) => (el.value?.trim() ?? "").length > 0)) {
+    return null;
+  }
+  const username =
+    fields.username
+      .filter((el) => !isOneTimeCodeUsernameCandidate(el))
+      .map((el) => el.value?.trim() ?? "")
+      .find((value) => value.length > 0) ?? "";
+  return username || null;
+}

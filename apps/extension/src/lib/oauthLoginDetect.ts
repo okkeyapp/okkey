@@ -166,8 +166,17 @@ export function isOauthSignInControl(el: Element): boolean {
 
 /**
  * Scan the document (or a subtree) for OAuth / “Continue with …” cues.
+ * Pass `hostname` to skip detection on login-provider hosts.
  */
-export function detectOauthSignInCues(root: ParentNode): OauthSignInDetection {
+export function detectOauthSignInCues(
+  root: ParentNode,
+  hostname?: string,
+): OauthSignInDetection {
+  // On an IdP page itself, footer links (Privacy/Terms) point back to the IdP —
+  // that is a normal login, not an OAuth hand-off.
+  if (hostname && isOauthIdpHost(hostname)) {
+    return { detected: false };
+  }
   const candidates: Element[] = [];
   if (typeof (root as { querySelectorAll?: unknown }).querySelectorAll === "function") {
     candidates.push(

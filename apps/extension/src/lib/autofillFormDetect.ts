@@ -1137,6 +1137,42 @@ export function isAuthCredentialSubmitControl(el: Element): boolean {
   }
 }
 
+/**
+ * "Next" / "Continue" control on a username-only step (no password field yet), e.g. the
+ * Google identifier page. Not a save-offer trigger: used only to remember the login.
+ */
+export function isIdentifierStepNextControl(el: Element): boolean {
+  if (
+    !el.matches(
+      'button, input[type="submit"], input[type="button"], [role="button"]',
+    )
+  ) {
+    return false;
+  }
+  const label =
+    (
+      (el instanceof HTMLInputElement ? el.value : el.textContent) ||
+      el.getAttribute("aria-label") ||
+      ""
+    ).trim();
+  BACK_TO_LOGIN_TEXT.lastIndex = 0;
+  if (label && BACK_TO_LOGIN_TEXT.test(label)) {
+    return false;
+  }
+  const isNativeSubmit = el.matches(
+    'button[type="submit"], input[type="submit"], button:not([type])',
+  );
+  if (!isNativeSubmit && !(label && AUTH_SUBMIT_TEXT.test(label))) {
+    return false;
+  }
+  const root: ParentNode = el.closest("form") ?? el.ownerDocument;
+  try {
+    return !root.querySelector?.('input[type="password"]');
+  } catch {
+    return false;
+  }
+}
+
 /** Forms where we offer the save-login prompt after submit. */
 export function isSaveOfferFormType(formType: AutofillFormType): boolean {
   return formType === "login" || formType === "register";
