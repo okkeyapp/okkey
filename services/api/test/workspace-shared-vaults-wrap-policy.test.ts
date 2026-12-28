@@ -107,6 +107,9 @@ function keysDb() {
           if (sql.includes("SELECT EXISTS")) {
             return [{ ok: true }];
           }
+          if (sql.includes("public_pq_key")) {
+            return [{ public_key: VALID_PK, public_pq_key: VALID_PQ }];
+          }
           if (sql.includes("FROM profiles")) {
             return [{ id: profileId, builtin_key: "extended" }];
           }
@@ -175,6 +178,28 @@ function createService(opts?: { captureKeys?: string[] }) {
     },
     config: entitlementConfig(),
   });
+}
+
+type TxLike = { query: (sql: string, params?: unknown[]) => Promise<unknown[]> };
+
+/** Observes queries issued on the transaction executor used by updateVaultAccess. */
+function spyOnTxQueries(
+  service: WorkspaceSharedVaultsService,
+  onQuery: (sql: string, params?: unknown[]) => void,
+): void {
+  const db = (service as unknown as {
+    db: { transaction: <T>(fn: (tx: TxLike) => Promise<T>) => Promise<T> };
+  }).db;
+  const baseTx = db.transaction.bind(db);
+  db.transaction = async <T>(fn: (tx: TxLike) => Promise<T>) =>
+    baseTx(async (tx) =>
+      fn({
+        async query(sql: string, params?: unknown[]) {
+          onQuery(sql, params);
+          return tx.query(sql, params);
+        },
+      }),
+    );
 }
 
 async function expectWrapReject(
@@ -392,14 +417,11 @@ test("updateVaultAccess grant rejects spoofed recipient_user_id", async () => {
 test("updateVaultAccess grant accepts hybrid wrap", async () => {
   const keyWrites: string[] = [];
   const service = createService();
-  const db = (service as unknown as { db: { query: (sql: string, params?: unknown[]) => Promise<unknown[]> } }).db;
-  const original = db.query.bind(db);
-  db.query = async (sql: string, params?: unknown[]) => {
+  spyOnTxQueries(service, (sql, params) => {
     if (sql.includes("INSERT INTO vault_keys") && params?.[3] && Buffer.isBuffer(params[3])) {
       keyWrites.push(params[3].toString("utf8"));
     }
-    return original(sql, params);
-  };
+  });
 
   await service.updateVaultAccess(vaultId, actorId, {
     grants: [
@@ -426,14 +448,11 @@ test("updateVaultAccess grant accepts hybrid wrap", async () => {
 test("updateVaultAccess rejects invalid grant before profileUpdates apply", async () => {
   let profileWrites = 0;
   const service = createService();
-  const db = (service as unknown as { db: { query: (sql: string, params?: unknown[]) => Promise<unknown[]> } }).db;
-  const original = db.query.bind(db);
-  db.query = async (sql: string, params?: unknown[]) => {
+  spyOnTxQueries(service, (sql) => {
     if (sql.includes("INSERT INTO vault_profiles")) {
       profileWrites += 1;
     }
-    return original(sql, params);
-  };
+  });
 
   await expectWrapReject(
     () =>

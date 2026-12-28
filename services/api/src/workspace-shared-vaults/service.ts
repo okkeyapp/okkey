@@ -283,7 +283,7 @@ export class WorkspaceSharedVaultsService {
       if (!isEntityId(userId) || !isEntityId(profileId)) {
         throw new WorkspaceSharedVaultsServiceError("BAD_REQUEST", 400, "member userId and profileId must be entity ids");
       }
-      const recipientPqKey = await this.assertRecipientPublicKeysValid(userId);
+      const recipientPqKey = await this.assertRecipientPublicKeysValid(this.db, userId);
       const wrappedKeyBlob = parseBlobOrThrow(member.encryptedVaultKey, "encryptedVaultKey");
       this.assertVaultKeyWrapPolicy(wrappedKeyBlob, userId, recipientPqKey);
       const wrappedKey = mergeEncryptedBlobMeta(wrappedKeyBlob, {
@@ -692,81 +692,125 @@ export class WorkspaceSharedVaultsService {
       vault.ownerId === actorId,
     );
 
-    // Validate every grant wrap before any mutation so invalid crypto cannot
-    // partially apply invitation/profile updates from the same request.
-    const normalizedGrants: Array<{
-      userId: string;
-      profileId: string;
-      role: string;
-      wrappedKey: EncryptedBlob;
-    }> = [];
-    for (const grant of input.grants) {
-      const grantUserId = normalizeWireUserId(grant.userId);
-      const recipientPqKey = await this.assertRecipientPublicKeysValid(grantUserId);
-      const wrappedKeyBlob = parseBlobOrThrow(grant.encryptedVaultKey, "encryptedVaultKey");
-      this.assertVaultKeyWrapPolicy(wrappedKeyBlob, grantUserId, recipientPqKey);
-      const isImplicitOwner =
-        grantUserId === vault.ownerId || grantUserId === workspace?.ownerId;
-      const wrappedKey = mergeEncryptedBlobMeta(wrappedKeyBlob, {
-        entity: "vault_key_wrap",
-        recipient_user_id: grantUserId,
-      });
-      wrappedKey.meta = {
-        ...wrappedKey.meta,
-        recipient_user_id: grantUserId,
-      };
-      normalizedGrants.push({
-        userId: grantUserId,
-        profileId: grant.profileId,
-        role: grant.role ?? (isImplicitOwner ? "owner" : "member"),
-        wrappedKey,
-      });
-    }
-
-    for (const update of input.invitationUpdates ?? []) {
-      await this.upsertInvitationVaultAccess(
-        vaultId,
-        workspace,
-        vault.workspaceId,
-        update.invitationId,
-        update.profileId,
+    const db = this.db;
+    // Everything except revokes runs in one transaction: any failing grant,
+    // profile update or invitation update rolls back the whole request.
+    await db.transaction(async (tx) => {
+      // Membership is verified for every target user before any write and before
+      // any read of that user's keys, so unknown users and users from other
+      // workspaces are indistinguishable to the caller.
+      const grantUserIds = input.grants.map((grant) => normalizeWireUserId(grant.userId));
+      const profileUpdateUserIds = input.profileUpdates.map((update) =>
+        normalizeWireUserId(update.userId),
       );
-    }
+      for (const userId of [...grantUserIds, ...profileUpdateUserIds]) {
+        await this.ensureUserInWorkspaceTx(tx, vault.workspaceId, userId);
+      }
 
-    // Profile-only updates (no crypto events).
-    for (const update of input.profileUpdates) {
-      await this.upsertVaultProfile(vault.workspaceId, workspace, vaultId, update.userId, update.profileId);
-    }
+      // Validate every grant wrap before any mutation so invalid crypto cannot
+      // partially apply invitation/profile updates from the same request.
+      const normalizedGrants: Array<{
+        userId: string;
+        profileId: string;
+        role: string;
+        wrappedKey: EncryptedBlob;
+      }> = [];
+      for (const [index, grant] of input.grants.entries()) {
+        const grantUserId = grantUserIds[index]!;
+        const recipientPqKey = await this.assertRecipientPublicKeysValid(tx, grantUserId);
+        const wrappedKeyBlob = parseBlobOrThrow(grant.encryptedVaultKey, "encryptedVaultKey");
+        this.assertVaultKeyWrapPolicy(wrappedKeyBlob, grantUserId, recipientPqKey);
+        const isImplicitOwner =
+          grantUserId === vault.ownerId || grantUserId === workspace?.ownerId;
+        const wrappedKey = mergeEncryptedBlobMeta(wrappedKeyBlob, {
+          entity: "vault_key_wrap",
+          recipient_user_id: grantUserId,
+        });
+        wrappedKey.meta = {
+          ...wrappedKey.meta,
+          recipient_user_id: grantUserId,
+        };
+        normalizedGrants.push({
+          userId: grantUserId,
+          profileId: grant.profileId,
+          role: grant.role ?? (isImplicitOwner ? "owner" : "member"),
+          wrappedKey,
+        });
+      }
 
-    // Grants: write members/keys/profiles directly (avoids per-share version conflicts).
-    for (const grant of normalizedGrants) {
-      await this.db.query(
-        `
-          INSERT INTO vault_members (id, vault_id, user_id, role)
-          VALUES ($1, $2, $3, $4)
-          ON CONFLICT (vault_id, user_id)
-          DO UPDATE SET role = EXCLUDED.role
-        `,
-        [generateEntityId(), vaultId, grant.userId, grant.role],
-      );
-      await this.db.query(
-        `
-          INSERT INTO vault_keys (id, vault_id, user_id, encrypted_vault_key)
-          VALUES ($1, $2, $3, $4)
-          ON CONFLICT (vault_id, user_id)
-          DO UPDATE SET encrypted_vault_key = EXCLUDED.encrypted_vault_key,
-                        created_at = now()
-        `,
-        [
-          generateEntityId(),
+      for (const update of input.invitationUpdates ?? []) {
+        await this.upsertInvitationVaultAccess(
+          tx,
+          vaultId,
+          workspace,
+          vault.workspaceId,
+          update.invitationId,
+          update.profileId,
+        );
+      }
+
+      // Profile-only updates (no crypto events).
+      for (const [index, update] of input.profileUpdates.entries()) {
+        await this.upsertVaultProfile(
+          tx,
+          vault.workspaceId,
+          workspace,
+          vaultId,
+          profileUpdateUserIds[index]!,
+          update.profileId,
+        );
+      }
+
+      // Grants: write members/keys/profiles directly (avoids per-share version conflicts).
+      for (const grant of normalizedGrants) {
+        await tx.query(
+          `
+            INSERT INTO vault_members (id, vault_id, user_id, role)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (vault_id, user_id)
+            DO UPDATE SET role = EXCLUDED.role
+          `,
+          [generateEntityId(), vaultId, grant.userId, grant.role],
+        );
+        await tx.query(
+          `
+            INSERT INTO vault_keys (id, vault_id, user_id, encrypted_vault_key)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (vault_id, user_id)
+            DO UPDATE SET encrypted_vault_key = EXCLUDED.encrypted_vault_key,
+                          created_at = now()
+          `,
+          [
+            generateEntityId(),
+            vaultId,
+            grant.userId,
+            Buffer.from(serializeEncryptedBlobToStorage(grant.wrappedKey)),
+          ],
+        );
+        await this.upsertVaultProfile(
+          tx,
+          vault.workspaceId,
+          workspace,
           vaultId,
           grant.userId,
-          Buffer.from(serializeEncryptedBlobToStorage(grant.wrappedKey)),
-        ],
-      );
-      await this.upsertVaultProfile(vault.workspaceId, workspace, vaultId, grant.userId, grant.profileId);
-    }
+          grant.profileId,
+        );
+      }
 
+      if (
+        input.revokes.length > 0 &&
+        (!input.rotatedVaultKeys || input.rotatedVaultKeys.length === 0)
+      ) {
+        throw new WorkspaceSharedVaultsServiceError(
+          "BAD_REQUEST",
+          400,
+          "rotatedVaultKeys required when revoking access",
+        );
+      }
+    });
+
+    // Revokes run after the transaction commits: revokeVaultAccess opens its own
+    // transaction on a separate pooled connection and must see the committed grants.
     // Revokes: one at a time via sharing service (each rotates).
     let baseVersion = input.baseVersion;
     for (const revoke of input.revokes) {
@@ -795,44 +839,42 @@ export class WorkspaceSharedVaultsService {
   }
 
   private async upsertVaultProfile(
+    db: QueryExecutor,
     workspaceId: string,
     workspace: WorkspacePlanEntitlementSource,
     vaultId: string,
     userId: string,
     profileId: string,
   ): Promise<void> {
-    if (!this.db) {
-      return;
-    }
-    if (!isEntityId(userId) || !isEntityId(profileId)) {
+    const normalizedUserId = normalizeWireUserId(userId);
+    if (!isEntityId(normalizedUserId) || !isEntityId(profileId)) {
       throw new WorkspaceSharedVaultsServiceError("BAD_REQUEST", 400, "userId and profileId must be entity ids");
     }
-    await this.assertAssignableWorkspaceProfile(this.db, workspace, workspaceId, profileId);
-    await this.db.query(
+    await this.ensureUserInWorkspaceTx(db, workspaceId, normalizedUserId);
+    await this.assertAssignableWorkspaceProfile(db, workspace, workspaceId, profileId);
+    await db.query(
       `
         INSERT INTO vault_profiles (id, vault_id, user_id, profile_id)
         VALUES ($1, $2, $3, $4)
         ON CONFLICT (vault_id, user_id)
         DO UPDATE SET profile_id = EXCLUDED.profile_id
       `,
-      [generateEntityId(), vaultId, userId, profileId],
+      [generateEntityId(), vaultId, normalizedUserId, profileId],
     );
   }
 
   private async upsertInvitationVaultAccess(
+    db: QueryExecutor,
     vaultId: string,
     workspace: WorkspacePlanEntitlementSource,
     workspaceId: string,
     invitationId: string,
     profileId: string | null,
   ): Promise<void> {
-    if (!this.db) {
-      return;
-    }
     if (!isEntityId(invitationId)) {
       throw new WorkspaceSharedVaultsServiceError("BAD_REQUEST", 400, "invalid invitationId");
     }
-    const invitationRows = await this.db.query<{ id: string; status: string }>(
+    const invitationRows = await db.query<{ id: string; status: string }>(
       `
         SELECT id, status FROM workspace_invitations
         WHERE id = $1 AND workspace_id = $2
@@ -849,7 +891,7 @@ export class WorkspaceSharedVaultsService {
     }
 
     if (profileId == null) {
-      await this.db.query(
+      await db.query(
         `
           DELETE FROM workspace_invitation_vault_access
           WHERE invitation_id = $1 AND vault_id = $2
@@ -862,9 +904,9 @@ export class WorkspaceSharedVaultsService {
     if (!isEntityId(profileId)) {
       throw new WorkspaceSharedVaultsServiceError("BAD_REQUEST", 400, "invalid profileId");
     }
-    await this.assertAssignableWorkspaceProfile(this.db, workspace, workspaceId, profileId);
+    await this.assertAssignableWorkspaceProfile(db, workspace, workspaceId, profileId);
 
-    await this.db.query(
+    await db.query(
       `
         INSERT INTO workspace_invitation_vault_access (invitation_id, vault_id, profile_id)
         VALUES ($1, $2, $3)
@@ -982,11 +1024,8 @@ export class WorkspaceSharedVaultsService {
     }
   }
 
-  private async assertRecipientPublicKeysValid(userId: string): Promise<string> {
-    if (!this.db) {
-      throw new WorkspaceSharedVaultsServiceError("INTERNAL_SERVER_ERROR", 500, "database not configured");
-    }
-    const rows = await this.db.query<{ public_key: string; public_pq_key: string | null }>(
+  private async assertRecipientPublicKeysValid(db: QueryExecutor, userId: string): Promise<string> {
+    const rows = await db.query<{ public_key: string; public_pq_key: string | null }>(
       `
         SELECT public_key, public_pq_key
         FROM users

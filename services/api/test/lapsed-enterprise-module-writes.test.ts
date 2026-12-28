@@ -250,20 +250,28 @@ function sharedVaultProfileService(
       hasAccess: async () => true,
       listAccessibleByUser: async () => [],
     },
-    db: {
-      query: async (sql: string) => {
-        if (sql.includes("SELECT owner_id FROM workspaces")) {
-          return [{ owner_id: actorId }];
-        }
-        if (sql.includes("FROM profiles")) {
-          return [{ id: profileId, builtin_key: builtinKey }];
-        }
-        if (sql.includes("INSERT INTO vault_profiles")) {
-          profileWrites += 1;
-        }
-        return [];
-      },
-    } as never,
+    db: (() => {
+      const db = {
+        query: async (sql: string) => {
+          if (sql.includes("SELECT owner_id FROM workspaces")) {
+            return [{ owner_id: actorId }];
+          }
+          if (sql.includes("SELECT EXISTS")) {
+            return [{ ok: true }];
+          }
+          if (sql.includes("FROM profiles")) {
+            return [{ id: profileId, builtin_key: builtinKey }];
+          }
+          if (sql.includes("INSERT INTO vault_profiles")) {
+            profileWrites += 1;
+          }
+          return [];
+        },
+        transaction: async <T>(fn: (tx: { query: (sql: string) => Promise<unknown[]> }) => Promise<T>) =>
+          fn(db),
+      };
+      return db;
+    })() as never,
     vaultSharing: {
       shareVault: async () => {},
       revokeVaultAccess: async () => {},
