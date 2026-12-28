@@ -52,6 +52,8 @@ import {
   IBAN,
   NICKNAME_HINT,
   NON_PERSON_NAME_CONTEXT,
+  TECHNICAL_ADDRESS_CONTEXT,
+  TECHNICAL_NAME_CONTEXT,
   ORG_HINT,
   ORG_TITLE,
   OTP_HINT,
@@ -352,6 +354,23 @@ function acExactName(ac: string): boolean {
   });
 }
 
+/** Developer identifiers and labels, tokenized so camelCase / snake_case still match word edges. */
+function technicalHintText(blob: string): string {
+  return `${blob} ${tokenizeHintText(blob)}`;
+}
+
+/** True when the text names a technical field («Canonical name», «ip_address», «Имя бакета»). */
+export function isTechnicalNameField(blob: string): boolean {
+  return (
+    NON_PERSON_NAME_CONTEXT.test(blob) || TECHNICAL_NAME_CONTEXT.test(technicalHintText(blob))
+  );
+}
+
+/** True when the text names a technical address («IP Address», «ipAddress», «MAC-адрес»). */
+export function isTechnicalAddressField(blob: string): boolean {
+  return TECHNICAL_ADDRESS_CONTEXT.test(technicalHintText(blob));
+}
+
 /**
  * Person full-name field: autocomplete=name, strong cues, or bare «Name»
  * without an entity prefix.
@@ -361,7 +380,7 @@ export function isPersonFullNameField(blob: string, autocomplete = ""): boolean 
   if (acExactName(ac)) {
     return true;
   }
-  if (NON_PERSON_NAME_CONTEXT.test(blob)) {
+  if (isTechnicalNameField(blob)) {
     return false;
   }
   if (PERSON_FULL_NAME_STRONG.test(blob)) {
@@ -548,16 +567,21 @@ function matchKeywordKind(blob: string): AutofillFieldKind | null {
   if (CC_NAME.test(blob)) {
     return "cc-name";
   }
-  if (APARTMENT.test(blob)) {
+  // Technical «address» (IP / MAC / wallet / server) and «name» (bucket / canonical / host)
+  // fields are not postal or personal identity data. Skip only the identity kinds below;
+  // non-identity kinds (cards, bank, passport, db, crypto, vehicle, …) keep their ladder.
+  const technicalAddress = isTechnicalAddressField(blob);
+  const technicalName = isTechnicalNameField(blob);
+  if (APARTMENT.test(blob) && !technicalAddress) {
     return "address-apartment";
   }
-  if (HOUSE.test(blob)) {
+  if (HOUSE.test(blob) && !technicalAddress) {
     return "address-house";
   }
-  if (STREET.test(blob)) {
+  if (STREET.test(blob) && !technicalAddress) {
     return "street-address";
   }
-  if (ADDRESS_FULL.test(blob)) {
+  if (ADDRESS_FULL.test(blob) && !technicalAddress) {
     return "address";
   }
   if (CITY.test(blob)) {
@@ -626,13 +650,13 @@ function matchKeywordKind(blob: string): AutofillFieldKind | null {
   if (DB_SID.test(blob)) {
     return "db-sid";
   }
-  if (GIVEN_NAME.test(blob)) {
+  if (GIVEN_NAME.test(blob) && !technicalName) {
     return "given-name";
   }
-  if (FAMILY_NAME.test(blob)) {
+  if (FAMILY_NAME.test(blob) && !technicalName) {
     return "family-name";
   }
-  if (ADDITIONAL_NAME.test(blob)) {
+  if (ADDITIONAL_NAME.test(blob) && !technicalName) {
     return "additional-name";
   }
   if (TEL_HINT.test(blob)) {
@@ -820,6 +844,19 @@ function strongestSourceRank(entry: AutofillFieldKindScore): number {
 }
 
 /** Keyword vote for one text source (label / attributes); weak OTP tokens only when nothing else matched. */
+/** Personal-data kinds that a technical name/address cue on the same field must suppress. */
+const TECHNICAL_SUPPRESSED_KINDS = new Set<AutofillFieldKind>([
+  "name",
+  "given-name",
+  "family-name",
+  "additional-name",
+  "address",
+  "street-address",
+  // A title-bearing technical identifier (`bucket_title`) must not read as a job title.
+  "organization-title",
+  "organization",
+]);
+
 function voteKeywordSource(
   ballot: KindBallot,
   blob: string,
@@ -827,11 +864,16 @@ function voteKeywordSource(
   source: AutofillSignalSource,
   fullNameBlob: string,
   autocomplete: string,
+  fieldIsTechnical: boolean,
 ): void {
   if (!blob) {
     return;
   }
   const kind = matchKeywordKind(blob);
+  if (kind && fieldIsTechnical && TECHNICAL_SUPPRESSED_KINDS.has(kind)) {
+    // Field-wide technical cue («MAC address» on aria) overrides a bare `address` / `name` on this source.
+    return;
+  }
   if (kind) {
     vote(ballot, kind, weight, source);
     return;
@@ -873,7 +915,19 @@ export function scoreAutofillInput(
     vote(ballot, "email", w.inputModeEmail, "type");
   }
 
-  voteKeywordSource(ballot, labelAriaBlob(input), w.labelAria, "label", labelAriaBlob(input), "");
+  // A technical cue anywhere on the field (label, aria, name, id, placeholder) marks the
+  // whole field technical, so a bare `name=address` next to «MAC address» aria cannot vote.
+  const fieldIsTechnical =
+    isTechnicalNameField(attrBlob(input)) || isTechnicalAddressField(attrBlob(input));
+  voteKeywordSource(
+    ballot,
+    labelAriaBlob(input),
+    w.labelAria,
+    "label",
+    labelAriaBlob(input),
+    "",
+    fieldIsTechnical,
+  );
   voteKeywordSource(
     ballot,
     nameIdPlaceholderBlob(input),
@@ -881,6 +935,7 @@ export function scoreAutofillInput(
     "attributes",
     attrBlob(input),
     ac,
+    fieldIsTechnical,
   );
 
   // OTP keywords are specific enough to beat `type=password` / a misapplied

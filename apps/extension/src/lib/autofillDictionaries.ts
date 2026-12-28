@@ -149,6 +149,40 @@ export const BARE_NAME_TOKEN = /(?:^|[^a-z0-9])name(?:[^a-z0-9]|$)/i;
 export const NON_PERSON_NAME_CONTEXT =
   /(?<![\p{L}\p{N}_])(?:ruleset|repositor(?:y|ies)|repos?|workflow|runner|organization|organisation|org|project|team|workspace|branch|label|tag|variable|secret|environment|service|server|host(?:name)?|cluster|namespace|package|module|app(?:lication)?|product|file|folder|director(?:y|ies)|group|role|policy|permission|channel|bot|webhook|job|pipeline|artifact|bucket|schema|table|column|token|certificate|domain|site|page|section|field|form|item|resource|instance|container|image|volume|queue|topic|subscription|campaign|event|meeting|invoice|order|sku|subject|title|loyalty|program(?:me)?|provider|store|merchant|brand|club|carrier|airline|insurer|vehicle|репозитор|проект|организац|программ\p{L}*|магазин|провайдер|бренд|перевозчик|страховщик|набор\s*правил|рабоч\p{L}*\s*процесс)(?![\p{L}\p{N}_])[-_\s]*(?:name|название|имя)(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])(?:name|название|имя)(?![\p{L}\p{N}_])[-_\s]*(?:of\s+)?(?:the\s+)?(?:ruleset|repositor(?:y|ies)|repos?|workflow|runner|organization|organisation|org|project|team|workspace|program(?:me)?|provider|store|merchant|brand|club|loyalty|carrier|airline|insurer|vehicle)(?![\p{L}\p{N}_])/iu;
 
+/**
+ * Technical / infrastructure fields whose label or attribute contains «name» or
+ * «имя» / «название». Never a person's name. Covers DNS, hosting, cloud storage,
+ * source control and file-system naming (EN + RU, with Russian inflected forms).
+ */
+export const TECHNICAL_NAME_CONTEXT = new RegExp(
+  [
+    `${U_WB}(?:canonical|cname|hostname|host|domain|subdomain|sub[-_\\s]?domain|server|record|zone|bucket|project|branch|file|cluster|key|dns|vhost|service|resource|container|image|volume|queue|topic|table|database|db|schema|tag|label|secret|namespace|pod|node|workspace|repo|repository|package|module|app|application|account|index|collection|task|job|stack|env|environment|network|vpc|subnet|instance|function|lambda|policy|role|user[-_\\s]?pool|pool|device|hook|webhook|template|theme|plugin|extension|script|bot|api|oauth|saml|sso|cdn|ssl|tls|cert|certificate|ssh)[-_\\s]*name(?:s)?${U_WE}`,
+    `${U_WB}name[-_\\s]*(?:of[-_\\s]*)?(?:the[-_\\s]*)?(?:canonical|cname|hostname|host|domain|subdomain|server|record|zone|bucket|project|branch|file|cluster|key|dns|service|resource|container|volume|database|table|schema|tag|secret|namespace|workspace|repo|repository|package|module|application|instance|network|subnet|environment|pool|device|template|plugin|extension|script|certificate)${U_WE}`,
+    `${U_WB}(?:canonical|cname|hostname|host|domain|subdomain|server|record|zone|bucket|project|branch|file|cluster|key|dns|service|resource|container|volume|database|table|schema|tag|secret|namespace|workspace|repo|repository|package|module|application|instance|network|subnet|environment|pool|device|template|plugin|extension|script|certificate)[-_\\s]*(?:name|names)${U_WE}`,
+    // Russian: «имя/название» + technical noun (inflected), or noun + «имя/название».
+    `${U_WB}(?:имя|название|имени|названия|именем|названием)[-_\\s]*(?:бакет\\p{L}*|хост\\p{L}*|домен\\p{L}*|поддомен\\p{L}*|файл\\p{L}*|сервер\\p{L}*|проект\\p{L}*|ветк\\p{L}*|ключ\\p{L}*|запис\\p{L}*|зон\\p{L}*|кластер\\p{L}*|репозитор\\p{L}*|контейнер\\p{L}*|таблиц\\p{L}*|базы?\\s+данных|базы?|секрет\\p{L}*|пространств\\p{L}*|сервис\\p{L}*|пакет\\p{L}*|модул\\p{L}*|образ\\p{L}*|тег\\p{L}*|метк\\p{L}*|шаблон\\p{L}*|плагин\\p{L}*|расширени\\p{L}*|скрипт\\p{L}*|сертификат\\p{L}*|устройств\\p{L}*|сет\\p{L}*|подсет\\p{L}*|окружени\\p{L}*|инстанс\\p{L}*|функци\\p{L}*|очеред\\p{L}*|топик\\p{L}*|бот\\p{L}*)${U_WE}`,
+    `${U_WB}(?:каноническ\\p{L}*|каноничн\\p{L}*|хост\\p{L}*|домен\\p{L}*|поддомен\\p{L}*|бакет\\p{L}*|проект\\p{L}*|ветк\\p{L}*|файл\\p{L}*|сервер\\p{L}*|кластер\\p{L}*|ключ\\p{L}*|запис\\p{L}*|зон\\p{L}*|репозитор\\p{L}*|контейнер\\p{L}*|секрет\\p{L}*)[-_\\s]*(?:имя|название|имени|названия)${U_WE}`,
+  ].join("|"),
+  "iu",
+);
+
+/**
+ * Technical / infrastructure fields whose label or attribute contains «address».
+ * Never a postal address. Covers IP / MAC / network / server / wallet / gateway
+ * addresses (EN + RU, including IP-адрес / IP адрес / MAC-адрес and inflected forms).
+ */
+export const TECHNICAL_ADDRESS_CONTEXT = new RegExp(
+  [
+    `${U_WB}(?:ip(?:v4|v6)?|mac|server|host|hostname|network|net|dns|gateway|gw|wallet|btc|eth|bitcoin|ethereum|crypto|email|e[-_\\s]?mail|mail|memory|mem|hex|ipc|bluetooth|bt|smtp|imap|pop3?|url|uri|web|http|https|endpoint|callback|redirect|webhook|multicast|broadcast|subnet|loopback|peer|node|relay|proxy|vpn|tcp|udp)[-_\\s]*address(?:es)?${U_WE}`,
+    `${U_WB}address[-_\\s]*(?:of[-_\\s]*)?(?:the[-_\\s]*)?(?:server|host|network|gateway|wallet|node|peer|endpoint|relay|proxy|ip|mac|dns)${U_WE}`,
+    `${U_WB}(?:ip|mac|ipv4|ipv6|сервер\\p{L}*|хост\\p{L}*|сет\\p{L}*|шлюз\\p{L}*|кошел\\p{L}*|dns|btc|eth)[-_\\s]*(?:адрес\\p{L}*|address)${U_WE}`,
+    `${U_WB}адрес\\p{L}*[-_\\s]*(?:сервер\\p{L}*|хост\\p{L}*|кошел\\p{L}*|сет\\p{L}*|шлюз\\p{L}*|узл\\p{L}*|узла|ip|mac|dns|электронн\\p{L}*\\s*почт\\p{L}*)${U_WE}`,
+    // Attribute spellings: ip_address, ipAddress, mac-address, server_address.
+    `(?:^|[^\\p{L}\\p{N}])(?:ip|mac|server|host|network|gateway|wallet|dns)[-_]?address(?![\\p{L}\\p{N}])`,
+  ].join("|"),
+  "iu",
+);
+
 export const TEL_HINT = new RegExp(
   `${U_WB}(?:phone|mobile|tel|cellphone|телефон\\p{L}*|мобил\\p{L}*)${U_WE}`,
   "iu",
