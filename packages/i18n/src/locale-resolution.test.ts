@@ -21,7 +21,12 @@ import {
   matchAppLocaleTag,
   normalizeLocaleTag,
 } from "./locale-match.js";
-import { formatWebMessage, isWebLocale, READY_WEB_LOCALES } from "./web-format.js";
+import {
+  formatWebMessage,
+  getWebLocaleNativeName,
+  isWebLocale,
+  READY_WEB_LOCALES,
+} from "./web-format.js";
 
 test("web and email share the same discovered locale set", () => {
   assert.ok(APP_LOCALES.includes("en"));
@@ -59,6 +64,20 @@ test("missing web strings fall back to English", () => {
   const ru = formatWebMessage("ru", "web.locale.nativeName");
   assert.equal(en, "English");
   assert.equal(ru, "Русский");
+});
+
+test("pt-BR native name is plain Português without a region qualifier", () => {
+  assert.ok(isWebLocale("pt-BR"));
+  assert.equal(getWebLocaleNativeName("pt-BR"), "Português");
+  for (const code of APP_LOCALES) {
+    if (!isWebLocale(code)) continue;
+    const nativeName = getWebLocaleNativeName(code);
+    assert.doesNotMatch(
+      nativeName,
+      /\([^)]*\)/,
+      `${code} native name has a qualifier: ${nativeName}`,
+    );
+  }
 });
 
 test("missing email strings fall back to English", () => {
