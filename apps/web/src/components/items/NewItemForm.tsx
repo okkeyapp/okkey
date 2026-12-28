@@ -460,6 +460,15 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
     if (faviconSyncInput.manualFaviconPng && faviconSyncInput.manualFaviconPng.byteLength > 0) {
       return true;
     }
+    // Edit only: an auto-loaded website icon for a record without a stored icon must be saved.
+    if (
+      isEditMode &&
+      !initialFaviconId &&
+      faviconSyncInput.websiteFaviconPng &&
+      faviconSyncInput.websiteFaviconPng.byteLength > 0
+    ) {
+      return true;
+    }
 
     const baseline = formBaselineRef.current;
     if (!baseline) {
@@ -485,7 +494,10 @@ const NewItemForm = forwardRef<NewItemFormHandle, NewItemFormProps>(function New
     formBaselineReady,
     formSections,
     getSyncInput,
+    initialFaviconId,
     initialSections,
+    isEditMode,
+    previewImageSrc,
     tags,
     trimmedRecordName,
     vaultId,
