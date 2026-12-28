@@ -400,6 +400,7 @@ export class PasskeyDeviceApprovalService {
     credentials: PasskeyShareWrapCredential[];
     shareWrapEd25519PublicKeyB64: string | null;
     shareWrapPqPublicKeyB64: string | null;
+    shareWrapX25519PublicKeyB64: string | null;
   }> {
     const record = await this.requirePendingHandoff(input.requestId, input.requestIp);
     return this.approvalOptions({
@@ -464,6 +465,7 @@ export class PasskeyDeviceApprovalService {
     credentials: PasskeyShareWrapCredential[];
     shareWrapEd25519PublicKeyB64: string | null;
     shareWrapPqPublicKeyB64: string | null;
+    shareWrapX25519PublicKeyB64: string | null;
   }> {
     const failKey = `passkey-approval:fail:${input.userId}:${input.deviceId}`;
     await this.assertFailureBudget(failKey, input);
@@ -521,6 +523,9 @@ export class PasskeyDeviceApprovalService {
         : null,
       shareWrapPqPublicKeyB64: wrapPublic
         ? encodeBase64(wrapPublic.mlkemEncapsulationKey)
+        : null,
+      shareWrapX25519PublicKeyB64: wrapPublic?.x25519PublicKey
+        ? encodeBase64(wrapPublic.x25519PublicKey)
         : null,
     };
   }

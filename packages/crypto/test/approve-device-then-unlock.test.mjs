@@ -35,6 +35,7 @@ test("approve new device then unlock with master password", async () => {
     share: placeholderRaw,
     recipientEd25519PublicKey: pending.shareWrap.ed25519PublicKey,
     recipientMlkemEncapsulationKey: pending.shareWrap.mlkemEncapsulationKey,
+    recipientX25519PublicKey: pending.shareWrap.x25519PublicKey,
   });
   assert.equal(classifySplitKeyShareBWire(placeholderHybrid), "hybrid");
 
@@ -43,6 +44,7 @@ test("approve new device then unlock with master password", async () => {
     stored: placeholderHybrid,
     recipientEd25519Seed: pending.shareWrap.ed25519Seed,
     recipientMlkemDecapsulationKey: pending.shareWrap.mlkemDecapsulationKey,
+    recipientX25519Secret: pending.shareWrap.x25519Secret,
   });
   assert.deepEqual(openedPlaceholder, placeholderRaw);
   const wrongKey = await reconstructVaultKeyWithMasterPassword({
@@ -59,6 +61,7 @@ test("approve new device then unlock with master password", async () => {
     share: phone.deviceShare,
     recipientEd25519PublicKey: pending.shareWrap.ed25519PublicKey,
     recipientMlkemEncapsulationKey: pending.shareWrap.mlkemEncapsulationKey,
+    recipientX25519PublicKey: pending.shareWrap.x25519PublicKey,
   });
 
   // Unlock on the new device must use the approved hybrid, not the placeholder.
@@ -66,6 +69,7 @@ test("approve new device then unlock with master password", async () => {
     stored: approvedHybrid,
     recipientEd25519Seed: pending.shareWrap.ed25519Seed,
     recipientMlkemDecapsulationKey: pending.shareWrap.mlkemDecapsulationKey,
+    recipientX25519Secret: pending.shareWrap.x25519Secret,
   });
   assert.deepEqual(openedApproved, phone.deviceShare);
 

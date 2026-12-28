@@ -16,6 +16,8 @@ import type { QueryExecutor } from "../storage/postgres.ts";
 export type DeviceShareWrapPublicKeys = {
   ed25519PublicKey: Uint8Array;
   mlkemEncapsulationKey: Uint8Array;
+  /** When set, legacy plaintext is re-wrapped as a v2 frame. */
+  x25519PublicKey?: Uint8Array;
 };
 
 export type LegacyDeviceShareRow = {
@@ -116,6 +118,9 @@ export async function backfillLegacyDeviceShares(
             share,
             recipientEd25519PublicKey: keys.ed25519PublicKey,
             recipientMlkemEncapsulationKey: keys.mlkemEncapsulationKey,
+            ...(keys.x25519PublicKey
+              ? { recipientX25519PublicKey: keys.x25519PublicKey }
+              : {}),
           });
           const updated = await db.query<{ id: string }>(
             `

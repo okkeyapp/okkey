@@ -26,7 +26,11 @@ const cryptoMocks = vi.hoisted(() => ({
     wrapped: new Uint8Array([1, 2, 3]),
     shareWrap: {
       ed25519Seed: new Uint8Array(32),
+      ed25519PublicKey: new Uint8Array(32),
+      x25519Secret: new Uint8Array(32),
+      x25519PublicKey: new Uint8Array(32),
       mlkemDecapsulationKey: new Uint8Array(32),
+      mlkemEncapsulationKey: new Uint8Array(32),
     },
   })),
   rebalanceServerShareForNewPassword: vi.fn(async () => ({

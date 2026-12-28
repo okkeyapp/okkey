@@ -284,6 +284,7 @@ export default function AuthRegistrationPage() {
       wipeBytes(material.serverKeyShare);
       wipeBytes(material.deviceShare);
       wipeBytes(material.shareWrap.ed25519Seed);
+      wipeBytes(material.shareWrap.x25519Secret);
       wipeBytes(material.shareWrap.mlkemDecapsulationKey);
 
       // Fallback: when the signed registration path could not run, publish the

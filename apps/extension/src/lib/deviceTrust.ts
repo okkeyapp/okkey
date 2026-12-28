@@ -123,6 +123,7 @@ async function bindExtensionDeviceWithWrapProof(
       stored: share,
       recipientEd25519Seed: wrap.ed25519Seed,
       recipientMlkemDecapsulationKey: wrap.mlkemDecapsulationKey,
+      recipientX25519Secret: wrap.x25519Secret,
     });
     wipeBytes(opened);
     const publicKeyB64 = await rotateExtensionDeviceSigningKey();
@@ -157,6 +158,8 @@ async function bindExtensionDeviceWithWrapProof(
       wipeBytes(wrap.mlkemDecapsulationKey);
       wipeBytes(wrap.ed25519PublicKey);
       wipeBytes(wrap.mlkemEncapsulationKey);
+      wipeBytes(wrap.x25519Secret);
+      wipeBytes(wrap.x25519PublicKey);
     }
   }
 }

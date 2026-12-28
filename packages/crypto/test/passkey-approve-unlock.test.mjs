@@ -73,6 +73,7 @@ test("passkey PRF wrap of raw share B then pending re-wrap unlocks with master p
     share: rawShare,
     recipientEd25519PublicKey: pending.shareWrap.ed25519PublicKey,
     recipientMlkemEncapsulationKey: pending.shareWrap.mlkemEncapsulationKey,
+    recipientX25519PublicKey: pending.shareWrap.x25519PublicKey,
   });
   assert.equal(classifySplitKeyShareBWire(forPending), "hybrid");
 
@@ -80,6 +81,7 @@ test("passkey PRF wrap of raw share B then pending re-wrap unlocks with master p
     stored: forPending,
     recipientEd25519Seed: pending.shareWrap.ed25519Seed,
     recipientMlkemDecapsulationKey: pending.shareWrap.mlkemDecapsulationKey,
+    recipientX25519Secret: pending.shareWrap.x25519Secret,
   });
   assert.deepEqual(openedOnPending, phone.deviceShare);
 

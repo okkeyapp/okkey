@@ -296,20 +296,28 @@ export {
   SPLIT_KEY_SHARE_B_AAD,
   SPLIT_KEY_SHARE_B_WRAP_SCHEME,
   generateSplitKeyShareWrapKey,
+  ensureSplitKeyShareWrapKeyX25519,
   wrapSplitKeyShareB,
   openStoredSplitKeyShareB,
+  rewrapSplitKeyShareBToV2,
   sealSplitKeyShareB,
   randomSplitKeyShare,
+  wipeSplitKeyShareWrapKey,
   type SplitKeyShareWrapKey,
 } from "./split-key-share-wrap.js";
 
 export {
   SPLIT_KEY_SHARE_B_LEGACY_LEN,
   SPLIT_KEY_SHARE_B_FRAME_PREFIX_LEN,
+  SPLIT_KEY_SHARE_B_FRAME_PREFIX_LEN_V2,
+  SPLIT_KEY_SHARE_B_FRAME_VERSION,
+  SPLIT_KEY_SHARE_B_FRAME_VERSION_V2,
   classifySplitKeyShareBWire,
   encodeSplitKeyShareBFrame,
   splitKeyShareBEnvelope,
+  splitKeyShareBFrameVersion,
   splitKeyShareBWrapPublicKeys,
+  type SplitKeyShareBFrameVersion,
   type SplitKeyShareBWireKind,
   type SplitKeyShareBWrapPublicKeys,
 } from "./split-key-share-frame.js";

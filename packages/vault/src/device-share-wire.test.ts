@@ -29,8 +29,28 @@ describe("mergeDeviceShareFromServer", () => {
     assert.deepEqual(merged, { deviceShareB64: local, rewrite: true });
   });
 
-  it("keeps a server envelope and does not upload again", () => {
+  it("asks to rewrite a server v1 envelope to v2", () => {
     const server = hybridShareB64();
+    const merged = mergeDeviceShareFromServer({
+      localShareB64: Buffer.alloc(32, 7).toString("base64"),
+      serverShareB64: server,
+    });
+    assert.deepEqual(merged, { deviceShareB64: server, rewrite: true });
+  });
+
+  it("keeps a server v2 envelope and does not upload again", () => {
+    const envelope = new Uint8Array(1148 + 48);
+    envelope[0] = 1;
+    envelope[1] = 1;
+    envelope[2] = 1;
+    envelope[3] = 0;
+    const framed = encodeSplitKeyShareBFrame({
+      ed25519PublicKey: new Uint8Array(32).fill(3),
+      x25519PublicKey: new Uint8Array(32).fill(5),
+      mlkemEncapsulationKey: new Uint8Array(1184).fill(4),
+      envelope,
+    });
+    const server = Buffer.from(framed).toString("base64");
     const merged = mergeDeviceShareFromServer({
       localShareB64: Buffer.alloc(32, 7).toString("base64"),
       serverShareB64: server,

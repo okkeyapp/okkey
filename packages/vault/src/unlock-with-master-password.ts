@@ -24,6 +24,8 @@ export async function unlockWithMasterPassword(
   shareWrap?: {
     ed25519Seed: Uint8Array;
     mlkemDecapsulationKey: Uint8Array;
+    /** Dedicated X25519 secret for frame v2; optional for v1 open. */
+    x25519Secret?: Uint8Array;
   } | null,
 ): Promise<UnlockWithMasterPasswordResult> {
   const shareB64 = bundle.server_key_share_b64?.trim() ?? "";
@@ -37,6 +39,7 @@ export async function unlockWithMasterPassword(
     stored: storedShare,
     recipientEd25519Seed: shareWrap?.ed25519Seed,
     recipientMlkemDecapsulationKey: shareWrap?.mlkemDecapsulationKey,
+    recipientX25519Secret: shareWrap?.x25519Secret,
   });
   const salt = base64ToBytes(bundle.password_kdf_salt_b64);
   try {

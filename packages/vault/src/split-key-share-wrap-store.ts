@@ -2,8 +2,14 @@
  * Device wrap key for split-key share B.
  * Stored outside the vault bundle so unlock can open the hybrid envelope
  * before VaultKey exists. IndexedDB is per origin.
+ *
+ * Records may predate the dedicated X25519 wrap key. Missing X25519 material
+ * is minted on load and persisted in place (soft upgrade; same DB version).
  */
-import type { SplitKeyShareWrapKey } from "@okkey/crypto";
+import {
+  ensureSplitKeyShareWrapKeyX25519,
+  type SplitKeyShareWrapKey,
+} from "@okkey/crypto";
 
 const DB_NAME = "okkey.share-wrap";
 const DB_VERSION = 1;
@@ -15,6 +21,8 @@ type WrapRecord = {
   ed25519PublicKey: ArrayBuffer;
   mlkemDecapsulationKey: ArrayBuffer;
   mlkemEncapsulationKey: ArrayBuffer;
+  x25519Secret?: ArrayBuffer;
+  x25519PublicKey?: ArrayBuffer;
 };
 
 function copyBytes(bytes: Uint8Array): ArrayBuffer {
@@ -72,6 +80,17 @@ function isWrapRecord(value: unknown): value is WrapRecord {
   );
 }
 
+function recordToKey(row: WrapRecord): SplitKeyShareWrapKey {
+  return {
+    ed25519Seed: toBytes(row.ed25519Seed),
+    ed25519PublicKey: toBytes(row.ed25519PublicKey),
+    x25519Secret: row.x25519Secret ? toBytes(row.x25519Secret) : new Uint8Array(0),
+    x25519PublicKey: row.x25519PublicKey ? toBytes(row.x25519PublicKey) : new Uint8Array(0),
+    mlkemDecapsulationKey: toBytes(row.mlkemDecapsulationKey),
+    mlkemEncapsulationKey: toBytes(row.mlkemEncapsulationKey),
+  };
+}
+
 async function idbGet(id: string): Promise<SplitKeyShareWrapKey | null> {
   const db = await openDb();
   try {
@@ -84,12 +103,7 @@ async function idbGet(id: string): Promise<SplitKeyShareWrapKey | null> {
     if (!isWrapRecord(row) || !row.ed25519PublicKey || !row.mlkemEncapsulationKey) {
       return null;
     }
-    return {
-      ed25519Seed: toBytes(row.ed25519Seed),
-      ed25519PublicKey: toBytes(row.ed25519PublicKey),
-      mlkemDecapsulationKey: toBytes(row.mlkemDecapsulationKey),
-      mlkemEncapsulationKey: toBytes(row.mlkemEncapsulationKey),
-    };
+    return recordToKey(row);
   } finally {
     db.close();
   }
@@ -109,6 +123,8 @@ export async function persistSplitKeyShareWrapKey(
     ed25519PublicKey: copyBytes(key.ed25519PublicKey),
     mlkemDecapsulationKey: copyBytes(key.mlkemDecapsulationKey),
     mlkemEncapsulationKey: copyBytes(key.mlkemEncapsulationKey),
+    x25519Secret: copyBytes(key.x25519Secret),
+    x25519PublicKey: copyBytes(key.x25519PublicKey),
   };
   const db = await openDb();
   try {
@@ -131,6 +147,8 @@ export async function persistSplitKeyShareWrapKey(
  * otherwise passkey approval can seal to the pending pubs while a later
  * register/unlock path mints a different pair under `userId`, and unlock
  * surfaces "Incorrect master password".
+ *
+ * Older rows without dedicated X25519 material are upgraded in place.
  */
 export async function loadSplitKeyShareWrapKey(
   userId: string,
@@ -141,7 +159,7 @@ export async function loadSplitKeyShareWrapKey(
   }
   const own = await idbGet(id);
   if (own) {
-    return own;
+    return upgradeWrapKeyX25519IfNeeded(id, own);
   }
   if (id === "pending") {
     return null;
@@ -150,9 +168,23 @@ export async function loadSplitKeyShareWrapKey(
   if (!pending) {
     return null;
   }
-  await persistSplitKeyShareWrapKey(id, pending);
-  await clearSplitKeyShareWrapKey("pending");
-  return pending;
+  const upgraded = await upgradeWrapKeyX25519IfNeeded(id, pending, { clearPending: true });
+  return upgraded;
+}
+
+async function upgradeWrapKeyX25519IfNeeded(
+  userId: string,
+  key: SplitKeyShareWrapKey,
+  options?: { clearPending?: boolean },
+): Promise<SplitKeyShareWrapKey> {
+  const ensured = await ensureSplitKeyShareWrapKeyX25519(key);
+  if (ensured.minted || options?.clearPending) {
+    await persistSplitKeyShareWrapKey(userId, ensured.key);
+    if (options?.clearPending) {
+      await clearSplitKeyShareWrapKey("pending");
+    }
+  }
+  return ensured.key;
 }
 
 export async function clearSplitKeyShareWrapKey(userId: string): Promise<void> {

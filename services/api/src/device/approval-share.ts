@@ -46,5 +46,12 @@ export function approvalShareRejection(
   ) {
     return "recipient";
   }
+  const expectedX = expected.x25519PublicKey;
+  const actualX = actual.x25519PublicKey;
+  if (expectedX || actualX) {
+    if (!expectedX || !actualX || !sameBytes(expectedX, actualX)) {
+      return "recipient";
+    }
+  }
   return null;
 }
