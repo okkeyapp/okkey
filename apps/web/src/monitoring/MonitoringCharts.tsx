@@ -59,6 +59,7 @@ export function MonitoringDonutChart({ segments, className }: DonutChartProps) {
   const cx = 96;
   const cy = 96;
   const circumference = 2 * Math.PI * radius;
+  // Flat (butt) joints only: round caps would overlap short neighbouring segments.
   const total = segments.reduce((sum, s) => sum + Math.max(0, s.value), 0) || 1;
 
   let offset = 0;
@@ -83,24 +84,6 @@ export function MonitoringDonutChart({ segments, className }: DonutChartProps) {
             className={arc.className}
             strokeWidth={stroke}
             strokeDasharray={`${arc.length} ${circumference}`}
-            strokeDashoffset={-arc.startOffset}
-            transform={`rotate(-90 ${cx} ${cy})`}
-          />
-        ) : null,
-      )}
-      {/* Rounded leading cap overlaps the previous segment's flat tail (same stroke classes). */}
-      {arcs.map((arc) =>
-        arc.length > 0 ? (
-          <circle
-            key={`cap-${arc.index}`}
-            cx={cx}
-            cy={cy}
-            r={radius}
-            fill="none"
-            className={arc.className}
-            strokeWidth={stroke}
-            strokeLinecap="round"
-            strokeDasharray={`0.01 ${circumference}`}
             strokeDashoffset={-arc.startOffset}
             transform={`rotate(-90 ${cx} ${cy})`}
           />
