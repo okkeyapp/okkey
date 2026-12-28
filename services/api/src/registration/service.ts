@@ -1,3 +1,9 @@
+import {
+  X25519_PUBLIC_KEY_LEN,
+  buildX25519IdentityAttestationMessage,
+  ed25519Verify,
+} from "@okkey/crypto";
+
 import type { AuthService } from "../auth/service.ts";
 import type { ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
@@ -13,6 +19,8 @@ import { logCryptoPolicyViolation } from "../crypto/policy-log.ts";
 import {
   getCryptoWritePolicyViolation,
 } from "../crypto/policy.ts";
+import { ensureApiCryptoWasm } from "../crypto/wasm-runtime.ts";
+import { generateEntityId, isEntityId } from "../entity-id.ts";
 import type { Logger } from "../logger.ts";
 import {
   recordCapabilityDecision,
@@ -43,6 +51,8 @@ const ED25519_PK_LEN = 32;
 const MLKEM768_EK_LEN = 1184;
 /** ML-DSA-65 verifying key (FIPS 204). */
 const MLDSA65_PK_LEN = 1952;
+/** Dedicated X25519 identity public key. */
+const X25519_PK_LEN = 32;
 /** Min `EncryptedBlob.payload` bytes: 24-byte nonce + AEAD ciphertext of v1 hybrid private bundle. */
 const MIN_ENCRYPTED_USER_IDENTITY_PAYLOAD_LEN = 2473;
 const SUPPORTED_KDF_PARAMS_VERSIONS = new Set([1, 2]);
@@ -70,6 +80,20 @@ export interface RegisterCompleteInput {
   userPublicKey: string;
   userPublicPqKey: string;
   userPublicMldsaKey: string;
+  /** Optional dedicated X25519 identity public key (base64). */
+  userPublicX25519Key?: string | null;
+  /**
+   * Optional Ed25519 attestation over userId + X25519 public key.
+   * When present with {@link userPublicX25519Key}, the key is stored at INSERT
+   * after verification (same message as `POST /account/identity/x25519-key`).
+   * Without a signature the public key is not stored; clients publish after registration.
+   */
+  userPublicX25519KeySignature?: string | null;
+  /**
+   * Client-chosen user id when {@link userPublicX25519KeySignature} is set.
+   * Ignored when no signature is present.
+   */
+  requestedUserId?: string | null;
   encryptedPrivateKey: EncryptedBlob;
   serverKeyShare: Uint8Array;
   passwordKdfSalt: Uint8Array;
@@ -319,9 +343,18 @@ export class RegistrationService {
     const loginVerifier = this.loginVerifierFromKey(input.loginKey);
 
     const nowIso = this.now().toISOString();
+    const userId = this.resolveRegistrationUserId(input);
+    const verifiedX25519 = this.resolveVerifiedX25519ForRegistration({
+      userId,
+      userPublicKey: input.userPublicKey,
+      userPublicX25519Key: input.userPublicX25519Key,
+      userPublicX25519KeySignature: input.userPublicX25519KeySignature,
+    });
 
     try {
-      const encryptedPrivateKey = this.validateEncryptedPrivateKey(input.encryptedPrivateKey);
+      const encryptedPrivateKey = this.validateEncryptedPrivateKey(input.encryptedPrivateKey, {
+        hasX25519Identity: Boolean(input.userPublicX25519Key?.trim()),
+      });
       const inviteTokenHash = authState.inviteTokenHash?.trim() || null;
       const selfHosted = effectiveDeploymentMode(this.config) === "self_hosted";
       const catalogHasUsers = await this.users.hasAnyUsers();
@@ -351,10 +384,13 @@ export class RegistrationService {
         }
 
         const created = await insertRegistrationBundle(tx, {
+          userId,
           email: authState.email,
           publicKey: input.userPublicKey.trim(),
           publicPqKey: input.userPublicPqKey.trim(),
           publicMldsaKey: input.userPublicMldsaKey.trim(),
+          publicX25519Key: verifiedX25519?.publicKey ?? null,
+          publicX25519KeySignature: verifiedX25519?.signature ?? null,
           encryptedPrivateKey,
           serverKeyShare: input.serverKeyShare,
           passwordKdfSalt: input.passwordKdfSalt,
@@ -611,6 +647,36 @@ export class RegistrationService {
         "user_public_mldsa_key must decode to 1952 bytes (ML-DSA-65)",
       );
     }
+    if (input.userPublicX25519Key != null && input.userPublicX25519Key.trim()) {
+      const x25519Bytes = decodeBase64Key(input.userPublicX25519Key, "user_public_x25519_key");
+      if (x25519Bytes.length !== X25519_PK_LEN) {
+        throw new RegistrationError(
+          "CRYPTO_PAYLOAD_INVALID",
+          400,
+          "user_public_x25519_key must decode to 32 bytes (X25519)",
+        );
+      }
+    }
+    if (input.userPublicX25519KeySignature != null && input.userPublicX25519KeySignature.trim()) {
+      if (!input.userPublicX25519Key?.trim()) {
+        throw new RegistrationError(
+          "CRYPTO_PAYLOAD_INVALID",
+          400,
+          "user_public_x25519_key_signature requires user_public_x25519_key",
+        );
+      }
+      const sigBytes = decodeBase64Key(
+        input.userPublicX25519KeySignature,
+        "user_public_x25519_key_signature",
+      );
+      if (sigBytes.length !== 64) {
+        throw new RegistrationError(
+          "CRYPTO_PAYLOAD_INVALID",
+          400,
+          "user_public_x25519_key_signature must decode to 64 bytes",
+        );
+      }
+    }
     const capabilityDecision = evaluateCapabilityDecision({
       mode: this.config.cryptoRolloutMode,
       operation: "registration.complete",
@@ -669,7 +735,78 @@ export class RegistrationService {
     }
   }
 
-  private validateEncryptedPrivateKey(value: EncryptedBlob): EncryptedBlob {
+  private resolveRegistrationUserId(input: RegisterCompleteInput): string {
+    const signature = input.userPublicX25519KeySignature?.trim() ?? "";
+    const requested = input.requestedUserId?.trim() ?? "";
+    if (!signature) {
+      return generateEntityId();
+    }
+    if (!requested || !isEntityId(requested)) {
+      throw new RegistrationError(
+        "CRYPTO_PAYLOAD_INVALID",
+        400,
+        "user_id must be a snowflake entity id when attesting X25519 at registration",
+      );
+    }
+    return requested;
+  }
+
+  /**
+   * Store X25519 at registration only when the Ed25519 attestation verifies for
+   * the user id being inserted (same message as `POST /account/identity/x25519-key`).
+   * Key without signature is not stored.
+   */
+  private resolveVerifiedX25519ForRegistration(input: {
+    userId: string;
+    userPublicKey: string;
+    userPublicX25519Key?: string | null;
+    userPublicX25519KeySignature?: string | null;
+  }): { publicKey: string; signature: string } | null {
+    const publicKey = input.userPublicX25519Key?.trim() ?? "";
+    const signature = input.userPublicX25519KeySignature?.trim() ?? "";
+    if (!publicKey || !signature) {
+      return null;
+    }
+    const x25519Bytes = decodeBase64Key(publicKey, "user_public_x25519_key");
+    const sigBytes = decodeBase64Key(signature, "user_public_x25519_key_signature");
+    const edBytes = decodeBase64Key(input.userPublicKey, "user_public_key");
+    if (
+      x25519Bytes.length !== X25519_PK_LEN ||
+      x25519Bytes.length !== X25519_PUBLIC_KEY_LEN ||
+      sigBytes.length !== 64 ||
+      edBytes.length !== ED25519_PK_LEN
+    ) {
+      throw new RegistrationError(
+        "CRYPTO_PAYLOAD_INVALID",
+        400,
+        "user_public_x25519_key attestation material is invalid",
+      );
+    }
+    ensureApiCryptoWasm();
+    const message = buildX25519IdentityAttestationMessage({
+      userId: input.userId,
+      x25519PublicKey: x25519Bytes,
+    });
+    let verified = false;
+    try {
+      verified = ed25519Verify(edBytes, message, sigBytes);
+    } catch {
+      verified = false;
+    }
+    if (!verified) {
+      throw new RegistrationError(
+        "CRYPTO_PAYLOAD_INVALID",
+        400,
+        "user_public_x25519_key_signature verification failed",
+      );
+    }
+    return { publicKey, signature };
+  }
+
+  private validateEncryptedPrivateKey(
+    value: EncryptedBlob,
+    options?: { hasX25519Identity?: boolean },
+  ): EncryptedBlob {
     let parsed: ReturnType<typeof parseEncryptedBlobInput>;
     try {
       parsed = parseEncryptedBlobInput(value, {
@@ -700,10 +837,13 @@ export class RegistrationService {
         blobPolicyViolation.details,
       );
     }
+    const hasX25519 = options?.hasX25519Identity === true;
     return mergeEncryptedBlobMeta(parsed.blob, {
       entity: "user_private_key_bundle",
-      bundle_version: 3,
-      identity: "ed25519_mlkem768_mldsa65_v2",
+      bundle_version: hasX25519 ? 4 : 3,
+      identity: hasX25519
+        ? "ed25519_mlkem768_mldsa65_x25519_v3"
+        : "ed25519_mlkem768_mldsa65_v2",
       key_scope: "account",
     });
   }

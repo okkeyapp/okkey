@@ -28,6 +28,8 @@ export interface WorkspaceKeyStore {
   activeMemberIds(workspaceId: string): Promise<string[]>;
   wrapsForUser(workspaceId: string, userId: string): Promise<WorkspaceKeyWrapRecord[]>;
   insertWraps(workspaceId: string, wraps: WorkspaceKeyWrapRecord[]): Promise<void>;
+  /** Replace an existing wrap for the same (workspace, user, key_version). */
+  updateWrap(workspaceId: string, wrap: WorkspaceKeyWrapRecord): Promise<boolean>;
   deleteUserWraps(workspaceId: string, userId: string): Promise<void>;
   enqueueRotation(workspaceId: string, removedUserId: string): Promise<void>;
   listRotationQueue(workspaceId: string): Promise<string[]>;
@@ -125,6 +127,26 @@ export class PgWorkspaceKeyStore implements WorkspaceKeyStore {
         ],
       );
     }
+  }
+
+  async updateWrap(workspaceId: string, wrap: WorkspaceKeyWrapRecord): Promise<boolean> {
+    const updated = await this.db.query<{ user_id: string }>(
+      `
+        UPDATE workspace_key_wraps
+        SET encrypted_workspace_key = $4
+        WHERE workspace_id = $1
+          AND user_id = $2
+          AND key_version = $3
+        RETURNING user_id
+      `,
+      [
+        workspaceId,
+        wrap.userId,
+        wrap.keyVersion,
+        Buffer.from(serializeEncryptedBlobToStorage(wrap.encryptedWorkspaceKey)),
+      ],
+    );
+    return updated.length > 0;
   }
 
   async deleteUserWraps(workspaceId: string, userId: string): Promise<void> {

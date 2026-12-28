@@ -3,6 +3,7 @@ import {
   CLIENT_UPGRADE_REQUIRED_MESSAGE,
   CLIENT_UPGRADE_REQUIRED_STATUS,
   identityBundleRequiresCurrentClient,
+  identityBundleRequiresX25519Client,
 } from "../crypto/client-upgrade.ts";
 import { decodeEncryptedBlobFromStorage } from "../crypto/encrypted-blob.ts";
 import type { DevicesRepository, UsersRepository } from "../storage/repositories.ts";
@@ -54,6 +55,8 @@ export class VaultUnlockBootstrapService {
     deviceId: string;
     /** When false, an ML-DSA identity bundle is refused so an old client fails loudly. */
     clientSupportsMlDsaIdentity?: boolean;
+    /** When false, an X25519 identity bundle is refused so an old client fails loudly. */
+    clientSupportsX25519Identity?: boolean;
   }): Promise<VaultUnlockBootstrapWire> {
     const row = await this.users.loadVaultUnlockRow(input.userId);
     if (!row) {
@@ -74,9 +77,11 @@ export class VaultUnlockBootstrapService {
     const deviceShare = found.share;
 
     const encryptedPrivateKey = decodeEncryptedBlobFromStorage(row.encryptedPrivateKey);
+    const needsX25519 = identityBundleRequiresX25519Client(encryptedPrivateKey.meta);
+    const needsMlDsa = identityBundleRequiresCurrentClient(encryptedPrivateKey.meta);
     if (
-      input.clientSupportsMlDsaIdentity === false &&
-      identityBundleRequiresCurrentClient(encryptedPrivateKey.meta)
+      (needsX25519 && input.clientSupportsX25519Identity === false) ||
+      (needsMlDsa && !needsX25519 && input.clientSupportsMlDsaIdentity === false)
     ) {
       throw new VaultUnlockBootstrapError(
         CLIENT_UPGRADE_REQUIRED,

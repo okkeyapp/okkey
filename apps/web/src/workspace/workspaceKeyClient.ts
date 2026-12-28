@@ -8,13 +8,19 @@ import {
   wrapWorkspaceKeyForMember,
 } from "@okkey/crypto";
 import type { Workspace } from "@okkey/types";
-import { base64ToBytes, bytesToBase64 } from "@okkey/vault";
+import {
+  base64ToBytes,
+  bytesToBase64,
+  upgradeWorkspaceKeyWrapToX25519IfNeeded,
+  type PublishedIdentityPubs,
+} from "@okkey/vault";
 
 import { readVaultBundle } from "../auth/localVaultBundle";
 
 type IdentityKeys = {
   ed25519SecretKey: Uint8Array;
   mlkem768DecapsulationKey: Uint8Array;
+  x25519SecretKey?: Uint8Array | null;
 };
 
 export type WorkspaceKeyMaterial = {
@@ -35,20 +41,73 @@ async function loadIdentity(vaultKey: Uint8Array, userId: string | null): Promis
   return decryptUserIdentityFromEncryptedBlob(vaultKey, bundle.encrypted_private_key.payload);
 }
 
+async function loadSelfPubs(
+  core: CoreApiClient,
+  workspaceId: string,
+  userId: string,
+): Promise<PublishedIdentityPubs | null> {
+  try {
+    const listed = await core.listWorkspaceMembers(workspaceId);
+    const self = listed.members.find(
+      (member) => member.status === "active" && member.userId === userId,
+    );
+    if (
+      !self?.publicKey ||
+      !self.publicPqKey ||
+      !self.publicX25519Key?.trim() ||
+      !self.publicX25519KeySignature?.trim()
+    ) {
+      return null;
+    }
+    return {
+      userId,
+      publicKey: self.publicKey,
+      publicPqKey: self.publicPqKey,
+      publicX25519Key: self.publicX25519Key.trim(),
+      publicX25519KeySignature: self.publicX25519KeySignature.trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function unwrapHeldKeys(
   core: CoreApiClient,
   workspaceId: string,
   identity: IdentityKeys,
+  userId: string | null,
 ): Promise<{ currentVersion: number | null; keysByVersion: Map<number, Uint8Array> }> {
   const state = await core.getWorkspaceKey(workspaceId);
   const keysByVersion = new Map<number, Uint8Array>();
+  const uid = userId?.trim() ?? "";
+  const pubs =
+    uid && typeof core.replaceOwnWorkspaceKeyWrap === "function"
+      ? await loadSelfPubs(core, workspaceId, uid)
+      : null;
   for (const wrap of state.wraps) {
     const key = await unwrapWorkspaceKeyForSelf({
       encryptedWorkspaceKey: wrap.encrypted_workspace_key,
       recipientPrivateKey: identity.ed25519SecretKey,
       recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+      recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
     });
     keysByVersion.set(wrap.key_version, key);
+    if (pubs && wrap.key_version === state.current_version) {
+      void upgradeWorkspaceKeyWrapToX25519IfNeeded({
+        encryptedWorkspaceKey: wrap.encrypted_workspace_key,
+        workspaceKeyPlaintext: key,
+        keyVersion: wrap.key_version,
+        identity,
+        pubs,
+        replace: async (upgraded) => {
+          await core.replaceOwnWorkspaceKeyWrap(workspaceId, {
+            encrypted_workspace_key: upgraded,
+          });
+        },
+      }).catch(() => {
+        /* Open path must not fail when lazy rewrap cannot run. */
+      });
+    }
   }
   return { currentVersion: state.current_version, keysByVersion };
 }
@@ -60,7 +119,7 @@ export async function loadWorkspaceKey(input: {
   userId: string | null;
 }): Promise<WorkspaceKeyMaterial> {
   const identity = await loadIdentity(input.vaultKey, input.userId);
-  const held = await unwrapHeldKeys(input.core, input.workspaceId, identity);
+  const held = await unwrapHeldKeys(input.core, input.workspaceId, identity, input.userId);
   if (held.currentVersion == null) {
     throw new Error("WORKSPACE_KEY_MISSING");
   }
@@ -100,6 +159,14 @@ export async function ensureWorkspaceKey(input: {
     if (!member.userId || !member.publicKey || !member.publicPqKey) {
       throw new Error("WORKSPACE_KEY_RECIPIENT_MISSING_PQ");
     }
+    const x25519Key =
+      typeof member.publicX25519Key === "string" && member.publicX25519Key.trim()
+        ? base64ToBytes(member.publicX25519Key.trim())
+        : undefined;
+    const x25519Sig =
+      typeof member.publicX25519KeySignature === "string" && member.publicX25519KeySignature.trim()
+        ? base64ToBytes(member.publicX25519KeySignature.trim())
+        : undefined;
     wraps.push({
       user_id: member.userId,
       encrypted_workspace_key: await wrapWorkspaceKeyForMember({
@@ -108,6 +175,8 @@ export async function ensureWorkspaceKey(input: {
         recipientUserId: member.userId,
         recipientPublicKey: base64ToBytes(member.publicKey),
         recipientPqPublicKey: base64ToBytes(member.publicPqKey),
+        recipientX25519PublicKey: x25519Key,
+        recipientX25519PublicKeySignature: x25519Sig,
       }),
     });
   }
@@ -245,6 +314,7 @@ export async function buildWorkspaceKeyRotation(input: {
     encryptedWorkspaceKey: currentWrap.encrypted_workspace_key,
     recipientPrivateKey: identity.ed25519SecretKey,
     recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+    recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
   });
   if (currentKey.length !== 32) {
     throw new Error("invalid workspace key");
@@ -260,6 +330,14 @@ export async function buildWorkspaceKeyRotation(input: {
     if (!member.publicKey || !member.publicPqKey) {
       throw new Error("WORKSPACE_KEY_RECIPIENT_MISSING_PQ");
     }
+    const x25519Key =
+      typeof member.publicX25519Key === "string" && member.publicX25519Key.trim()
+        ? base64ToBytes(member.publicX25519Key.trim())
+        : undefined;
+    const x25519Sig =
+      typeof member.publicX25519KeySignature === "string" && member.publicX25519KeySignature.trim()
+        ? base64ToBytes(member.publicX25519KeySignature.trim())
+        : undefined;
     wraps.push({
       user_id: member.userId,
       encrypted_workspace_key: await wrapWorkspaceKeyForMember({
@@ -268,6 +346,8 @@ export async function buildWorkspaceKeyRotation(input: {
         recipientUserId: member.userId,
         recipientPublicKey: base64ToBytes(member.publicKey),
         recipientPqPublicKey: base64ToBytes(member.publicPqKey),
+        recipientX25519PublicKey: x25519Key,
+        recipientX25519PublicKeySignature: x25519Sig,
       }),
     });
   }

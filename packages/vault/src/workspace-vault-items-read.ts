@@ -385,6 +385,7 @@ export function createWorkspaceVaultItemsReadController(input: {
       accountVaultKey: input.accountVaultKey,
       core: input.core,
       encryptedPrivateKeyPayload: input.encryptedPrivateKeyPayload,
+      userId: input.userId,
     });
     vaultKeyCache.set(vaultId, key);
     return key;

@@ -55,6 +55,8 @@ import { clientAppVersion, parseClientBrowserEnvironment } from "../../auth/brow
 import { getOrCreateDeviceFingerprint } from "../../auth/deviceFingerprint";
 import { ensureDeviceSigningPublicKey } from "../../auth/deviceSigningKey";
 import { finalizePendingVaultBundle } from "../../auth/localVaultBundle";
+import { publishX25519IdentityAfterRegistration } from "../../auth/publishX25519AfterRegistration";
+import { buildRegistrationX25519Attestation } from "../../auth/registrationX25519Attestation";
 import { writeLastLoginMethodHint } from "../../auth/loginMethodStorage";
 import { writeStoredCurrentWorkspaceId } from "../../auth/workspaceStorage";
 import { useLocale } from "../../locale/LocaleContext";
@@ -664,11 +666,19 @@ export default function SetupWizardPage() {
       const personalWorkspaceName = workspaceName.trim() || t("auth.registration.personalWorkspaceName");
       const personalVaultName = t("web.workspaceSettings.vaults.personal.title");
       const browserEnv = parseClientBrowserEnvironment(navigator.userAgent ?? "");
+      // Signed attestation lets the API store the X25519 key at INSERT.
+      const x25519Attestation = await buildRegistrationX25519Attestation({
+        vaultKey: material.vaultKey,
+        encryptedPrivateKeyPayload: wire.encrypted_private_key.payload,
+        userPublicX25519KeyB64: wire.user_public_x25519_key,
+      });
       const body: RegisterCompleteRequestDto = {
         auth_state_id: registrationAuthStateId,
+        ...(x25519Attestation ?? {}),
         user_public_key: wire.user_public_key,
         user_public_pq_key: wire.user_public_pq_key,
         user_public_mldsa_key: wire.user_public_mldsa_key,
+        user_public_x25519_key: wire.user_public_x25519_key,
         encrypted_private_key: wire.encrypted_private_key,
         server_key_share: wire.server_key_share,
         password_kdf_salt: wire.password_kdf_salt,
@@ -715,6 +725,16 @@ export default function SetupWizardPage() {
       wipeBytes(material.deviceShare);
       wipeBytes(material.shareWrap.ed25519Seed);
       wipeBytes(material.shareWrap.mlkemDecapsulationKey);
+
+      try {
+        await publishX25519IdentityAfterRegistration({
+          userId: reg.user_id,
+          vaultKey: material.vaultKey,
+          accessToken: reg.access_token,
+        });
+      } catch {
+        /* Unlock will retry via ensureX25519IdentityOnUnlock. */
+      }
 
       // Device/user registration succeeded; recovery enroll is required before finish.
       // On failure stay on a blocking step with Try again (do not skip enroll).

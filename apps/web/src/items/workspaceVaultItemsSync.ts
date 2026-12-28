@@ -369,6 +369,7 @@ export function createWorkspaceVaultItemsSyncController(input: {
       vault,
       accountVaultKey: input.accountVaultKey,
       core: input.core,
+      userId: input.userId,
     });
     vaultKeyCache.set(vaultId, key);
     return key;

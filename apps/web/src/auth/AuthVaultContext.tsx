@@ -37,6 +37,7 @@ import {
   clearRememberedServerKeyShares,
   commitFetchedServerKeyShare,
   ensureMlDsaIdentityOnUnlock,
+  ensureX25519IdentityOnUnlock,
   mergeDeviceShareFromServer,
   rememberServerKeyShare,
 } from "@okkey/vault";
@@ -898,42 +899,62 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const upgradeMlDsaIdentity = useCallback(
+  const upgradeIdentityKeys = useCallback(
     async (vaultKey: Uint8Array) => {
       if (!userId || !accessToken) {
         return;
       }
-      const bundle = readVaultBundle(userId);
+      let bundle = readVaultBundle(userId);
       if (!bundle) {
         return;
       }
       const token = accessToken;
       const uid = userId;
+      const readLatestBundle = async () => {
+        const local = readVaultBundle(uid) ?? bundle!;
+        const dto = await createAuthenticatedCoreClient(token).getVaultUnlockBootstrap(
+          getOrCreateDeviceFingerprint(),
+        );
+        const mapped = mapVaultUnlockBootstrapToStored(dto);
+        const merged = mergeDeviceShareFromServer({
+          localShareB64: local.device_share_b64,
+          serverShareB64: dto.device_share,
+        });
+        return {
+          ...mapped,
+          device_share_b64: merged?.deviceShareB64 || local.device_share_b64,
+        };
+      };
       try {
-        const next = await ensureMlDsaIdentityOnUnlock({
+        const afterMlDsa = await ensureMlDsaIdentityOnUnlock({
           userId: uid,
           vaultKey,
           bundle,
           upload: async (body) => {
             await createAuthenticatedCoreClient(token).uploadMlDsaIdentityKey(body);
           },
-          readLatestBundle: async () => {
-            const dto = await createAuthenticatedCoreClient(token).getVaultUnlockBootstrap(
-              getOrCreateDeviceFingerprint(),
-            );
-            const mapped = mapVaultUnlockBootstrapToStored(dto);
-            const merged = mergeDeviceShareFromServer({
-              localShareB64: bundle.device_share_b64,
-              serverShareB64: dto.device_share,
-            });
-            return {
-              ...mapped,
-              device_share_b64: merged?.deviceShareB64 || bundle.device_share_b64,
-            };
-          },
+          readLatestBundle,
         });
-        if (next.encrypted_private_key.payload !== bundle.encrypted_private_key.payload) {
-          writeVaultBundle(next, uid);
+        if (afterMlDsa.encrypted_private_key.payload !== bundle.encrypted_private_key.payload) {
+          writeVaultBundle(afterMlDsa, uid);
+          bundle = afterMlDsa;
+        }
+      } catch {
+        /* Unlock already succeeded; a later unlock can retry the identity upgrade. */
+      }
+      try {
+        const current = readVaultBundle(uid) ?? bundle;
+        const afterX25519 = await ensureX25519IdentityOnUnlock({
+          userId: uid,
+          vaultKey,
+          bundle: current,
+          upload: async (body) => {
+            await createAuthenticatedCoreClient(token).uploadX25519IdentityKey(body);
+          },
+          readLatestBundle,
+        });
+        if (afterX25519.encrypted_private_key.payload !== current.encrypted_private_key.payload) {
+          writeVaultBundle(afterX25519, uid);
         }
       } catch {
         /* Unlock already succeeded; a later unlock can retry the identity upgrade. */
@@ -1007,7 +1028,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
           dismissed: readShortMasterPasswordHintDismissed(localStorage, unlockUserId),
         }),
       );
-      await upgradeMlDsaIdentity(vaultKey);
+      await upgradeIdentityKeys(vaultKey);
       const token = unlockAccessToken;
       if (token) {
         const enrollPassword = pwd.slice();
@@ -1047,7 +1068,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       if (deviceB) wipeBytes(deviceB);
       if (salt) wipeBytes(salt);
     }
-  }, [upgradeMlDsaIdentity]);
+  }, [upgradeIdentityKeys]);
 
   useEffect(() => {
     if (!postLoginVaultUnlockPending) {
@@ -1123,7 +1144,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
       setVaultUnlocked(true);
       lastActivityRef.current = Date.now();
       clearVaultUnlockSession();
-      void upgradeMlDsaIdentity(nextVaultKey);
+      void upgradeIdentityKeys(nextVaultKey);
       const token = accessToken;
       const bundle = userId ? readVaultBundle(userId) : null;
       if (token && userId && bundle?.encrypted_private_key?.payload) {
@@ -1140,7 +1161,7 @@ export function AuthVaultProvider({ children }: { children: ReactNode }) {
           });
       }
     },
-    [userId, accessToken, upgradeMlDsaIdentity],
+    [userId, accessToken, upgradeIdentityKeys],
   );
 
   const verifyMasterPassword = useCallback(

@@ -31,3 +31,11 @@ test("sessionScopeAllowed accepts full vs registration_recovery", () => {
 test("registration_recovery is denied on full-session-only allowlists", () => {
   assert.equal(sessionScopeAllowed(SESSION_SCOPE_REGISTRATION_RECOVERY, [null]), false);
 });
+
+test("registration_recovery allowlist covers post-register X25519 publish", () => {
+  // createAccountX25519IdentityKeyRoute uses resolveUserIdForRegistrationRecovery.
+  assert.equal(
+    sessionScopeAllowed(SESSION_SCOPE_REGISTRATION_RECOVERY, REGISTRATION_RECOVERY_ALLOWED_SCOPES),
+    true,
+  );
+});

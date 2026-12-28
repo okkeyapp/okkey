@@ -2,8 +2,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { navigate, enrollAccountRecoveryKey, ackAccountRecoveryKeyExport, downloadRecoveryKeyPdf } =
-  vi.hoisted(() => ({
+const {
+  navigate,
+  enrollAccountRecoveryKey,
+  ackAccountRecoveryKeyExport,
+  downloadRecoveryKeyPdf,
+  completeRegistration,
+} = vi.hoisted(() => ({
+    completeRegistration: vi.fn(),
     navigate: vi.fn(),
     enrollAccountRecoveryKey: vi.fn(),
     ackAccountRecoveryKeyExport: vi.fn(),
@@ -29,12 +35,7 @@ vi.mock("../../locale/LocaleContext", () => ({
 vi.mock("../../auth/AuthVaultContext", () => ({
   useAuthVault: () => ({
     authClient: {
-      completeRegistration: vi.fn(async () => ({
-        access_token: "access-token",
-        expires_at: "2026-01-01T00:00:00.000Z",
-        user_id: "42",
-        token_type: "Bearer",
-      })),
+      completeRegistration,
     },
     registrationAuthStateId: "auth-state",
     profile: { email: "new@example.com" },
@@ -65,6 +66,7 @@ vi.mock("@okkey/crypto", () => ({
     user_public_key: "pk",
     user_public_pq_key: "pq",
     user_public_mldsa_key: "mldsa",
+    user_public_x25519_key: "x25519",
     encrypted_private_key: {
       crypto_version: 2,
       algorithm: "opaque",
@@ -104,6 +106,13 @@ vi.mock("../../components/settings/recoveryKeyPdf", () => ({
 
 vi.mock("../../auth/localVaultBundle", () => ({
   finalizePendingVaultBundle: vi.fn(),
+}));
+
+vi.mock("../../auth/registrationX25519Attestation", () => ({
+  buildRegistrationX25519Attestation: vi.fn(async () => ({
+    user_id: "1234567890123456789",
+    user_public_x25519_key_signature: "c2ln",
+  })),
 }));
 
 vi.mock("../../auth/deviceSigningKey", () => ({
@@ -189,6 +198,13 @@ describe("AuthRegistrationPage master password length", () => {
 
 describe("AuthRegistrationPage recovery key", () => {
   beforeEach(() => {
+    completeRegistration.mockReset();
+    completeRegistration.mockResolvedValue({
+      access_token: "access-token",
+      expires_at: "2026-01-01T00:00:00.000Z",
+      user_id: "42",
+      token_type: "Bearer",
+    });
     navigate.mockReset();
     enrollAccountRecoveryKey.mockReset();
     ackAccountRecoveryKeyExport.mockReset();
@@ -200,6 +216,19 @@ describe("AuthRegistrationPage recovery key", () => {
         writeText: vi.fn(async () => {}),
       },
     });
+  });
+
+  it("sends user_id and the X25519 attestation signature in the registration request", async () => {
+    enrollAccountRecoveryKey.mockResolvedValue({});
+    renderPage();
+    await submitRegistration();
+    await screen.findByRole("button", { name: "auth.registration.recovery.next" });
+
+    expect(completeRegistration).toHaveBeenCalledTimes(1);
+    const body = completeRegistration.mock.calls[0][0];
+    expect(body.user_public_x25519_key).toBe("x25519");
+    expect(body.user_id).toBe("1234567890123456789");
+    expect(body.user_public_x25519_key_signature).toBe("c2ln");
   });
 
   it("keeps Continue disabled until the key is copied or the PDF is downloaded", async () => {

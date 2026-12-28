@@ -11,6 +11,12 @@ export interface RegistrationBundleInput {
   publicKey: string;
   publicPqKey: string;
   publicMldsaKey: string;
+  /**
+   * Verified dedicated X25519 identity public key + Ed25519 attestation.
+   * Only store when both are present and attestation was checked for this user id.
+   */
+  publicX25519Key?: string | null;
+  publicX25519KeySignature?: string | null;
   encryptedPrivateKey: EncryptedBlob;
   serverKeyShare: Uint8Array;
   passwordKdfSalt: Uint8Array;
@@ -53,6 +59,8 @@ export interface RegistrationBundleInput {
    * Used on self-hosted invite registration (membership + vault live in the instance workspace).
    */
   skipPersonalWorkspace?: boolean;
+  /** When set, use this id instead of generating one (attestation pre-bound to it). */
+  userId?: string;
 }
 
 export interface RegistrationBundleResult {
@@ -68,7 +76,9 @@ export async function insertRegistrationBundle(
   tx: QueryExecutor,
   input: RegistrationBundleInput,
 ): Promise<RegistrationBundleResult> {
-  const userId = generateEntityId();
+  const userId = input.userId?.trim() || generateEntityId();
+  const storeX25519 =
+    Boolean(input.publicX25519Key?.trim()) && Boolean(input.publicX25519KeySignature?.trim());
   const userRows = await tx.query<{ id: string }>(
     `
       INSERT INTO users (
@@ -77,6 +87,8 @@ export async function insertRegistrationBundle(
         public_key,
         public_pq_key,
         public_mldsa_key,
+        public_x25519_key,
+        public_x25519_key_sig,
         encrypted_private_key,
         server_key_share,
         password_kdf_salt,
@@ -89,7 +101,9 @@ export async function insertRegistrationBundle(
         login_verifier_salt,
         login_verifier_params_version
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz, $14, $15, $16)
+      VALUES (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::timestamptz, $16, $17, $18
+      )
       RETURNING id
     `,
     [
@@ -98,6 +112,8 @@ export async function insertRegistrationBundle(
       input.publicKey,
       input.publicPqKey,
       input.publicMldsaKey,
+      storeX25519 ? input.publicX25519Key!.trim() : null,
+      storeX25519 ? input.publicX25519KeySignature!.trim() : null,
       Buffer.from(serializeEncryptedBlobToStorage(input.encryptedPrivateKey)),
       Buffer.from(input.serverKeyShare),
       Buffer.from(input.passwordKdfSalt),

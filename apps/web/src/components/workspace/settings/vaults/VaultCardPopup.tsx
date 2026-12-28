@@ -35,6 +35,7 @@ import ExitNewItemFormConfirmPopup from "@/components/items/ExitNewItemFormConfi
 import { readVaultBundle } from "@/auth/localVaultBundle";
 import { base64ToBytes } from "@/auth/base64";
 import { useSectionReauth } from "@/auth/SectionReauthContext";
+import { recipientX25519WrapFields } from "@/crypto/recipientX25519Wrap";
 import { runSaveWithToast } from "@/lib/saveWithToast";
 
 import DeleteVaultConfirmPopup from "./DeleteVaultConfirmPopup";
@@ -353,6 +354,7 @@ export default function VaultCardPopup({
         senderPrivateKey: identity.ed25519SecretKey,
         recipientPublicKey: base64ToBytes(member.publicKey),
         recipientPqPublicKey: base64ToBytes(member.publicPqKey),
+        ...recipientX25519WrapFields(member, base64ToBytes),
       });
       out.set(targetUserId, wrapped);
     }
@@ -515,6 +517,7 @@ export default function VaultCardPopup({
                     encryptedVaultKey: currentWrapped.encryptedVaultKey,
                     recipientPrivateKey: identity.ed25519SecretKey,
                     recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+                    recipientX25519PrivateKey: identity.x25519SecretKey,
                   });
                   wraps = await wrapForMembers(
                     currentKey,

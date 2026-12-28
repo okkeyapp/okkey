@@ -48,6 +48,7 @@ const INSTANCE_WORKSPACE = "0063_self_hosted_instance_workspace.sql";
 const VAULT_EVENT_VERSION = "0064_vault_event_version.sql";
 const PLUGIN_APPROVAL_METHOD = "0065_device_approval_method_plugin.sql";
 const DEVICE_CREATING_SESSION = "0066_device_creating_session.sql";
+const USER_PUBLIC_X25519_KEY = "0067_user_public_x25519_key.sql";
 const FAMILY_TIER = "0047_retire_family_plan_tier.sql";
 
 test("duplicateMigrationNumbers reports shared prefixes only", () => {
@@ -107,6 +108,7 @@ test("migration numbers are unique and legacy filenames are aliases only", () =>
     VAULT_EVENT_VERSION,
     PLUGIN_APPROVAL_METHOD,
     DEVICE_CREATING_SESSION,
+    USER_PUBLIC_X25519_KEY,
   ];
   const tail = files.slice(files.indexOf(ordered[0]));
   assert.deepEqual(tail, ordered);
@@ -134,6 +136,8 @@ test("clean database applies every migration once through the runner", async (t)
     assert.equal(await columnExists(query, "server_mail_settings", "smtp_verified_at"), true);
     assert.equal(await columnExists(query, "workspace_invitations", "delivery_status"), true);
     assert.equal(await columnExists(query, "users", "public_mldsa_key"), true);
+    assert.equal(await columnExists(query, "users", "public_x25519_key"), true);
+    assert.equal(await columnExists(query, "users", "public_x25519_key_sig"), true);
     assert.equal(await columnExists(query, "users", "login_verifier"), true);
     assert.equal(await columnExists(query, "users", "login_verifier_salt"), true);
     assert.equal(await columnExists(query, "devices", "one_time_x25519_public"), true);
@@ -178,6 +182,7 @@ test("upgrade from v1.0.0-beta.2 applies migrations after 0043 once", async (t) 
     VAULT_EVENT_VERSION,
     PLUGIN_APPROVAL_METHOD,
     DEVICE_CREATING_SESSION,
+    USER_PUBLIC_X25519_KEY,
   ]);
 
   await withSchema(async ({ db, query }) => {

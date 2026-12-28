@@ -148,6 +148,7 @@ export default function ContactsShareReleaseController() {
         encryptedVaultKey: material.sealedKeyBlob as never,
         recipientPrivateKey: identity.ed25519SecretKey,
         recipientPqPrivateKey: identity.mlkem768DecapsulationKey,
+        recipientX25519PrivateKey: identity.x25519SecretKey ?? null,
       });
       share = await unsealContactShare(base64ToBytes(material.sealedShareB64), sealKey);
       const releaseWrap = await wrapShareForRelease(

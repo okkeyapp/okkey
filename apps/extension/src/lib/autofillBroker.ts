@@ -1347,6 +1347,7 @@ export async function handleAutofillSave(input: {
               accountVaultKey: fresh.vaultKey,
               core,
               encryptedPrivateKeyPayload: bundle.encrypted_private_key.payload,
+              userId: session.user_id,
             });
             await syncWebsiteFaviconForItem({
               apiBaseUrl: profile.apiBaseUrl,
@@ -1410,6 +1411,7 @@ export async function handleAutofillSave(input: {
           accountVaultKey: fresh.vaultKey,
           core,
           encryptedPrivateKeyPayload: bundle.encrypted_private_key.payload,
+          userId: session.user_id,
         });
         await syncWebsiteFaviconForItem({
           apiBaseUrl: profile.apiBaseUrl,
@@ -1630,6 +1632,7 @@ export async function handleAutofillSaveFormCommit(
               accountVaultKey: fresh.vaultKey,
               core,
               encryptedPrivateKeyPayload: bundle.encrypted_private_key.payload,
+              userId: session.user_id,
             });
             await syncWebsiteFaviconForItem({
               apiBaseUrl: profile.apiBaseUrl,
@@ -1664,6 +1667,7 @@ export async function handleAutofillSaveFormCommit(
           accountVaultKey: fresh.vaultKey,
           core,
           encryptedPrivateKeyPayload: bundle.encrypted_private_key.payload,
+          userId: session.user_id,
         });
         await syncWebsiteFaviconForItem({
           apiBaseUrl: profile.apiBaseUrl,

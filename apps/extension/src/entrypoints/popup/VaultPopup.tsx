@@ -824,6 +824,7 @@ export function VaultPopup(props: VaultPopupProps) {
                 accountVaultKey: secrets.vaultKey,
                 core,
                 encryptedPrivateKeyPayload,
+                userId,
               });
               keys.set(vault.id, key);
             } catch {

@@ -78,6 +78,8 @@ export type WorkspaceMemberRecord = {
   lastName: string | null;
   publicKey: string;
   publicPqKey: string | null;
+  publicX25519Key?: string | null;
+  publicX25519KeySignature?: string | null;
   roleId: string | null;
   roleBuiltinKey: string | null;
   roleName: string | null;
@@ -130,6 +132,8 @@ export type PendingVaultWrap = {
   profileId: string;
   publicKey: string;
   publicPqKey: string | null;
+  publicX25519Key?: string | null;
+  publicX25519KeySignature?: string | null;
 };
 
 /** Staged grant omitted from wraps because the recipient public key is invalid. */
@@ -2159,6 +2163,8 @@ export class WorkspaceMembersService {
       profile_id: string;
       public_key: string;
       public_pq_key: string | null;
+      public_x25519_key: string | null;
+      public_x25519_key_sig: string | null;
     }>(
       `
         SELECT
@@ -2166,7 +2172,9 @@ export class WorkspaceMembersService {
           iva.vault_id,
           iva.profile_id,
           u.public_key,
-          u.public_pq_key
+          u.public_pq_key,
+          u.public_x25519_key,
+          u.public_x25519_key_sig
         FROM workspace_invitation_vault_access iva
         JOIN workspace_invitations wi ON wi.id = iva.invitation_id
         JOIN users u ON u.id = wi.accepted_user_id
@@ -2195,6 +2203,7 @@ export class WorkspaceMembersService {
           profileId: row.profile_id,
           publicKey: row.public_key,
           publicPqKey: row.public_pq_key,
+          ...publishedX25519Fields(row.public_x25519_key, row.public_x25519_key_sig),
         });
       } else {
         skippedInvalidKeyRecipients.push({
@@ -2586,6 +2595,8 @@ export class WorkspaceMembersService {
       last_name: string | null;
       public_key: string;
       public_pq_key: string | null;
+      public_x25519_key: string | null;
+      public_x25519_key_sig: string | null;
       role_id: string | null;
       role_builtin_key: string | null;
       role_name: string | null;
@@ -2610,6 +2621,8 @@ export class WorkspaceMembersService {
           u.last_name,
           u.public_key,
           u.public_pq_key,
+          u.public_x25519_key,
+          u.public_x25519_key_sig,
           wm.role_id,
           r.builtin_key AS role_builtin_key,
           r.name AS role_name,
@@ -2683,6 +2696,7 @@ export class WorkspaceMembersService {
         lastName: row.last_name,
         publicKey: row.public_key,
         publicPqKey: row.public_pq_key,
+        ...publishedX25519Fields(row.public_x25519_key, row.public_x25519_key_sig),
         roleId: row.role_id,
         roleBuiltinKey: row.role_builtin_key,
         roleName: row.role_name,
@@ -2768,6 +2782,8 @@ export class WorkspaceMembersService {
       lastName: null,
       publicKey: "",
       publicPqKey: null,
+      publicX25519Key: null,
+      publicX25519KeySignature: null,
       roleId: row.role_id,
       roleBuiltinKey: row.role_builtin_key,
       roleName: row.role_name,
@@ -2800,4 +2816,20 @@ function displayName(user: MemberActorRef): string {
     return parts.join(" ");
   }
   return user.email;
+}
+
+/** Only expose a dedicated X25519 key when its userId-bound attestation is present. */
+function publishedX25519Fields(
+  publicKey: string | null | undefined,
+  signature: string | null | undefined,
+): { publicX25519Key: string | null; publicX25519KeySignature: string | null } {
+  if (
+    typeof publicKey === "string" &&
+    publicKey.trim() &&
+    typeof signature === "string" &&
+    signature.trim()
+  ) {
+    return { publicX25519Key: publicKey, publicX25519KeySignature: signature };
+  }
+  return { publicX25519Key: null, publicX25519KeySignature: null };
 }

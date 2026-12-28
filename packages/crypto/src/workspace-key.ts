@@ -24,6 +24,7 @@ import {
 import type { EncryptedBlobDto } from "@okkey/types";
 import { mapWasmError } from "./errors.js";
 import { ensureWasm } from "./wasm-init.js";
+import { verifyX25519IdentityAttestation } from "./x25519-identity.js";
 
 const WORKSPACE_KEY_LEN = 32;
 const NONCE_LEN = 24;
@@ -32,7 +33,10 @@ export const WORKSPACE_CIPHERTEXT_VERSION_LEN = 4;
 
 export const HYBRID_WORKSPACE_KEY_WRAP_SCHEME = "hybrid_ecc_pq_v1";
 export const WORKSPACE_KEY_WRAP_ENTITY = "workspace_key_wrap";
+/** Legacy wraps: Ed25519→X25519 conversion. */
 export const WORKSPACE_KEY_WRAP_ECC_MODE = "per_user_ed25519_x25519_v1";
+/** New wraps: dedicated per-user X25519 identity. */
+export const WORKSPACE_KEY_WRAP_X25519_ECC_MODE = "per_user_x25519_v1";
 
 export type WorkspaceScopedDomain = "logo" | "client-settings";
 
@@ -85,7 +89,52 @@ export type WrapWorkspaceKeyInput = {
   recipientUserId: string;
   recipientPublicKey: Uint8Array;
   recipientPqPublicKey: Uint8Array;
+  /**
+   * Dedicated X25519 public key. When present with a valid signature, wraps use
+   * `per_user_x25519_v1`. When both are omitted, falls back to Ed25519→X25519.
+   * When present but invalid/unsigned, throws (never silent downgrade).
+   */
+  recipientX25519PublicKey?: Uint8Array | null;
+  recipientX25519PublicKeySignature?: Uint8Array | null;
 };
+
+function resolveWorkspaceWrapEcc(input: WrapWorkspaceKeyInput): {
+  eccMode: typeof WORKSPACE_KEY_WRAP_X25519_ECC_MODE | typeof WORKSPACE_KEY_WRAP_ECC_MODE;
+  recipientX25519Public: Uint8Array;
+} {
+  const hasKey =
+    input.recipientX25519PublicKey != null && input.recipientX25519PublicKey.length > 0;
+  const hasSig =
+    input.recipientX25519PublicKeySignature != null &&
+    input.recipientX25519PublicKeySignature.length > 0;
+
+  if (!hasKey && !hasSig) {
+    const recipientX25519Public = withWasmError("ed25519PublicToX25519", () =>
+      ed25519_public_to_x25519(input.recipientPublicKey),
+    );
+    return { eccMode: WORKSPACE_KEY_WRAP_ECC_MODE, recipientX25519Public };
+  }
+
+  if (!hasKey || !hasSig) {
+    throw new Error("recipient X25519 identity key is incomplete or unsigned");
+  }
+  if (input.recipientX25519PublicKey!.length !== 32) {
+    throw new Error("recipient X25519 public key must be 32 bytes");
+  }
+  const ok = verifyX25519IdentityAttestation({
+    userId: input.recipientUserId,
+    ed25519PublicKey: input.recipientPublicKey,
+    x25519PublicKey: input.recipientX25519PublicKey!,
+    signature: input.recipientX25519PublicKeySignature!,
+  });
+  if (!ok) {
+    throw new Error("recipient X25519 identity attestation verification failed");
+  }
+  return {
+    eccMode: WORKSPACE_KEY_WRAP_X25519_ECC_MODE,
+    recipientX25519Public: input.recipientX25519PublicKey!,
+  };
+}
 
 /** Hybrid-wrap a workspace key to one member's identity public keys. */
 export async function wrapWorkspaceKeyForMember(
@@ -101,9 +150,7 @@ export async function wrapWorkspaceKeyForMember(
   if (input.recipientPqPublicKey.length < 32) {
     throw new Error("recipientPqPublicKey is required");
   }
-  const recipientX25519Public = withWasmError("ed25519PublicToX25519", () =>
-    ed25519_public_to_x25519(input.recipientPublicKey),
-  );
+  const { eccMode, recipientX25519Public } = resolveWorkspaceWrapEcc(input);
   const envelope = withWasmError("wrapWorkspaceKeyForMember", () =>
     encrypt_hybrid(
       new Uint8Array(32),
@@ -122,7 +169,7 @@ export async function wrapWorkspaceKeyForMember(
       entity: WORKSPACE_KEY_WRAP_ENTITY,
       recipient_user_id: input.recipientUserId,
       key_version: input.keyVersion,
-      ecc_mode: WORKSPACE_KEY_WRAP_ECC_MODE,
+      ecc_mode: eccMode,
     },
   };
 }
@@ -131,6 +178,8 @@ export type UnwrapWorkspaceKeyInput = {
   encryptedWorkspaceKey: EncryptedBlobDto;
   recipientPrivateKey: Uint8Array;
   recipientPqPrivateKey: Uint8Array;
+  /** Dedicated X25519 secret for `per_user_x25519_v1` wraps. */
+  recipientX25519PrivateKey?: Uint8Array | null;
 };
 
 export async function unwrapWorkspaceKeyForSelf(
@@ -144,22 +193,34 @@ export async function unwrapWorkspaceKeyForSelf(
   if (meta?.["key_wrap_scheme"] != null && meta["key_wrap_scheme"] !== HYBRID_WORKSPACE_KEY_WRAP_SCHEME) {
     throw new Error(`unsupported workspace key wrap scheme: ${String(meta["key_wrap_scheme"])}`);
   }
-  if (meta?.["ecc_mode"] !== WORKSPACE_KEY_WRAP_ECC_MODE) {
+  const eccMode = meta?.["ecc_mode"];
+  if (
+    eccMode !== WORKSPACE_KEY_WRAP_ECC_MODE &&
+    eccMode !== WORKSPACE_KEY_WRAP_X25519_ECC_MODE
+  ) {
     throw new Error("unsupported workspace key wrap ecc_mode");
   }
   const keyVersion = meta?.["key_version"];
   if (typeof keyVersion !== "number" || !Number.isInteger(keyVersion) || keyVersion < 1) {
     throw new Error("workspace key wrap is missing key_version");
   }
-  if (input.recipientPrivateKey.length !== 32) {
-    throw new Error("recipientPrivateKey (Ed25519 seed) must be 32 bytes");
-  }
   const envelope = withWasmError("unwrapWorkspaceKeyB64", () =>
     b64_decode(input.encryptedWorkspaceKey.payload),
   );
-  const eccPrivate = withWasmError("ed25519SecretToX25519", () =>
-    ed25519_secret_to_x25519(input.recipientPrivateKey),
-  );
+  let eccPrivate: Uint8Array;
+  if (eccMode === WORKSPACE_KEY_WRAP_X25519_ECC_MODE) {
+    if (!input.recipientX25519PrivateKey || input.recipientX25519PrivateKey.length !== 32) {
+      throw new Error("recipientX25519PrivateKey must be 32 bytes for per_user_x25519_v1");
+    }
+    eccPrivate = input.recipientX25519PrivateKey;
+  } else {
+    if (input.recipientPrivateKey.length !== 32) {
+      throw new Error("recipientPrivateKey (Ed25519 seed) must be 32 bytes");
+    }
+    eccPrivate = withWasmError("ed25519SecretToX25519", () =>
+      ed25519_secret_to_x25519(input.recipientPrivateKey),
+    );
+  }
   const workspaceKey = withWasmError("unwrapWorkspaceKeyForSelf", () =>
     decrypt_hybrid(eccPrivate, input.recipientPqPrivateKey, wrapAad(keyVersion), envelope),
   );
@@ -167,6 +228,17 @@ export async function unwrapWorkspaceKeyForSelf(
     throw new Error("unwrapped workspace key must be 32 bytes");
   }
   return workspaceKey;
+}
+
+/** True when a workspace wrap should be re-issued under the dedicated X25519 mode. */
+export function workspaceKeyWrapNeedsX25519Upgrade(
+  encryptedWorkspaceKey: EncryptedBlobDto,
+  hasVerifiedRecipientX25519: boolean,
+): boolean {
+  if (!hasVerifiedRecipientX25519) {
+    return false;
+  }
+  return encryptedWorkspaceKey.meta?.["ecc_mode"] !== WORKSPACE_KEY_WRAP_X25519_ECC_MODE;
 }
 
 export async function encryptWorkspaceScopedBytes(input: {
