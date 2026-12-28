@@ -23,6 +23,10 @@ import { resolveLinkBaseUrl, type PublicAppUrlResolver } from "../mail-settings/
 import {
   assertWorkspacePermission,
   assertWorkspacePermissionOnObject,
+  parsePermissionsMatrix,
+  resolveWorkspacePermissions,
+  WORKSPACE_PERMISSION_RESOURCES,
+  type WorkspacePermissionAction,
   type WorkspacePermissionsMatrix,
   type WorkspaceResourcePermission,
   WorkspacePermissionError,
@@ -523,6 +527,7 @@ export class WorkspaceMembersService {
         throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "cannot invite as owner");
       }
       this.assertAssignableWorkspaceRole(workspace, role);
+      await this.assertActorMayAssignRole(workspaceId, workspace.ownerId, actorId, role);
 
       if (item.deliveryMethod === "link") {
         if (item.email != null && String(item.email).trim() !== "") {
@@ -1194,6 +1199,7 @@ export class WorkspaceMembersService {
       "put",
       row.invited_by_user_id === actorId,
     );
+    await this.assertActorMayAssignRole(workspaceId, workspace.ownerId, actorId, role);
     if (row.status !== "pending") {
       throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "invitation is not pending");
     }
@@ -1340,6 +1346,9 @@ export class WorkspaceMembersService {
     if (targetUserId === workspace.ownerId) {
       throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "cannot change owner role");
     }
+    if (actorId !== workspace.ownerId && targetUserId === actorId) {
+      throw new WorkspaceMembersServiceError("ACCESS_DENIED", 403, "cannot change your own role");
+    }
 
     const role = await this.loadRole(workspaceId, roleId);
     if (!role) {
@@ -1371,6 +1380,7 @@ export class WorkspaceMembersService {
       "put",
       memberRows[0].invited_by_user_id === actorId || targetUserId === actorId,
     );
+    await this.assertActorMayAssignRole(workspaceId, workspace.ownerId, actorId, role);
     if (memberRows[0].role_id === roleId) {
       return;
     }
@@ -2537,9 +2547,14 @@ export class WorkspaceMembersService {
   }
 
   private async loadRole(workspaceId: string, roleId: string) {
-    const rows = await this.db.query<{ id: string; builtin_key: string | null; name: string }>(
+    const rows = await this.db.query<{
+      id: string;
+      builtin_key: string | null;
+      name: string;
+      permissions_json?: unknown;
+    }>(
       `
-        SELECT id, builtin_key, name FROM roles
+        SELECT id, builtin_key, name, permissions_json FROM roles
         WHERE id = $1 AND workspace_id = $2
         LIMIT 1
       `,
@@ -2549,7 +2564,63 @@ export class WorkspaceMembersService {
     if (!row) {
       return null;
     }
-    return { id: row.id, builtinKey: row.builtin_key, name: row.name };
+    return {
+      id: row.id,
+      builtinKey: row.builtin_key,
+      name: row.name,
+      permissionsJson: row.permissions_json,
+    };
+  }
+
+  /**
+   * Non-owner actors may only assign roles that stay within their own effective
+   * permissions, and may assign the built-in admin role only when they hold it.
+   */
+  private async assertActorMayAssignRole(
+    workspaceId: string,
+    ownerId: string,
+    actorId: string,
+    role: { builtinKey: string | null; permissionsJson?: unknown },
+  ): Promise<void> {
+    if (actorId === ownerId) {
+      return;
+    }
+    const denied = () =>
+      new WorkspaceMembersServiceError(
+        "ACCESS_DENIED",
+        403,
+        "cannot assign a role that exceeds your own permissions",
+      );
+
+    let actorMatrix: WorkspacePermissionsMatrix;
+    try {
+      actorMatrix = await resolveWorkspacePermissions(this.db, workspaceId, actorId);
+    } catch (error) {
+      if (error instanceof WorkspacePermissionError) {
+        throw new WorkspaceMembersServiceError(error.code, error.statusCode, error.message);
+      }
+      throw error;
+    }
+    if (!permissionsDominate(actorMatrix, parsePermissionsMatrix(role.permissionsJson))) {
+      throw denied();
+    }
+
+    if (role.builtinKey === "admin") {
+      const rows = await this.db.query<{ builtin_key: string | null }>(
+        `
+          SELECT r.builtin_key
+          FROM workspace_members wm
+          JOIN roles r ON r.id = wm.role_id
+          WHERE wm.workspace_id = $1
+            AND wm.user_id = $2
+          LIMIT 1
+        `,
+        [workspaceId, actorId],
+      );
+      if (rows[0]?.builtin_key !== "admin") {
+        throw denied();
+      }
+    }
   }
 
   private async loadUserBrief(userId: string): Promise<MemberActorRef | null> {
@@ -2808,6 +2879,32 @@ export class WorkspaceMembersService {
       lastLoginAt: null,
     }));
   }
+}
+
+/** Power order for get/put/delete levels: none (0) < own only (2) < all (1). */
+function permissionRank(action: WorkspacePermissionAction, level: number): number {
+  if (action === "post") {
+    return level >= 1 ? 1 : 0;
+  }
+  if (level === 1) {
+    return 2;
+  }
+  return level === 2 ? 1 : 0;
+}
+
+/** True when `actor` grants at least everything `target` grants, for every cell. */
+function permissionsDominate(
+  actor: WorkspacePermissionsMatrix,
+  target: WorkspacePermissionsMatrix,
+): boolean {
+  const actions: WorkspacePermissionAction[] = ["get", "post", "put", "delete"];
+  return WORKSPACE_PERMISSION_RESOURCES.every((resource) =>
+    actions.every(
+      (action) =>
+        permissionRank(action, target[resource][action]) <=
+        permissionRank(action, actor[resource][action]),
+    ),
+  );
 }
 
 function displayName(user: MemberActorRef): string {
