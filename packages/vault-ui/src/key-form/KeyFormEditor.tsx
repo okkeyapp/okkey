@@ -112,6 +112,7 @@ import {
 import type { TotpAlgorithm } from "@okkey/types";
 import type { TotpQrScanOutcome } from "./otpauthTotpUri.js";
 import { createTotp, getTotpTokenState, parseTotpParams, shouldShowTotpCodePreview } from "./totpFromSecret.js";
+import { resolveOpenWebsiteUrl } from "./openWebsiteUrl.js";
 import {
   BANK_DETAILS_SECTION_ID,
   CRYPTO_WALLET_WALLET_SECTION_ID,
@@ -3422,7 +3423,12 @@ export function KeyFormEditor({
   }
 
   function openWebsite(value: string) {
-    const openedWindow = window.open(value, "_blank", "noopener,noreferrer");
+    const url = resolveOpenWebsiteUrl(value);
+    if (url === null) {
+      return;
+    }
+
+    const openedWindow = window.open(url, "_blank", "noopener,noreferrer");
     if (openedWindow) {
       openedWindow.opener = null;
     }
