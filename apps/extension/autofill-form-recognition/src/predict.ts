@@ -72,11 +72,11 @@ export function selectorForInput(el: HTMLInputElement): string {
   const name = el.getAttribute("name");
   const type = (el.type || "text").toLowerCase();
   if (name) {
-    return `input[type="${type}"][name="${name.replace(/"/g, '\\"')}"]`;
+    return `input[type="${type}"][name="${cssEscapeIdent(name)}"]`;
   }
   const ac = el.getAttribute("autocomplete");
   if (ac) {
-    return `input[type="${type}"][autocomplete="${ac.replace(/"/g, '\\"')}"]`;
+    return `input[type="${type}"][autocomplete="${cssEscapeIdent(ac)}"]`;
   }
   const all = Array.from(el.ownerDocument.querySelectorAll("input"));
   const index = all.indexOf(el);
