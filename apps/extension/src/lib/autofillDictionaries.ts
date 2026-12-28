@@ -85,9 +85,20 @@ export const WHATWG_AUTOCOMPLETE_KIND: Record<string, string> = {
 const U_WB = String.raw`(?<![\p{L}\p{N}_])`;
 const U_WE = String.raw`(?![\p{L}\p{N}_])`;
 
-/** OTP / one-time verification (EN + RU). Not backup/recovery codes. */
+/** OTP / one-time verification (EN + RU + DE). Not backup/recovery codes. */
 export const OTP_HINT =
-  /one[-_\s]?time(?:[-_\s]?pass(?:word|code)?)?|email[-_]?otp|login[-_]?otp|\botp\b|\btotp\b|\b2fa\b|\bmfa\b|authenticator|verification[-_\s]?code|auth[-_\s]?code|passcode|одноразов\p{L}*[-_\s]?код|код\s*подтвержд|код\s*из\s*(?:смс|sms|письм|приложен)|проверочн\p{L}*\s*код|(?<![\p{L}\p{N}_])код\s*проверк/iu;
+  /one[-_\s]?time(?:[-_\s]?pass(?:word|code)?)?|email[-_]?otp|login[-_]?otp|\botp\b|\btotp\b|\b2fa\b|\bmfa\b|\btfa\b|two[-_\s]?factor|(?:two|2)[-_\s]?step|authenticator|verification[-_\s]?code|auth[-_\s]?code|passcode|(?:login|sign[-_\s]?in|sms|confirmation)[-_\s]?code|одноразов\p{L}*[-_\s]?код|код\s*подтвержд|код\s*из\s*(?:смс|sms|письм|приложен)|проверочн\p{L}*\s*код|(?<![\p{L}\p{N}_])код\s*проверк|(?<![\p{L}\p{N}_])(?:смс|sms)[-\s]?код|двухфактор\p{L}*|двухэтап\p{L}*|einmal(?:code|passwort|kennwort)|bestätigungscode|verifizierungscode|zwei[-\s]?faktor\p{L}*/iu;
+
+/**
+ * Weak OTP tokens (bare «code» / «PIN»). Only counted when the same signal source
+ * matched no other keyword kind, so «Postal code» / «Security code» keep their kinds.
+ */
+export const OTP_WEAK_TOKEN =
+  /(?<![\p{L}\p{N}])(?:code|pin|pincode|token|код|пин|пин[-\s]?код)(?![\p{L}\p{N}])/iu;
+
+/** «code» fields that are never one-time codes. */
+export const NON_OTP_CODE_HINT =
+  /invite|invitation|referr|promo|coupon|voucher|gift|discount|postal|zip|post[-_\s]?code|country|area|dial|region|security|card|cvv|cvc|bank|swift|sort[-_\s]?code|branch|department|tax|vat|captcha|qr|bar[-_\s]?code|embed|html|source|приглаш|реферал|промо|купон|скидк|подар|почтов|индекс|стран|капч|штрих|подразделен|банк/iu;
 
 /** Backup / recovery / reserve codes must never classify as OTP. */
 export const BACKUP_RECOVERY_CODE_HINT =
@@ -286,6 +297,55 @@ export const TRAVEL_FORM_HEADING =
 /** Current / new / confirm password wording (EN + RU). */
 export const CONFIRM_PASSWORD_HINT =
   /\b(confirm|repeat|re[-_]?type|re[-_]?enter|verify)\b.*\bpass|\bpass\w*\b.*\b(confirm|repeat)|подтверд\p{L}*\s*парол|повтор\p{L}*\s*парол|пароль\s*ещё|пароль\s*еще|ещё\s*раз|еще\s*раз/iu;
+
+/** Password nouns (EN + RU + DE) used by the password-role scorer on tokenized hint text. */
+const PASSWORD_NOUN = String.raw`(?:pass(?:word|wd|code)?|pwd|pw|passwort\p{L}*|kennwort\p{L}*|парол\p{L}*)`;
+
+/**
+ * Current / old password wording on tokenized hint text (`currPass` → `curr Pass`,
+ * `alt_pwd` → `alt pwd`). EN + RU + DE.
+ */
+export const CURRENT_PASSWORD_ROLE_HINT = new RegExp(
+  [
+    `${U_WB}(?:current|curr|cur|old|existing|actual|present|previous|prev|alt|altes|alten|aktuell\\p{L}*|bisherig\\p{L}*|derzeitig\\p{L}*|текущ\\p{L}*|стар\\p{L}*|прежн\\p{L}*|действующ\\p{L}*|нынешн\\p{L}*)${U_WE}[-_\\s]*(?:\\p{L}+\\s+)?${PASSWORD_NOUN}${U_WE}`,
+    `${U_WB}${PASSWORD_NOUN}[-_\\s]*(?:current|curr|old|existing|alt)${U_WE}`,
+    `${U_WB}(?:current|curr|old|alt)(?:pass(?:word)?|pwd)${U_WE}`,
+  ].join("|"),
+  "iu",
+);
+
+/** Confirm / repeat wording; on a password field the noun may be omitted («Repeat»). */
+export const CONFIRM_PASSWORD_ROLE_HINT = new RegExp(
+  [
+    `${U_WB}(?:confirm\\p{L}*|repeat\\p{L}*|re[-_\\s]?type|re[-_\\s]?enter|retype|reenter|verify|verification|again|bestätig\\p{L}*|wiederhol\\p{L}*|повтор\\p{L}*|подтверд\\p{L}*|подтвержд\\p{L}*)${U_WE}`,
+    `${U_WB}${PASSWORD_NOUN}[-_\\s]?(?:2|again|check|confirm\\p{L}*|repeat|verify)${U_WE}`,
+    `${U_WB}(?:confirm|repeat|verify)(?:pass(?:word)?|pwd)${U_WE}`,
+    `ещё\\s*раз|еще\\s*раз`,
+  ].join("|"),
+  "iu",
+);
+
+/** New / create password wording (EN + RU + DE). */
+export const NEW_PASSWORD_ROLE_HINT = new RegExp(
+  [
+    `${U_WB}(?:new|neu|neue|neues|neuen|nouveau|create|choose|set|desired|нов\\p{L}*)${U_WE}[-_\\s]*${PASSWORD_NOUN}${U_WE}`,
+    `${U_WB}(?:придума\\p{L}*|созда\\p{L}*|задай\\p{L}*|задайте|установ\\p{L}*)${U_WE}[-_\\s]*${PASSWORD_NOUN}`,
+    `${U_WB}(?:new|neu)(?:pass(?:word)?|pwd)${U_WE}`,
+  ].join("|"),
+  "iu",
+);
+
+/** Change-password form copy (headings / submit labels). EN + RU + DE. */
+export const CHANGE_PASSWORD_TEXT = new RegExp(
+  `${U_WB}(?:(?:change|update|edit|save)\\s+(?:your\\s+)?(?:new\\s+)?password|password\\s+(?:change|update)|(?:сменить|изменить|обновить|сохранить)\\s+(?:нов\\p{L}*\\s+)?парол\\p{L}*|(?:смена|изменение|обновление)\\s+парол\\p{L}*|(?:passwort|kennwort)\\s+(?:ändern|aktualisieren|speichern)|(?:passwort|kennwort)änderung)${U_WE}`,
+  "iu",
+);
+
+/** Two-factor setup / verification copy (headings / submit labels). EN + RU + DE. */
+export const TWO_FACTOR_TEXT = new RegExp(
+  `${U_WB}(?:two[-\\s]?factor|2fa|mfa|tfa|two[-\\s]?step|2[-\\s]?step|authenticator|one[-\\s]?time|verification\\s+code|двухфактор\\p{L}*|двухэтап\\p{L}*|одноразов\\p{L}*|код\\s+подтвержд\\p{L}*|zwei[-\\s]?faktor\\p{L}*|bestätigungscode)${U_WE}`,
+  "iu",
+);
 
 export const ACCOUNT_CREATION_PASSWORD_HINT = new RegExp(
   `${U_WB}(?:new[-_\\s]?password|create[-_\\s]?password|choose[-_\\s]?password|set[-_\\s]?password|confirm[-_\\s]?password|repeat[-_\\s]?password|создай(?:те)?\\s*парол\\p{L}*|новый\\s*парол\\p{L}*|придумай(?:те)?\\s*парол\\p{L}*)${U_WE}`,

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head><meta charset="utf-8" /><title>Fixture Auth Login With Register Tab (RU)</title></head>
+  <body>
+    <div class="auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="auth-tab active">Вход</button>
+        <button type="button" role="tab" aria-selected="false" class="auth-tab">Регистрация</button>
+      </div>
+      <div class="tab-content">
+        <div class="tab-pane active" role="tabpanel">
+          <form id="login" action="/auth/" method="post">
+            <input id="login-email" type="email" name="email" placeholder="Электронная почта" />
+            <input id="login-password" type="password" name="password" placeholder="Пароль" />
+            <a href="/auth/forgot/">Забыли пароль?</a>
+            <button type="submit">Войти</button>
+            <p>Нет аккаунта? <a href="/auth/register/">Регистрация</a></p>
+          </form>
+        </div>
+        <div class="tab-pane" role="tabpanel" style="display: none">
+          <form id="register" action="/auth/register/" method="post">
+            <h2>Регистрация</h2>
+            <input type="text" name="name" placeholder="Имя" />
+            <input type="email" name="email" placeholder="Электронная почта" />
+            <input type="password" name="password" placeholder="Придумайте пароль" />
+            <input type="password" name="password2" placeholder="Повторите пароль" />
+            <button type="submit">Зарегистрироваться</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

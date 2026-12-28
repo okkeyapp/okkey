@@ -400,6 +400,57 @@ export function isElementVisiblyFillable(
   return true;
 }
 
+/** True when no ancestor (or the element) is `display:none` / `visibility:hidden` / hidden / aria-hidden / inert. */
+export function isStyleVisible(el: Element): boolean {
+  const view = el.ownerDocument?.defaultView;
+  let cursor: Element | null = el;
+  while (cursor) {
+    if (
+      cursor.hasAttribute("hidden") ||
+      cursor.getAttribute("aria-hidden") === "true" ||
+      cursor.hasAttribute("inert")
+    ) {
+      return false;
+    }
+    const style = view?.getComputedStyle(cursor);
+    if (style && (style.display === "none" || style.visibility === "hidden")) {
+      return false;
+    }
+    cursor = cursor.parentElement;
+  }
+  return true;
+}
+
+function documentHasLayout(doc: Document): boolean {
+  try {
+    return (
+      doc.documentElement.getClientRects().length > 0 ||
+      (doc.body?.getClientRects().length ?? 0) > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a field counts toward password position / count in its active form.
+ * Uses {@link isElementVisiblyFillable}; when the document exposes no layout at all
+ * (headless DOM without geometry), falls back to style-only visibility so
+ * `display:none` decoys are still excluded.
+ */
+export function isFieldInActiveLayout(el: HTMLInputElement): boolean {
+  if (el.type.toLowerCase() === "hidden" || el.disabled) {
+    return false;
+  }
+  if (isElementVisiblyFillable(el, { allowReadonly: true })) {
+    return true;
+  }
+  if (el.getClientRects().length > 0 || documentHasLayout(el.ownerDocument)) {
+    return false;
+  }
+  return isStyleVisible(el);
+}
+
 /**
  * Extract logical field groups: each nested form separately, then top-level forms,
  * then attach nearby orphan login companions (HTML parser drops nested `<form>` and

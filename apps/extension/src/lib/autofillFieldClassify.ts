@@ -1,15 +1,19 @@
 /**
- * Autofill field classification via an ordered signal ladder.
+ * Autofill field classification via weighted evidence scoring.
  *
- * Ladder (first confident step wins; lower steps never overwrite):
+ * Every signal votes for a candidate kind with a weight ({@link FIELD_SIGNAL_WEIGHTS});
+ * the kind with the highest accumulated score wins, so one noisy attribute cannot
+ * override consensus of the others. Signal sources (strongest first):
  * 1. SAWF-style `data-form-type`
  * 2. `autocomplete` per WHATWG (tolerating common site mistakes)
  * 3. `type`
- * 4. label / aria
- * 5. name / id / placeholder
- * 6. position / context (optional {@link ClassifyContext})
+ * 4. label / aria (explicit, wrapping, `aria-labelledby`, field-group container)
+ * 5. name / id / placeholder / `formcontrolname` / `title` / `data-*`
+ * 6. OTP shape (digit cells, numeric code inputs)
+ * 7. position / context (optional {@link ClassifyContext})
  *
- * Cards and addresses use the same ladder. No ML. Dictionaries are owned EN+RU.
+ * Ties are broken by the most explicit source. Cards and addresses use the same
+ * scorer. No ML. Dictionaries are owned EN+RU (+DE tokens).
  */
 
 import {
@@ -69,6 +73,8 @@ import {
   NATIONALITY,
   ISSUING_AUTH,
   BIRTH_PLACE,
+  NON_OTP_CODE_HINT,
+  OTP_WEAK_TOKEN,
   LOYALTY_PROVIDER,
   LOYALTY_CARD_NUMBER,
   LOYALTY_BARCODE,
@@ -181,6 +187,11 @@ export type AutofillInputHints = {
   role?: string;
   /** SAWF-style hint from `data-form-type` (read when present). */
   dataFormType?: string;
+  /**
+   * Extra developer-facing attribute tokens (`formcontrolname`, `title`, `data-testid`, …).
+   * Scored with name / id / placeholder.
+   */
+  attributeText?: string;
   /** Containing form/section specialty scope (never concatenated into labelText). */
   specialtyForm?: SpecialtyFormScope;
 };
@@ -281,7 +292,15 @@ function asKind(value: string | undefined | null): AutofillFieldKind | null {
 }
 
 export function attrBlob(el: AutofillInputHints): string {
-  return [el.name, el.id, el.autocomplete, el.placeholder, el.ariaLabel, el.labelText]
+  return [
+    el.name,
+    el.id,
+    el.autocomplete,
+    el.placeholder,
+    el.ariaLabel,
+    el.labelText,
+    el.attributeText,
+  ]
     .filter(Boolean)
     .join(" ");
 }
@@ -291,7 +310,20 @@ function labelAriaBlob(el: AutofillInputHints): string {
 }
 
 function nameIdPlaceholderBlob(el: AutofillInputHints): string {
-  return [el.name, el.id, el.placeholder].filter(Boolean).join(" ");
+  return [el.name, el.id, el.placeholder, el.attributeText].filter(Boolean).join(" ");
+}
+
+/**
+ * Split developer identifiers into words so dictionaries with word edges match
+ * (`currPass` → `curr Pass`, `neu_verify_pwd` → `neu verify pwd`, `user[email]` → `user email`).
+ */
+export function tokenizeHintText(text: string): string {
+  return text
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1 $2")
+    .replace(/[_\-.[\]()/\\:#]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function acToken(ac: string, token: string): boolean {
@@ -382,7 +414,8 @@ export function isDeniedAutofillField(input: AutofillInputHints): boolean {
     return true;
   }
 
-  const blob = attrBlob(input);
+  // `attributeText` (title / data-*) often carries validation copy — keep it out of the denylist.
+  const blob = attrBlob({ ...input, attributeText: undefined });
   const role = input.role?.toLowerCase();
   if (role === "searchbox" || role === "switch" || role === "checkbox" || role === "radio") {
     return true;
@@ -623,7 +656,7 @@ function matchKeywordKind(blob: string): AutofillFieldKind | null {
   return null;
 }
 
-/** Ladder step 1: SAWF-style data-form-type. */
+/** Signal 1: SAWF-style data-form-type. */
 function classifyFromSawf(input: AutofillInputHints): AutofillFieldKind | null {
   const raw = (input.dataFormType ?? "").trim().toLowerCase();
   if (!raw) {
@@ -637,8 +670,8 @@ function classifyFromSawf(input: AutofillInputHints): AutofillFieldKind | null {
 }
 
 /**
- * Ladder step 2: autocomplete (WHATWG tokens + common site mistakes).
- * Non-standard values do not block lower steps when unrecognized.
+ * Signal 2: autocomplete (WHATWG tokens + common site mistakes).
+ * Non-standard values cast no vote.
  */
 function classifyFromAutocomplete(input: AutofillInputHints): AutofillFieldKind | null {
   const ac = (input.autocomplete ?? "").toLowerCase().trim();
@@ -677,20 +710,13 @@ function classifyFromAutocomplete(input: AutofillInputHints): AutofillFieldKind 
   return null;
 }
 
-/** Ladder step 3: HTML input type (and strong type-adjacent cues). */
+/** Signal 3: HTML input type (and strong type-adjacent cues). */
 function classifyFromType(input: AutofillInputHints): AutofillFieldKind | null {
   const type = (input.type || "text").toLowerCase();
   if (type === "password") {
-    if (isBackupOrRecoveryCodeField(input)) {
-      return "password";
-    }
-    // Digit OTP boxes sometimes use type=password.
-    if (input.maxLength === 1 && (input.inputMode === "numeric" || input.inputMode === "decimal")) {
-      return "otp";
-    }
     return "password";
   }
-  if (type === "email" || input.inputMode === "email") {
+  if (type === "email") {
     return "email";
   }
   if (type === "tel" && TEL_HINT.test(attrBlob(input))) {
@@ -699,116 +725,196 @@ function classifyFromType(input: AutofillInputHints): AutofillFieldKind | null {
   return null;
 }
 
-/** Ladder step 4: explicit label / aria. */
-function classifyFromLabelAria(input: AutofillInputHints): AutofillFieldKind | null {
-  const blob = labelAriaBlob(input);
-  if (!blob) {
-    return null;
-  }
-  if (isBackupOrRecoveryCodeField(input)) {
-    return null;
-  }
-  const kind = matchKeywordKind(blob);
-  if (kind) {
-    return kind;
-  }
-  if (isPersonFullNameField(blob, "")) {
-    return "name";
-  }
-  return null;
-}
-
-/** Ladder step 5: name / id / placeholder. */
-function classifyFromNameIdPlaceholder(input: AutofillInputHints): AutofillFieldKind | null {
-  const blob = nameIdPlaceholderBlob(input);
-  if (!blob) {
-    return null;
-  }
-  if (isBackupOrRecoveryCodeField(input)) {
-    return null;
-  }
-  const kind = matchKeywordKind(blob);
-  if (kind) {
-    return kind;
-  }
-  // Bare name=name / id=*name* without username cues.
-  if (isPersonFullNameField(attrBlob(input), input.autocomplete ?? "")) {
-    return "name";
-  }
-  return null;
-}
-
 /**
- * Ladder step 6: position / context.
+ * Signal 7: position / context.
  * - First text field before a password → username
- * - Two passwords in a row → new + confirm (both password kind; roles resolved elsewhere)
- * Heading Sign in / Register is consumed by form-type detection; here we only fill gaps.
+ * Password roles (current / new / confirm) are scored in form detection.
  */
 function classifyFromPositionContext(
   input: AutofillInputHints,
   context: ClassifyContext | undefined,
 ): AutofillFieldKind | null {
-  if (!context) {
+  if (!context?.firstTextBeforePassword) {
     return null;
   }
   const type = (input.type || "text").toLowerCase();
-  if (type === "password") {
-    return "password";
-  }
-  if (context.firstTextBeforePassword) {
-    const t = type === "text" || type === "email" || type === "tel" || type === "";
-    if (t) {
-      return type === "email" ? "email" : "username";
-    }
+  if (type === "text" || type === "email" || type === "tel" || type === "") {
+    return type === "email" ? "email" : "username";
   }
   return null;
 }
 
+/** Signal sources, strongest (most explicit) first; the order breaks score ties. */
+export type AutofillSignalSource =
+  | "data-form-type"
+  | "autocomplete"
+  | "type"
+  | "label"
+  | "attributes"
+  | "otp-shape"
+  | "context";
+
+const SIGNAL_SOURCE_RANK: Record<AutofillSignalSource, number> = {
+  "data-form-type": 0,
+  autocomplete: 1,
+  type: 2,
+  label: 3,
+  attributes: 4,
+  "otp-shape": 5,
+  context: 6,
+};
+
 /**
- * Numeric OTP heuristics applied after ladder steps when still unresolved,
- * or to refine password → otp for one-time boxes.
+ * Evidence weights for {@link scoreAutofillInput}. Explicit page contracts
+ * (`data-form-type`, `autocomplete`, `type`) outweigh one label, but label + name
+ * (+ OTP keywords / shape) together outweigh a single contradicting contract.
  */
-function refineOtpHeuristics(
-  input: AutofillInputHints,
-  current: AutofillFieldKind | null,
-): AutofillFieldKind | null {
-  if (isBackupOrRecoveryCodeField(input)) {
-    return current === "otp" ? null : current;
+export const FIELD_SIGNAL_WEIGHTS = {
+  dataFormType: 12,
+  autocomplete: 10,
+  inputType: 10,
+  inputModeEmail: 6,
+  labelAria: 6,
+  attributes: 4,
+  /** Specific OTP / 2FA keyword anywhere in the field hints (beats `type=password`). */
+  otpKeyword: 17,
+  /** Bare «code» / «PIN» in a source that matched no other kind. */
+  otpWeakToken: 3,
+  /** Single-digit numeric cell of a segmented OTP group. */
+  otpDigitCell: 24,
+  /** Short numeric input whose hints mention code / pass / PIN. */
+  otpNumericCode: 5,
+  context: 2,
+} as const;
+
+export type AutofillFieldKindScore = {
+  kind: AutofillFieldKind;
+  score: number;
+  /** Sources that voted for this kind, strongest first. */
+  sources: AutofillSignalSource[];
+};
+
+type KindBallot = Map<AutofillFieldKind, AutofillFieldKindScore>;
+
+function vote(
+  ballot: KindBallot,
+  kind: AutofillFieldKind | null,
+  weight: number,
+  source: AutofillSignalSource,
+): void {
+  if (!kind || weight <= 0) {
+    return;
   }
+  const entry = ballot.get(kind) ?? { kind, score: 0, sources: [] };
+  entry.score += weight;
+  if (!entry.sources.includes(source)) {
+    entry.sources.push(source);
+    entry.sources.sort((a, b) => SIGNAL_SOURCE_RANK[a] - SIGNAL_SOURCE_RANK[b]);
+  }
+  ballot.set(kind, entry);
+}
+
+function strongestSourceRank(entry: AutofillFieldKindScore): number {
+  const first = entry.sources[0];
+  return first ? SIGNAL_SOURCE_RANK[first] : Number.POSITIVE_INFINITY;
+}
+
+/** Keyword vote for one text source (label / attributes); weak OTP tokens only when nothing else matched. */
+function voteKeywordSource(
+  ballot: KindBallot,
+  blob: string,
+  weight: number,
+  source: AutofillSignalSource,
+  fullNameBlob: string,
+  autocomplete: string,
+): void {
+  if (!blob) {
+    return;
+  }
+  const kind = matchKeywordKind(blob);
+  if (kind) {
+    vote(ballot, kind, weight, source);
+    return;
+  }
+  if (isPersonFullNameField(fullNameBlob, autocomplete)) {
+    vote(ballot, "name", weight, source);
+    return;
+  }
+  const tokens = tokenizeHintText(blob);
+  if (OTP_WEAK_TOKEN.test(tokens) && !NON_OTP_CODE_HINT.test(blob)) {
+    vote(ballot, "otp", FIELD_SIGNAL_WEIGHTS.otpWeakToken, source);
+  }
+}
+
+const IDENTIFIER_OR_SECRET_KINDS = new Set<AutofillFieldKind>(["username", "email", "password"]);
+
+/**
+ * Score every candidate kind for a field. Ranked best-first; empty when the field is
+ * denied, a backup/recovery code, or carries no recognizable evidence.
+ */
+export function scoreAutofillInput(
+  input: AutofillInputHints,
+  context?: ClassifyContext,
+): AutofillFieldKindScore[] {
+  if (isDeniedAutofillField(input) || isBackupOrRecoveryCodeField(input)) {
+    return [];
+  }
+  const ballot: KindBallot = new Map();
+  const w = FIELD_SIGNAL_WEIGHTS;
   const type = (input.type || "text").toLowerCase();
+  const ac = input.autocomplete ?? "";
+
+  const sawfKind = classifyFromSawf(input);
+  vote(ballot, sawfKind, w.dataFormType, "data-form-type");
+  const acKind = classifyFromAutocomplete(input);
+  vote(ballot, acKind, w.autocomplete, "autocomplete");
+  vote(ballot, classifyFromType(input), w.inputType, "type");
+  if (type !== "email" && input.inputMode === "email") {
+    vote(ballot, "email", w.inputModeEmail, "type");
+  }
+
+  voteKeywordSource(ballot, labelAriaBlob(input), w.labelAria, "label", labelAriaBlob(input), "");
+  voteKeywordSource(
+    ballot,
+    nameIdPlaceholderBlob(input),
+    w.attributes,
+    "attributes",
+    attrBlob(input),
+    ac,
+  );
+
+  // OTP keywords are specific enough to beat `type=password` / a misapplied
+  // `autocomplete=username`, but not an explicit non-identifier contract (tel, cc-*, …).
   const blob = attrBlob(input);
-  const numericOtp =
+  const explicitOther = [sawfKind, acKind].some(
+    (kind) => kind != null && kind !== "otp" && !IDENTIFIER_OR_SECRET_KINDS.has(kind),
+  );
+  if (OTP_HINT.test(blob) && !explicitOther) {
+    vote(ballot, "otp", w.otpKeyword, "otp-shape");
+  }
+  const numeric =
     input.inputMode === "numeric" ||
     input.inputMode === "decimal" ||
     type === "tel" ||
     type === "number";
-
-  if (current === "password") {
-    if (OTP_HINT.test(blob)) {
-      return "otp";
-    }
-    if (input.maxLength === 1 && numericOtp) {
-      return "otp";
-    }
-    return current;
+  const maxLength = input.maxLength ?? -1;
+  if (numeric && maxLength === 1) {
+    vote(ballot, "otp", w.otpDigitCell, "otp-shape");
+  } else if (
+    numeric &&
+    maxLength >= 4 &&
+    maxLength <= 8 &&
+    /code|pass|pin|код|пин/iu.test(blob) &&
+    (ballot.size === 0 || ballot.has("otp"))
+  ) {
+    vote(ballot, "otp", w.otpNumericCode, "otp-shape");
   }
 
-  if (current) {
-    return current;
-  }
+  vote(ballot, classifyFromPositionContext(input, context), w.context, "context");
 
-  if (OTP_HINT.test(blob)) {
-    return "otp";
-  }
-  // Segmented OTP digit boxes (owned fixtures: 4 / 6 / 8 cells) — with or without
-  // autocomplete=one-time-code on every cell.
-  if (input.maxLength === 1 && numericOtp) {
-    return "otp";
-  }
-  if (numericOtp && (input.maxLength === 6 || input.maxLength === 8) && /code|pass/i.test(blob)) {
-    return "otp";
-  }
-  return null;
+  return [...ballot.values()].sort(
+    (a, b) => b.score - a.score || strongestSourceRank(a) - strongestSourceRank(b),
+  );
 }
 
 const LOYALTY_SCOPE_KINDS = new Set<AutofillFieldKind>([
@@ -951,97 +1057,57 @@ function refineSpecialtyFormKind(
  * Classify a page input for autofill (login + personal / finance / docs / db / crypto).
  * Returns null when the field is not a known autofill target.
  *
- * Signal ladder: SAWF → autocomplete → type → label/aria → name/id/placeholder → position.
- * The first confident step wins; later steps do not overwrite.
+ * Highest weighted score wins ({@link scoreAutofillInput}); kinds backed by explicit
+ * contracts (`data-form-type` / `autocomplete` / `type`) are not remapped by
+ * specialty-form scope, matching the explicit-contract semantics callers rely on.
  */
 export function classifyAutofillInput(
   input: AutofillInputHints,
   context?: ClassifyContext,
 ): AutofillFieldKind | null {
-  if (isDeniedAutofillField(input)) {
-    return null;
-  }
-
-  // Backup/recovery codes are never OTP and are not login password targets.
-  if (isBackupOrRecoveryCodeField(input)) {
-    return null;
-  }
-
-  let kind: AutofillFieldKind | null = null;
-
-  // 1. SAWF
-  kind = classifyFromSawf(input);
-  if (kind) {
-    return refineOtpHeuristics(input, kind) ?? kind;
-  }
-
-  // 2. autocomplete
-  kind = classifyFromAutocomplete(input);
-  if (kind) {
-    // type=password + autocomplete current/new stays password; otp tokens → otp
-    if (kind === "password" && (input.type || "").toLowerCase() === "password") {
-      return refineOtpHeuristics(input, "password") ?? "password";
+  const ranked = scoreAutofillInput(input, context);
+  const top = ranked[0];
+  const residualOtpOnly =
+    top?.kind === "otp" &&
+    top.sources.every((source) => source === "otp-shape") &&
+    top.score < FIELD_SIGNAL_WEIGHTS.otpKeyword;
+  if (!top || residualOtpOnly) {
+    if (isDeniedAutofillField(input) || isBackupOrRecoveryCodeField(input)) {
+      return null;
     }
-    return refineOtpHeuristics(input, kind) ?? kind;
+    // Specialty form scope fallback for bare labels (e.g. «Provider», «Plate», «Valid until»).
+    return refineSpecialtyFormKind(input, null) ?? top?.kind ?? null;
   }
 
-  // 3. type
-  kind = classifyFromType(input);
-  if (kind) {
-    // Password type alone is confident; still allow OTP refine for digit boxes / OTP names.
-    if (kind === "password") {
-      const refined = refineOtpHeuristics(input, kind);
-      // DB / crypto password specializations from name blob (step 5 cues on password type).
-      const blob = attrBlob(input);
-      if (refined === "password" || refined === null) {
-        if (DB_PASS.test(blob)) {
-          return "db-password";
-        }
-        if (CRYPTO_PHRASE.test(blob)) {
-          return "crypto-passphrase";
-        }
-        if (CRYPTO_PIN.test(blob)) {
-          return "crypto-pin";
-        }
+  const explicit = top.sources.some(
+    (source) => source === "data-form-type" || source === "autocomplete",
+  );
+  const blob = attrBlob(input);
+  if (top.kind === "password") {
+    // DB / crypto secrets typed as password (no explicit autocomplete contract).
+    if (!explicit) {
+      if (DB_PASS.test(blob)) {
+        return "db-password";
       }
-      return refined ?? kind;
-    }
-    return kind;
-  }
-
-  // 4. label / aria
-  kind = classifyFromLabelAria(input);
-  if (kind) {
-    // Label «User» wins before name=db_user — specialize from name/id when present.
-    if (kind === "username") {
-      const nameBlob = nameIdPlaceholderBlob(input);
-      if (DB_USER.test(nameBlob) || DB_USER.test(attrBlob(input))) {
-        return "db-username";
+      if (CRYPTO_PHRASE.test(blob)) {
+        return "crypto-passphrase";
+      }
+      if (CRYPTO_PIN.test(blob)) {
+        return "crypto-pin";
       }
     }
-    return refineSpecialtyFormKind(input, kind);
+    return "password";
   }
-
-  // 5. name / id / placeholder
-  kind = classifyFromNameIdPlaceholder(input);
-  if (kind) {
-    return refineSpecialtyFormKind(input, kind);
+  if (top.kind === "username" && !explicit) {
+    // Label «User» + name=db_user → database username.
+    if (DB_USER.test(nameIdPlaceholderBlob(input)) || DB_USER.test(blob)) {
+      return "db-username";
+    }
   }
-
-  // 6. position / context
-  kind = classifyFromPositionContext(input, context);
-  if (kind) {
-    return refineSpecialtyFormKind(input, kind);
+  if (explicit || top.sources[0] === "type") {
+    return top.kind;
   }
-
-  // Specialty form scope fallback for bare labels (e.g. «Provider», «Plate», «Valid until»).
-  const specialty = refineSpecialtyFormKind(input, null);
-  if (specialty) {
-    return specialty;
-  }
-
-  // Residual OTP numeric heuristics when nothing else matched.
-  return refineOtpHeuristics(input, null);
+  return refineSpecialtyFormKind(input, top.kind);
 }
 
 /** Login-oriented classification (email → username for fill buckets). */
@@ -1080,13 +1146,172 @@ function nearbyLabelText(el: HTMLInputElement): string {
     }
     const fieldset = el.closest("fieldset");
     const legend = fieldset?.querySelector(":scope > legend");
-    if (legend?.textContent) {
+    // A legend names the whole group; only use it when it labels this single field,
+    // otherwise «Two-factor authentication» would turn every password in it into OTP.
+    if (legend?.textContent && fieldset && countLabelableInputs(fieldset) === 1) {
       parts.push(legend.textContent);
     }
   } catch {
     /* ignore */
   }
   return parts.join(" ").trim();
+}
+
+/**
+ * Field-group containers used by common UI kits (Ant Design / NG-ZORRO, Bootstrap,
+ * Material, Element, Vuetify, generic BEM) — labels inside are often not linked via `for`.
+ */
+const FIELD_GROUP_SELECTOR = [
+  "nz-form-item",
+  ".ant-form-item",
+  ".form-group",
+  ".form-row",
+  ".form-field",
+  ".form-item",
+  ".form-control-group",
+  ".control-group",
+  ".field",
+  ".input-group",
+  "mat-form-field",
+  ".mat-form-field",
+  ".mat-mdc-form-field",
+  ".MuiFormControl-root",
+  ".el-form-item",
+  ".v-input",
+  "[class*='form-group']",
+  "[class*='form-item']",
+  "[class*='form-field']",
+  "[class*='field-group']",
+  "[class*='input-group']",
+  "tr",
+].join(", ");
+
+/** Label-like wrappers when no `<label>` element exists in the group. */
+const LABEL_LIKE_SELECTOR = [
+  "nz-form-label",
+  ".ant-form-item-label",
+  ".control-label",
+  ".col-form-label",
+  ".form-label",
+  ".field-label",
+  ".input-label",
+  "[class*='label-row']",
+  "[class*='__label']",
+  "[class*='-label']",
+].join(", ");
+
+const MAX_FIELD_GROUP_DEPTH = 5;
+const MAX_LABEL_TEXT_LENGTH = 120;
+
+function isLabelableInput(node: Element): boolean {
+  if (!isHtmlInputElement(node)) {
+    return false;
+  }
+  const type = (node.type || "text").toLowerCase();
+  return !["hidden", "submit", "button", "reset", "image", "checkbox", "radio"].includes(type);
+}
+
+function countLabelableInputs(scope: Element): number {
+  return Array.from(scope.querySelectorAll("input")).filter(isLabelableInput).length;
+}
+
+/** First labelable input that follows `node` inside `scope` in document order. */
+function nextLabelableInput(node: Element, scope: Element): Element | null {
+  const inputs = Array.from(scope.querySelectorAll("input")).filter(isLabelableInput);
+  return (
+    inputs.find(
+      (input) =>
+        Boolean(node.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        !node.contains(input),
+    ) ?? null
+  );
+}
+
+/**
+ * Text of an unlinked `<label>` (or label-like wrapper / table cell) in the nearest
+ * field-group container that has one (inner wrappers such as `ant-form-item-control` are
+ * skipped). In multi-input groups a label only belongs to the input it precedes.
+ */
+function fieldGroupLabelText(el: HTMLInputElement): string {
+  let cursor: Element | null = el.parentElement;
+  for (let depth = 0; cursor && depth < MAX_FIELD_GROUP_DEPTH; depth += 1) {
+    if (cursor.tagName === "FORM" || cursor === el.ownerDocument.body) {
+      break;
+    }
+    if (cursor.matches(FIELD_GROUP_SELECTOR)) {
+      const text = containerLabelText(el, cursor);
+      if (text) {
+        return text;
+      }
+    }
+    cursor = cursor.parentElement;
+  }
+  return "";
+}
+
+function containerLabelText(el: HTMLInputElement, container: Element): string {
+  const single = countLabelableInputs(container) === 1;
+  const belongsToField = (candidate: Element): boolean => {
+    if (candidate.contains(el)) {
+      return false;
+    }
+    const target = candidate.getAttribute("for");
+    if (target && target !== el.id) {
+      return false;
+    }
+    return single || nextLabelableInput(candidate, container) === el;
+  };
+  const readText = (candidates: Element[]): string => {
+    for (const candidate of candidates) {
+      if (!belongsToField(candidate)) {
+        continue;
+      }
+      const text = candidate.textContent?.replace(/\s+/g, " ").trim() ?? "";
+      if (text && text.length < MAX_LABEL_TEXT_LENGTH) {
+        return text;
+      }
+    }
+    return "";
+  };
+  const labels = readText(Array.from(container.querySelectorAll("label")));
+  if (labels) {
+    return labels;
+  }
+  if (container.tagName === "TR") {
+    const cells = Array.from(container.children).filter((cell) => !cell.contains(el));
+    return readText(cells);
+  }
+  return readText(Array.from(container.querySelectorAll(LABEL_LIKE_SELECTOR)));
+}
+
+/** Developer-facing attributes that name the field (Angular / test ids / tooltips). */
+const FIELD_NAME_ATTRIBUTES = [
+  "formcontrolname",
+  "ng-model",
+  "v-model",
+  "title",
+  "data-testid",
+  "data-test",
+  "data-test-id",
+  "data-qa",
+  "data-cy",
+  "data-field",
+  "data-field-name",
+  "data-name",
+  "data-input",
+] as const;
+
+const MAX_ATTRIBUTE_VALUE_LENGTH = 80;
+
+function collectAttributeText(el: HTMLInputElement): string {
+  const parts: string[] = [];
+  for (const attr of FIELD_NAME_ATTRIBUTES) {
+    const value = el.getAttribute(attr)?.trim();
+    if (value && value.length <= MAX_ATTRIBUTE_VALUE_LENGTH) {
+      parts.push(tokenizeHintText(value));
+    }
+  }
+  return parts.join(" ");
 }
 
 /**
@@ -1171,6 +1396,14 @@ function collectRawInputHints(el: HTMLInputElement): AutofillInputHints {
   if (nearby) {
     labelText = `${labelText} ${nearby}`.trim();
   }
+  if (!labelText) {
+    try {
+      labelText = fieldGroupLabelText(el);
+    } catch {
+      /* ignore */
+    }
+  }
+  const attributeText = collectAttributeText(el);
   const autocompleteAttr = el.getAttribute("autocomplete")?.trim() || undefined;
   const autocompleteIdl = el.autocomplete?.trim() || undefined;
   // Content script may set autocomplete=off to suppress the browser UI while
@@ -1207,6 +1440,7 @@ function collectRawInputHints(el: HTMLInputElement): AutofillInputHints {
     maxLength: el.maxLength,
     role: el.getAttribute("role") ?? undefined,
     dataFormType,
+    ...(attributeText ? { attributeText } : {}),
   };
 }
 

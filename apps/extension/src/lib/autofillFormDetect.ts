@@ -3,17 +3,26 @@ import {
   collectInputHints,
   isDeniedAutofillField,
   queryAutofillInputs,
+  tokenizeHintText,
   type AutofillFieldKind,
   type AutofillInputHints,
 } from "./autofillFieldClassify.ts";
 import {
   ACCOUNT_CREATION_PASSWORD_HINT,
+  CHANGE_PASSWORD_TEXT,
   CONFIRM_PASSWORD_HINT,
+  CONFIRM_PASSWORD_ROLE_HINT,
+  CURRENT_PASSWORD_ROLE_HINT,
+  EMAIL_OTP_URL,
+  NEW_PASSWORD_ROLE_HINT,
   REGISTER_HEADING,
   SIGN_IN_HEADING,
+  TWO_FACTOR_TEXT,
 } from "./autofillDictionaries.ts";
 import {
   isElementVisiblyFillable,
+  isFieldInActiveLayout,
+  isStyleVisible,
   resolveLogicalAutofillInputs,
 } from "./autofillDomLayers.ts";
 
@@ -38,6 +47,12 @@ export type AutofillFormSignals = {
   hasCurrentPasswordAc: boolean;
   formTextBlob: string;
   urlPath: string;
+  /** Visible headings of the active form (subset of {@link formTextBlob}). */
+  headingText?: string;
+  /** Labels of the active submit controls (subset of {@link formTextBlob}). */
+  submitText?: string;
+  /** Resolved role per entry of {@link passwordFields}; derived when absent. */
+  passwordRoles?: (PasswordFieldRole | null)[];
 };
 
 /**
@@ -45,10 +60,10 @@ export type AutofillFormSignals = {
  * Lookbehind/ahead treat letters (any script), digits, and `_` as word chars.
  */
 const REGISTER_TEXT =
-  /(?<![\p{L}\p{N}_])(?:sign[-_\s]?up|register|registration|create[-_\s]?account|join[-_\s]?now|get[-_\s]?started|регистрац\p{L}*|зарегистрир\p{L}*|создать\s*аккаунт|создай(?:те)?\s*аккаунт|завести\s*аккаунт)(?![\p{L}\p{N}_])/iu;
+  /(?<![\p{L}\p{N}_])(?:sign[-_\s]?up|register|registration|create[-_\s]?account|join[-_\s]?now|get[-_\s]?started|регистрац\p{L}*|зарегистрир\p{L}*|создать\s*аккаунт|создай(?:те)?\s*аккаунт|завести\s*аккаунт|registrier\p{L}*|konto\s+erstellen|konto\s+anlegen)(?![\p{L}\p{N}_])/iu;
 
 const LOGIN_TEXT =
-  /(?<![\p{L}\p{N}_])(?:sign[-_\s]?in|log[-_\s]?in|log[-_\s]?on|auth(?:enticate)?|войти|вход(?:[аеу]|ите)?|авторизац\p{L}*)(?![\p{L}\p{N}_])/iu;
+  /(?<![\p{L}\p{N}_])(?:sign[-_\s]?in|log[-_\s]?in|log[-_\s]?on|auth(?:enticate)?|войти|вход(?:[аеу]|ите)?|авторизац\p{L}*|anmelden|anmeldung|einloggen)(?![\p{L}\p{N}_])/iu;
 
 /** “Back to Login” / “Go to login” on a register form must not count as a login signal. */
 const BACK_TO_LOGIN_TEXT =
@@ -56,7 +71,7 @@ const BACK_TO_LOGIN_TEXT =
 
 /** Strong login cue even when password uses autocomplete=new-password (Shopify, etc.). */
 const FORGOT_PASSWORD_TEXT =
-  /(?<![\p{L}\p{N}_])(?:forgot(?:\s+\w+){0,3}\s+password|password\s+reset|забыл[аи]?\s+парол\p{L}*|восстанов(?:ить|ление)\s+парол\p{L}*)(?![\p{L}\p{N}_])/iu;
+  /(?<![\p{L}\p{N}_])(?:forgot(?:\s+\w+){0,3}\s+password|password\s+reset|забыл[аи]?\s+парол\p{L}*|восстанов(?:ить|ление)\s+парол\p{L}*|passwort\s+vergessen)(?![\p{L}\p{N}_])/iu;
 
 function textSuggestsLogin(text: string): boolean {
   const cleaned = text.replace(BACK_TO_LOGIN_TEXT, " ");
@@ -70,6 +85,22 @@ const IDENTITY_TEXT =
   /\b(profile|account[-_\s]?settings|personal[-_\s]?info|edit[-_\s]?profile|профиль|личные\s*данные|настройки\s*аккаунт)\b/i;
 
 const SEARCH_TEXT = /\b(search|поиск|найти|filter|фильтр)\b/i;
+
+const OTP_STEP_TEXT =
+  /one[-_\s]?time|email[-_]?otp|(?:^|\/)otp(?:\/|$|\?)|\b2fa\b|\bmfa\b|passcode/i;
+
+const CONTINUE_TEXT = /(?<![\p{L}\p{N}_])(?:continue|next|далее|продолжить|weiter)(?![\p{L}\p{N}_])/iu;
+
+const LOGIN_URL =
+  /(?:^|[/_.-])(?:log[-_]?in|sign[-_]?in|log[-_]?on|auth|authenticate|session|sso|anmelden)(?:$|[/_.?#-])/i;
+
+const REGISTER_URL =
+  /(?:^|[/_.-])(?:register|registration|sign[-_]?up|join|create[-_]?account|enroll|registrierung)(?:$|[/_.?#-])/i;
+
+const CHANGE_PASSWORD_URL =
+  /(?:change|update|edit)[-_]?password|password[-_/](?:change|edit|update)|(?:^|\/)(?:passwords?|security)(?:\/|$)/i;
+
+const TWO_FACTOR_URL = /two[-_]?factor|(?:^|\/)(?:2fa|mfa|tfa|totp|otp)(?:[/_-]|$|\?)/i;
 
 const CONFIRM_PASSWORD = CONFIRM_PASSWORD_HINT;
 
@@ -112,17 +143,17 @@ function acToken(ac: string, token: string): boolean {
 }
 
 function hintBlob(hints: AutofillInputHints): string {
-  return [hints.name, hints.id, hints.autocomplete, hints.placeholder, hints.ariaLabel, hints.labelText]
+  return [
+    hints.name,
+    hints.id,
+    hints.autocomplete,
+    hints.placeholder,
+    hints.ariaLabel,
+    hints.labelText,
+    hints.attributeText,
+  ]
     .filter(Boolean)
     .join(" ");
-}
-
-function isConfirmPasswordHints(hints: AutofillInputHints): boolean {
-  const ac = (hints.autocomplete ?? "").toLowerCase();
-  if (acToken(ac, "new-password") && CONFIRM_PASSWORD.test(hintBlob(hints))) {
-    return true;
-  }
-  return CONFIRM_PASSWORD.test(hintBlob(hints));
 }
 
 function isPasswordLikeHints(hints: AutofillInputHints): boolean {
@@ -132,155 +163,434 @@ function isPasswordLikeHints(hints: AutofillInputHints): boolean {
 /** Password role after field kind is password: current / new / confirm. */
 export type PasswordFieldRole = "current" | "new" | "confirm";
 
+/** Accumulated evidence per password role (see {@link PASSWORD_ROLE_WEIGHTS}). */
+export type PasswordRoleScores = Record<PasswordFieldRole, number>;
+
+/**
+ * Weights for password-role evidence. Text cues from labels outweigh a single
+ * contradictory `autocomplete`, so `autocomplete="new-password"` on a field labelled
+ * "Current password" still resolves to current.
+ */
+export const PASSWORD_ROLE_WEIGHTS = {
+  autocompleteCurrent: 5,
+  autocompleteMistake: 4,
+  autocompleteNew: 4,
+  autocompleteNewAsConfirm: 2,
+  labelAria: 6,
+  attributes: 4,
+  position: 3,
+  siblingRole: 2,
+  heading: 2,
+  soleConfirmation: 4,
+  defaultCurrent: 1,
+} as const;
+
+/** Minimum intrinsic score for a sibling to count as an explicit role holder. */
+const EXPLICIT_ROLE_SCORE = 4;
+
+const ROLE_TIE_ORDER: readonly PasswordFieldRole[] = ["current", "new", "confirm"];
+
 /** True when autocomplete is the non-spec site mistake `password` (→ current). */
 function hasPasswordAutocompleteMistake(ac: string): boolean {
   return ac.split(/\s+/).some((part) => part === "password");
 }
 
-/**
- * Password field for account creation / change
- * (`new-password` or account-creation keywords). `current-password` wins as not-new.
- */
-export function isNewPasswordField(
-  hints: AutofillInputHints,
-  siblings: readonly AutofillInputHints[] = [],
-): boolean {
-  if (!isPasswordLikeHints(hints) || classifyAutofillInput(hints) !== "password") {
-    return false;
+/** Role named by free text; current beats confirm beats new within one source. */
+function textPasswordRoleCue(text: string): PasswordFieldRole | null {
+  if (!text.trim()) {
+    return null;
   }
+  const tokens = tokenizeHintText(text);
+  if (CURRENT_PASSWORD_ROLE_HINT.test(tokens)) {
+    return "current";
+  }
+  if (CONFIRM_PASSWORD_ROLE_HINT.test(tokens) || CONFIRM_PASSWORD.test(text)) {
+    return "confirm";
+  }
+  if (NEW_PASSWORD_ROLE_HINT.test(tokens) || ACCOUNT_CREATION_PASSWORD.test(tokens)) {
+    return "new";
+  }
+  return null;
+}
+
+function emptyRoleScores(): PasswordRoleScores {
+  return { current: 0, new: 0, confirm: 0 };
+}
+
+/** Evidence carried by the field itself (autocomplete, label/aria, name/id/attributes). */
+function intrinsicPasswordRoleScores(hints: AutofillInputHints): PasswordRoleScores {
+  const w = PASSWORD_ROLE_WEIGHTS;
+  const scores = emptyRoleScores();
   const ac = (hints.autocomplete ?? "").toLowerCase();
-  if (acToken(ac, "current-password") || hasPasswordAutocompleteMistake(ac)) {
-    return false;
+  if (acToken(ac, "current-password")) {
+    scores.current += w.autocompleteCurrent;
+  } else if (hasPasswordAutocompleteMistake(ac)) {
+    scores.current += w.autocompleteMistake;
   }
-  if (acToken(ac, "new-password") || ACCOUNT_CREATION_PASSWORD.test(hintBlob(hints))) {
-    return true;
+  if (acToken(ac, "new-password")) {
+    scores.new += w.autocompleteNew;
+    scores.confirm += w.autocompleteNewAsConfirm;
   }
-  // Sibling confirm/new-password on the same form → this password is also "new" context.
-  return siblings.some((sib) => {
-    if (sib === hints) {
-      return false;
+  const labelCue = textPasswordRoleCue([hints.labelText, hints.ariaLabel].filter(Boolean).join(" "));
+  if (labelCue) {
+    scores[labelCue] += w.labelAria;
+  }
+  const attrCue = textPasswordRoleCue(
+    [hints.name, hints.id, hints.placeholder, hints.attributeText].filter(Boolean).join(" "),
+  );
+  if (attrCue) {
+    scores[attrCue] += w.attributes;
+  }
+  return scores;
+}
+
+function topRole(scores: PasswordRoleScores): PasswordFieldRole {
+  let best: PasswordFieldRole = ROLE_TIE_ORDER[0];
+  for (const role of ROLE_TIE_ORDER) {
+    if (scores[role] > scores[best]) {
+      best = role;
     }
-    const sibAc = (sib.autocomplete ?? "").toLowerCase();
-    return (
-      acToken(sibAc, "new-password") ||
-      isConfirmPasswordHints(sib) ||
-      ACCOUNT_CREATION_PASSWORD.test(hintBlob(sib))
-    );
-  });
+  }
+  return best;
+}
+
+function explicitRole(scores: PasswordRoleScores): PasswordFieldRole | null {
+  const role = topRole(scores);
+  return scores[role] >= EXPLICIT_ROLE_SCORE ? role : null;
+}
+
+/** Structural equality — callers often pass re-collected hint objects for the same field. */
+function sameHints(a: AutofillInputHints, b: AutofillInputHints): boolean {
+  return (
+    a === b ||
+    ((a.type ?? "") === (b.type ?? "") &&
+      (a.name ?? "") === (b.name ?? "") &&
+      (a.id ?? "") === (b.id ?? "") &&
+      (a.autocomplete ?? "") === (b.autocomplete ?? "") &&
+      (a.placeholder ?? "") === (b.placeholder ?? "") &&
+      (a.labelText ?? "") === (b.labelText ?? "") &&
+      (a.ariaLabel ?? "") === (b.ariaLabel ?? "") &&
+      (a.attributeText ?? "") === (b.attributeText ?? ""))
+  );
+}
+
+function isPasswordKindHints(hints: AutofillInputHints): boolean {
+  return isPasswordLikeHints(hints) && classifyAutofillInput(hints) === "password";
 }
 
 /**
- * Login / current password.
- * Explicit `current-password` (or site mistake `password`), or password-like without new cues.
+ * Score current / new / confirm for a password field against its visible siblings.
+ * Evidence: autocomplete, label/aria, name/id/attributes, position among visible
+ * passwords, explicit roles of siblings, and the form heading. Returns null for
+ * non-password fields.
  */
-export function isCurrentPasswordField(
+export function scorePasswordFieldRole(
   hints: AutofillInputHints,
   siblings: readonly AutofillInputHints[] = [],
-): boolean {
-  if (!isPasswordLikeHints(hints) || classifyAutofillInput(hints) !== "password") {
-    return false;
+  options?: { formHeading?: string; passwordIndex?: number; passwordCount?: number },
+): PasswordRoleScores | null {
+  if (!isPasswordKindHints(hints)) {
+    return null;
   }
-  const ac = (hints.autocomplete ?? "").toLowerCase();
-  if (acToken(ac, "current-password") || hasPasswordAutocompleteMistake(ac)) {
-    return true;
+  const w = PASSWORD_ROLE_WEIGHTS;
+  const scores = intrinsicPasswordRoleScores(hints);
+  const own = explicitRole(scores);
+
+  const passwords = siblings.filter((sib) => isPasswordLikeHints(sib));
+  let selfAt = passwords.indexOf(hints);
+  if (selfAt < 0) {
+    selfAt = passwords.findIndex((sib) => sameHints(sib, hints));
   }
-  if (isNewPasswordField(hints, siblings) || isConfirmPasswordHints(hints)) {
-    return false;
+  const others = passwords.filter((_, i) => i !== selfAt);
+  const index = options?.passwordIndex ?? (selfAt >= 0 ? selfAt : undefined);
+  const count =
+    options?.passwordCount ?? (selfAt >= 0 ? passwords.length : others.length + 1);
+
+  if (typeof index === "number" && index >= 0 && index < count) {
+    if (count >= 3) {
+      const role: PasswordFieldRole =
+        index === 0 ? "current" : index === count - 1 ? "confirm" : "new";
+      scores[role] += w.position;
+    } else if (count === 2) {
+      scores[index === 0 ? "new" : "confirm"] += 2;
+    }
   }
-  return true;
+
+  const selfOrder = selfAt >= 0 ? selfAt : (index ?? passwords.length);
+  const otherRoles = passwords
+    .map((sib, i) => ({ sib, i }))
+    .filter(({ i }) => i !== selfAt)
+    .map(({ sib, i }) => ({
+      role: explicitRole(intrinsicPasswordRoleScores(sib)),
+      before: i < selfOrder,
+    }));
+  if (otherRoles.some((o) => o.role === "current") && own !== "current") {
+    scores.new += w.siblingRole;
+  }
+  if (otherRoles.some((o) => o.role === "confirm") && own !== "confirm") {
+    scores.new += w.siblingRole;
+  }
+  if (otherRoles.some((o) => o.role === "new" && o.before) && own !== "new") {
+    scores.confirm += w.siblingRole;
+  }
+
+  const heading = options?.formHeading ?? "";
+  if (count >= 2 && heading && REGISTER_HEADING.test(heading)) {
+    scores[index === 0 ? "new" : "confirm"] += w.heading;
+  } else if (count >= 2 && heading && SIGN_IN_HEADING.test(heading) && index === 0) {
+    scores.current += w.heading;
+  }
+
+  // A lone password asking to "confirm" is a re-authentication prompt, not a confirm copy.
+  if (passwords.length > 0 && others.length === 0 && count <= 1 && own === "confirm") {
+    scores.current += w.soleConfirmation;
+  }
+
+  scores.current += w.defaultCurrent;
+  return scores;
 }
 
-/**
- * Resolve password role: current / new / confirm.
- * Confirm beats new when confirm wording is present; two bare passwords → first new, second confirm
- * when the form heading suggests registration.
- */
+/** Resolve password role: current / new / confirm (highest {@link scorePasswordFieldRole}). */
 export function resolvePasswordFieldRole(
   hints: AutofillInputHints,
   siblings: readonly AutofillInputHints[] = [],
   options?: { formHeading?: string; passwordIndex?: number; passwordCount?: number },
 ): PasswordFieldRole | null {
-  if (!isPasswordLikeHints(hints) || classifyAutofillInput(hints) !== "password") {
-    return null;
-  }
-  if (isConfirmPasswordHints(hints)) {
-    return "confirm";
-  }
-  if (isCurrentPasswordField(hints, siblings)) {
-    return "current";
-  }
-  if (isNewPasswordField(hints, siblings)) {
-    const count = options?.passwordCount ?? siblings.filter((s) => isPasswordLikeHints(s)).length;
-    const index = options?.passwordIndex;
-    if (
-      typeof index === "number" &&
-      count >= 2 &&
-      index === count - 1 &&
-      !acToken((hints.autocomplete ?? "").toLowerCase(), "new-password")
-    ) {
-      return "confirm";
-    }
-    return "new";
-  }
-  // Positional: two passwords + register heading → new then confirm.
-  const heading = options?.formHeading ?? "";
-  const count = options?.passwordCount ?? 0;
-  const index = options?.passwordIndex ?? 0;
-  if (count >= 2 && REGISTER_HEADING.test(heading)) {
-    return index === 0 ? "new" : "confirm";
-  }
-  if (count >= 2 && SIGN_IN_HEADING.test(heading) && index === 0) {
-    return "current";
-  }
-  return isNewPasswordField(hints, siblings) ? "new" : "current";
+  const scores = scorePasswordFieldRole(hints, siblings, options);
+  return scores ? topRole(scores) : null;
 }
 
-function collectNearbyText(form: Element | null, doc: Document): string {
-  const parts: string[] = [];
-  if (form instanceof HTMLFormElement) {
-    parts.push(form.id, form.name, form.action, form.className, form.getAttribute("aria-label") ?? "");
+/**
+ * Password field for account creation / change: resolved role is new or confirm.
+ */
+export function isNewPasswordField(
+  hints: AutofillInputHints,
+  siblings: readonly AutofillInputHints[] = [],
+): boolean {
+  const role = resolvePasswordFieldRole(hints, siblings);
+  return role === "new" || role === "confirm";
+}
+
+/** Login / current password: resolved role is current. */
+export function isCurrentPasswordField(
+  hints: AutofillInputHints,
+  siblings: readonly AutofillInputHints[] = [],
+): boolean {
+  return resolvePasswordFieldRole(hints, siblings) === "current";
+}
+
+function isConfirmPasswordHints(hints: AutofillInputHints): boolean {
+  if (!isPasswordLikeHints(hints)) {
+    return CONFIRM_PASSWORD.test(hintBlob(hints));
   }
-  try {
-    const root = form ?? doc.body;
-    // Prefer ancestor headings (h1–h6) — BW htmlAncestorHeadings signal.
-    const headings = root?.querySelectorAll?.(
-      "h1, h2, h3, h4, h5, h6, [role='heading'], legend, .title, .form-title",
-    );
-    if (headings) {
-      for (const heading of Array.from(headings).slice(0, 6)) {
-        const text = heading.textContent?.trim() ?? "";
+  return explicitRole(intrinsicPasswordRoleScores(hints)) === "confirm";
+}
+
+type ActiveFormText = { blob: string; heading: string; submit: string };
+
+const HEADING_SELECTOR =
+  "h1, h2, h3, h4, h5, h6, [role='heading'], legend, .title, .form-title";
+
+const SUBMIT_SELECTOR = "button[type='submit'], button:not([type]), input[type='submit']";
+
+const SECONDARY_BUTTON_SELECTOR = "button[type='button'], input[type='button']";
+
+const TAB_SWITCHER_SELECTOR =
+  "[role='tab'], [role='tablist'], [aria-selected='false'], [data-state='inactive']";
+
+const DIALOG_SELECTOR =
+  "dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true'], .modal, .modal-dialog";
+
+const MAX_CONTAINER_DEPTH = 6;
+
+/** Class token naming a tab switcher (`tabs`, `nav-tabs`, `auth-tab`) but not a tab panel. */
+function isTabSwitcherClass(className: string): boolean {
+  return className.split(/\s+/).some((token) => {
+    const parts = token.toLowerCase().split(/[-_]+/);
+    if (parts.some((p) => p === "pane" || p === "panel" || p === "content" || p === "body")) {
+      return false;
+    }
+    return parts.some((p) => p === "tab" || p === "tabs" || p === "tablist" || p === "tabset");
+  });
+}
+
+/**
+ * Text that belongs to the active form: visible, not a link, not a tab switcher /
+ * inactive tab between `el` and `stopAt`.
+ */
+function isActiveFormText(el: Element, stopAt: Element | null): boolean {
+  let cursor: Element | null = el;
+  while (cursor && cursor !== stopAt) {
+    if (cursor.tagName === "A" || cursor.matches(TAB_SWITCHER_SELECTOR)) {
+      return false;
+    }
+    const className = typeof cursor.className === "string" ? cursor.className : "";
+    if (className && isTabSwitcherClass(className)) {
+      return false;
+    }
+    cursor = cursor.parentElement;
+  }
+  return isStyleVisible(el);
+}
+
+function elementLabel(el: Element): string {
+  const raw = el instanceof HTMLInputElement ? el.value : el.textContent;
+  return (raw || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+}
+
+function countFieldInputs(root: Element): number {
+  return root.querySelectorAll(
+    "input:not([type='hidden']):not([type='submit']):not([type='button']), select, textarea",
+  ).length;
+}
+
+/** Heading just above the active form (`<h1>` sibling, card header) when the wrapper owns only this form. */
+function outerHeadingText(root: Element): string {
+  const body = root.ownerDocument.body;
+  const ownInputs = countFieldInputs(root);
+  let anchor: Element | null = root;
+  for (let level = 0; level < 3 && anchor && anchor !== body; level++) {
+    const parent: Element | null = anchor.parentElement;
+    let sib = anchor.previousElementSibling;
+    for (let i = 0; i < 3 && sib; i++, sib = sib.previousElementSibling) {
+      if (countFieldInputs(sib) > 0) {
+        break;
+      }
+      const heading = sib.matches(HEADING_SELECTOR) ? sib : sib.querySelector(HEADING_SELECTOR);
+      if (heading && isActiveFormText(heading, parent)) {
+        const text = elementLabel(heading);
         if (text) {
-          parts.push(text);
+          return text;
         }
       }
     }
-    // Submit / CTA labels often say “Sign up” / «Регистрация» when headings do not.
-    const buttons = root?.querySelectorAll?.(
-      "button, [type='submit'], input[type='submit'], a[role='button']",
-    );
-    if (buttons) {
-      for (const btn of Array.from(buttons).slice(0, 8)) {
-        const label =
-          (btn instanceof HTMLInputElement ? btn.value : btn.textContent)?.trim() ?? "";
-        if (label) {
-          parts.push(label);
-        }
+    if (!parent || parent === body || countFieldInputs(parent) > ownInputs) {
+      break;
+    }
+    anchor = parent;
+  }
+  return "";
+}
+
+/**
+ * Text of the active form / container only: form attributes, visible headings,
+ * submit and secondary button labels, forgot-password links. Links, tab switchers and
+ * hidden panels are excluded so a "Sign up" tab cannot turn a login form into register.
+ */
+function collectActiveFormText(root: Element | null, doc: Document): ActiveFormText {
+  const parts: string[] = [];
+  const headings: string[] = [];
+  const submits: string[] = [];
+  if (root instanceof HTMLFormElement) {
+    parts.push(root.id, root.name, root.action, root.className, root.getAttribute("aria-label") ?? "");
+  }
+  try {
+    const scope = root ?? doc.body;
+    if (!scope) {
+      return { blob: "", heading: "", submit: "" };
+    }
+    if (root && root !== doc.body) {
+      const outer = outerHeadingText(root);
+      if (outer) {
+        headings.push(outer);
+      }
+    }
+    for (const heading of Array.from(scope.querySelectorAll(HEADING_SELECTOR))) {
+      if (headings.length >= 6) {
+        break;
+      }
+      const text = elementLabel(heading);
+      if (text && isActiveFormText(heading, scope)) {
+        headings.push(text);
+      }
+    }
+    for (const btn of Array.from(scope.querySelectorAll(SUBMIT_SELECTOR))) {
+      if (submits.length >= 4) {
+        break;
+      }
+      const label = elementLabel(btn);
+      if (label && isActiveFormText(btn, scope)) {
+        submits.push(label);
+      }
+    }
+    let secondary = 0;
+    for (const btn of Array.from(scope.querySelectorAll(SECONDARY_BUTTON_SELECTOR))) {
+      if (secondary >= 4) {
+        break;
+      }
+      const label = elementLabel(btn);
+      if (label && isActiveFormText(btn, scope)) {
+        parts.push(label);
+        secondary++;
       }
     }
     // “Forgot password?” is a strong login cue (plain <a>, not a submit button).
-    const links = root?.querySelectorAll?.("a[href]");
-    if (links) {
-      for (const link of Array.from(links).slice(0, 12)) {
-        const label = link.textContent?.trim() ?? "";
-        if (label && FORGOT_PASSWORD_TEXT.test(label)) {
-          parts.push(label);
-        }
+    for (const link of Array.from(scope.querySelectorAll("a[href]")).slice(0, 12)) {
+      const label = link.textContent?.trim() ?? "";
+      if (label && FORGOT_PASSWORD_TEXT.test(label) && isStyleVisible(link)) {
+        parts.push(label);
       }
     }
   } catch {
     /* ignore */
   }
-  return parts.filter(Boolean).join(" ");
+  const heading = headings.join(" ");
+  const submit = submits.join(" ");
+  return {
+    blob: [...parts, heading, submit].filter(Boolean).join(" "),
+    heading,
+    submit,
+  };
+}
+
+/**
+ * Active container for a field outside any `<form>`: the enclosing dialog, else the
+ * nearest ancestor (≤ {@link MAX_CONTAINER_DEPTH} levels) that owns a button.
+ */
+function resolveActiveFormRoot(input: HTMLInputElement): Element | null {
+  const form = input.form ?? input.closest("form");
+  if (form) {
+    return form;
+  }
+  const dialog = input.closest(DIALOG_SELECTOR);
+  if (dialog) {
+    return dialog;
+  }
+  const body = input.ownerDocument.body;
+  let cursor = input.parentElement;
+  for (let depth = 0; cursor && cursor !== body && depth < MAX_CONTAINER_DEPTH; depth++) {
+    if (cursor.querySelector("button, input[type='submit'], [role='button']")) {
+      return cursor;
+    }
+    cursor = cursor.parentElement;
+  }
+  return body;
+}
+
+/** Visible password inputs of the field's active form / container, in DOM order. */
+function activePasswordInputs(input: HTMLInputElement): HTMLInputElement[] {
+  const root = resolveActiveFormRoot(input);
+  if (!root) {
+    return [input];
+  }
+  const passwords = queryAutofillInputs(root).filter(
+    (el) => (el.type || "").toLowerCase() === "password" && (el === input || isFieldInActiveLayout(el)),
+  );
+  return passwords.includes(input) ? passwords : [...passwords, input];
+}
+
+/** Password role of a live input among the visible passwords of its active form. */
+function resolvePasswordRoleForInput(input: HTMLInputElement): PasswordFieldRole | null {
+  const passwords = activePasswordInputs(input);
+  const hints = passwords.map((el) => collectInputHints(el));
+  const index = passwords.indexOf(input);
+  const root = resolveActiveFormRoot(input);
+  const heading = root ? collectActiveFormText(root, input.ownerDocument).heading : "";
+  return resolvePasswordFieldRole(hints[index], hints, {
+    formHeading: heading,
+    passwordIndex: index,
+    passwordCount: passwords.length,
+  });
 }
 
 /**
@@ -308,7 +618,13 @@ function hiddenCredentialKind(hints: AutofillInputHints): AutofillFieldKind | nu
  */
 export function collectAutofillFormSignals(
   root: ParentNode,
-  options?: { urlPath?: string; formTextBlob?: string; inputs?: HTMLInputElement[] },
+  options?: {
+    urlPath?: string;
+    formTextBlob?: string;
+    inputs?: HTMLInputElement[];
+    headingText?: string;
+    submitText?: string;
+  },
 ): AutofillFormSignals {
   const fieldKinds: AutofillFieldKind[] = [];
   const passwordFields: AutofillInputHints[] = [];
@@ -337,12 +653,17 @@ export function collectAutofillFormSignals(
     }
   }
 
+  const passwordRoles = passwordFields.map((hints, index) =>
+    resolvePasswordFieldRole(hints, passwordFields, {
+      formHeading: options?.headingText,
+      passwordIndex: index,
+      passwordCount: passwordFields.length,
+    }),
+  );
   const hasConfirmPassword =
     passwordFields.length >= 2 || passwordFields.some((hints) => isConfirmPasswordHints(hints));
-  const hasNewPasswordAc = passwordFields.some((hints) => isNewPasswordField(hints, passwordFields));
-  const hasCurrentPasswordAc = passwordFields.some((hints) =>
-    isCurrentPasswordField(hints, passwordFields),
-  );
+  const hasNewPasswordAc = passwordRoles.some((role) => role === "new" || role === "confirm");
+  const hasCurrentPasswordAc = passwordRoles.some((role) => role === "current");
 
   return {
     fieldKinds,
@@ -352,29 +673,106 @@ export function collectAutofillFormSignals(
     hasCurrentPasswordAc,
     formTextBlob: options?.formTextBlob ?? "",
     urlPath: options?.urlPath ?? "",
+    headingText: options?.headingText,
+    submitText: options?.submitText,
+    passwordRoles,
   };
 }
 
+/** Candidate intents scored by {@link scoreAutofillFormType}. */
+export type AutofillFormIntent =
+  | "search"
+  | "checkout"
+  | "otp"
+  | "change-password"
+  | "register"
+  | "login"
+  | "identity";
+
+/** Tie-break order (most specific first). */
+const FORM_INTENT_ORDER: readonly AutofillFormIntent[] = [
+  "search",
+  "checkout",
+  "otp",
+  "change-password",
+  "register",
+  "login",
+  "identity",
+];
+
+const FORM_INTENT_TYPE: Record<AutofillFormIntent, AutofillFormType> = {
+  search: "search",
+  checkout: "checkout",
+  otp: "login",
+  "change-password": "register",
+  register: "register",
+  login: "login",
+  identity: "identity",
+};
+
+/** Weights for form-intent evidence; see {@link scoreAutofillFormType}. */
+export const FORM_SIGNAL_WEIGHTS = {
+  text: 3,
+  headingText: 2,
+  submitText: 3,
+  url: 3,
+  loginShape: 4,
+  credentialPair: 1,
+  currentPassword: 2,
+  identifierStep: 3,
+  confirmPassword: 5,
+  newPassword: 4,
+  identityWithPassword: 4,
+  phoneWithPassword: 1,
+  changePasswordRoles: 7,
+  otpField: 5,
+  card: 10,
+  checkoutText: 4,
+  identityFields: 5,
+  phoneOnly: 3,
+  identityText: 2,
+  search: 4,
+} as const;
+
+/** Below this score the form stays `unknown`. */
+export const MIN_FORM_TYPE_SCORE = 3;
+
+export type AutofillFormTypeScore = {
+  formType: AutofillFormType;
+  intent: AutofillFormIntent | null;
+  scores: Record<AutofillFormIntent, number>;
+};
+
 /**
- * Heuristic form-type detection from field shape + surrounding text / URL.
- *
- * Priority (high → low):
- * 1. search
- * 2. checkout/payment (card fields)
- * 3. strong login cues (login wording / forgot-password /login path) over new-password alone
- * 4. register (confirm password / new-password / signup text / identity+password)
- * 5. login (single password + username/email)
- * 6. identity/profile (personal fields, no password)
- * 7. unknown
+ * Weighted form-type scoring from the active form only: field kinds, visible password
+ * roles, headings, submit labels, remaining form text and URL path. Every cue adds to an
+ * intent; the highest intent wins, so a single «Sign up» link or `new-password` hint cannot
+ * override a login-shaped form with login wording.
  */
-export function detectAutofillFormType(signals: AutofillFormSignals): AutofillFormType {
-  const text = `${signals.formTextBlob} ${signals.urlPath}`;
+export function scoreAutofillFormType(signals: AutofillFormSignals): AutofillFormTypeScore {
+  const w = FORM_SIGNAL_WEIGHTS;
+  const scores: Record<AutofillFormIntent, number> = {
+    search: 0,
+    checkout: 0,
+    otp: 0,
+    "change-password": 0,
+    register: 0,
+    login: 0,
+    identity: 0,
+  };
+  const blob = signals.formTextBlob;
+  const heading = signals.headingText ?? "";
+  const submit = signals.submitText ?? "";
+  const url = signals.urlPath;
+  const text = `${blob} ${url}`;
+
   const kinds = new Set(signals.fieldKinds);
   const hasPassword = kinds.has("password");
   const hasOtp = kinds.has("otp");
   const hasUser = kinds.has("username") || kinds.has("email");
   const hasCard = [...kinds].some((k) => CC_KINDS.has(k));
-  const hasIdentity = [...kinds].some((k) => IDENTITY_KINDS.has(k));
+  const hasStrongIdentity = [...kinds].some((k) => k !== "tel" && IDENTITY_KINDS.has(k));
+  const hasPhone = kinds.has("tel");
   const hasSpecialty = [...kinds].some(
     (k) =>
       LOYALTY_FORM_FIELD_KINDS.has(k) ||
@@ -382,124 +780,163 @@ export function detectAutofillFormType(signals: AutofillFormSignals): AutofillFo
       TRAVEL_FORM_FIELD_KINDS.has(k),
   );
   const passwordCount = signals.passwordFields.length;
-  const loginCue = textSuggestsLogin(text);
-  const registerCue = REGISTER_TEXT.test(text);
+  const roles =
+    signals.passwordRoles ??
+    signals.passwordFields.map((hints, index) =>
+      resolvePasswordFieldRole(hints, signals.passwordFields, {
+        formHeading: heading,
+        passwordIndex: index,
+        passwordCount,
+      }),
+    );
+  const hasCurrentRole = roles.includes("current");
+  const hasNewRole = roles.includes("new") || roles.includes("confirm");
+
+  const addText = (intent: AutofillFormIntent, test: (value: string) => boolean): void => {
+    if (blob && test(blob)) {
+      scores[intent] += w.text;
+    }
+    if (heading && test(heading)) {
+      scores[intent] += w.headingText;
+    }
+    if (submit && test(submit)) {
+      scores[intent] += w.submitText;
+    }
+  };
+  const addUrl = (intent: AutofillFormIntent, pattern: RegExp): void => {
+    if (url && pattern.test(url)) {
+      scores[intent] += w.url;
+    }
+  };
+
+  // Login
+  const loginCue = textSuggestsLogin(blob);
+  addText("login", textSuggestsLogin);
+  addUrl("login", LOGIN_URL);
   const classicLoginShape =
     hasPassword && hasUser && passwordCount === 1 && !signals.hasConfirmPassword;
-
-  if (SEARCH_TEXT.test(text) && !hasPassword && !hasCard && !hasSpecialty) {
-    return "search";
-  }
-
-  if (hasCard || CHECKOUT_TEXT.test(text)) {
-    return "checkout";
-  }
-
-  // Email OTP / one-time password step (npm `/login/email-otp`): not a password form.
-  // Keep as login funnel for URL matching, but callers must not suggest vault passwords
-  // when the focused kind is `otp` (see autofillBroker matchingAutofillItems).
-  if (hasOtp && !hasPassword) {
-    const otpStepCopy =
-      /one[-_\s]?time|email[-_]?otp|(?:^|\/)otp(?:\/|$|\?)|\b2fa\b|\bmfa\b|passcode/i.test(text);
-    if (otpStepCopy || (hasOtp && !hasUser && !hasIdentity)) {
-      return "login";
-    }
-  }
-
-  // Shopify /login etc.: sites often set autocomplete=new-password on a real login field.
-  // Strong login cues + classic shape beat new-password-alone register heuristics.
-  if (classicLoginShape && loginCue && !registerCue) {
-    return "login";
-  }
-
-  // Prefer current/login passwords over registration when both roles appear (BW prefer login).
-  if (
-    classicLoginShape &&
-    signals.hasCurrentPasswordAc &&
-    !signals.hasConfirmPassword &&
-    !registerCue
-  ) {
-    return "login";
-  }
-
-  const registerByShape =
-    signals.hasConfirmPassword ||
-    (signals.hasNewPasswordAc && passwordCount >= 1 && !signals.hasCurrentPasswordAc) ||
-    (signals.hasNewPasswordAc && signals.hasConfirmPassword) ||
-    (hasPassword && hasIdentity && passwordCount >= 1);
-
-  if (registerByShape || (registerCue && hasPassword)) {
-    return "register";
-  }
-
-  // Explicit login wording wins over bare identity when a single password is present.
   if (classicLoginShape) {
-    if (loginCue || !registerCue) {
-      return "login";
+    scores.login += w.loginShape;
+    if (
+      signals.passwordFields.some(
+        (hints) => explicitRole(intrinsicPasswordRoleScores(hints)) === "current",
+      )
+    ) {
+      scores.login += w.currentPassword;
     }
   }
-
-  if (hasPassword && hasUser && passwordCount === 1) {
-    return "login";
-  }
-
-  if (hasIdentity && !hasPassword) {
-    return "identity";
-  }
-
-  if (IDENTITY_TEXT.test(text) && hasIdentity) {
-    return "identity";
-  }
-
   if (hasPassword && hasUser) {
-    return "login";
+    scores.login += w.credentialPair;
+  }
+  if (
+    !hasPassword &&
+    hasUser &&
+    !hasCard &&
+    !hasStrongIdentity &&
+    (loginCue || SIGN_IN_HEADING.test(blob) || CONTINUE_TEXT.test(blob))
+  ) {
+    scores.login += w.identifierStep;
   }
 
-  // Multi-step login: identifier-only step (username/email, no password yet).
-  // Heading «Sign in» / «Войти» or Continue/Next CTA marks the funnel as login.
-  if (!hasPassword && hasUser && !hasCard && !hasIdentity) {
-    const identifierStepCue =
-      loginCue ||
-      SIGN_IN_HEADING.test(text) ||
-      /(?<![\p{L}\p{N}_])(?:continue|next|далее|продолжить)(?![\p{L}\p{N}_])/iu.test(text);
-    if (identifierStepCue && !registerCue) {
-      return "login";
+  // Register
+  addText("register", (value) => REGISTER_TEXT.test(value));
+  addUrl("register", REGISTER_URL);
+  if (signals.hasConfirmPassword) {
+    scores.register += w.confirmPassword;
+  }
+  if (hasNewRole && !hasCurrentRole) {
+    scores.register += w.newPassword;
+  }
+  if (hasPassword && hasStrongIdentity) {
+    scores.register += w.identityWithPassword;
+  } else if (hasPassword && hasPhone) {
+    scores.register += w.phoneWithPassword;
+  }
+
+  // Change password (current + new / confirm)
+  addText("change-password", (value) => CHANGE_PASSWORD_TEXT.test(value));
+  addUrl("change-password", CHANGE_PASSWORD_URL);
+  if (hasCurrentRole && hasNewRole) {
+    scores["change-password"] += w.changePasswordRoles;
+  }
+
+  // OTP / 2FA step: code field, no new password; a current password may accompany it.
+  if (hasOtp && !hasNewRole && (!hasPassword || !hasUser)) {
+    scores.otp += w.otpField;
+  }
+  addText("otp", (value) => TWO_FACTOR_TEXT.test(value) || OTP_STEP_TEXT.test(value));
+  if (url && (TWO_FACTOR_URL.test(url) || EMAIL_OTP_URL.test(url))) {
+    scores.otp += w.url;
+  }
+
+  // Checkout
+  if (hasCard) {
+    scores.checkout += w.card;
+  }
+  if (CHECKOUT_TEXT.test(text)) {
+    scores.checkout += w.checkoutText;
+  }
+
+  // Identity / profile
+  if (!hasPassword && hasStrongIdentity) {
+    scores.identity += w.identityFields;
+  } else if (!hasPassword && hasPhone && !hasUser) {
+    scores.identity += w.phoneOnly;
+  }
+  if ((hasStrongIdentity || hasPhone) && IDENTITY_TEXT.test(text)) {
+    scores.identity += w.identityText;
+  }
+
+  // Search
+  if (SEARCH_TEXT.test(text) && !hasPassword && !hasCard && !hasSpecialty) {
+    scores.search += w.search;
+  }
+
+  let intent: AutofillFormIntent | null = null;
+  for (const candidate of FORM_INTENT_ORDER) {
+    if (scores[candidate] >= MIN_FORM_TYPE_SCORE && (!intent || scores[candidate] > scores[intent])) {
+      intent = candidate;
     }
   }
+  return { formType: intent ? FORM_INTENT_TYPE[intent] : "unknown", intent, scores };
+}
 
-  // Identifier + register heading without password → still register funnel start.
-  if (!hasPassword && hasUser && registerCue) {
-    return "register";
+/** Form type with the highest weighted score ({@link scoreAutofillFormType}). */
+export function detectAutofillFormType(signals: AutofillFormSignals): AutofillFormType {
+  return scoreAutofillFormType(signals).formType;
+}
+
+function documentPath(doc: Document): string {
+  try {
+    return doc.defaultView?.location?.pathname ?? "";
+  } catch {
+    return "";
   }
-
-  return "unknown";
 }
 
 /**
- * Resolve form type for a focused input: prefer the logical field group
- * (form + nearby orphan login companions), else containing `<form>`, else document.
+ * Resolve form type for a focused input: logical field group of its `<form>`
+ * (plus nearby orphan login companions), or of the active container (dialog /
+ * nearest block with a button) when the field has no form.
  */
 export function detectFormTypeForInput(
   input: HTMLInputElement,
   options?: { urlPath?: string },
 ): AutofillFormType {
   const form = input.form ?? input.closest("form");
-  const root: ParentNode = form ?? input.ownerDocument;
+  const root = resolveActiveFormRoot(input);
   const logicalInputs = resolveLogicalAutofillInputs(input);
-  const urlPath =
-    options?.urlPath ??
-    (() => {
-      try {
-        return input.ownerDocument.defaultView?.location?.pathname ?? "";
-      } catch {
-        return "";
-      }
-    })();
-  const formTextBlob = collectNearbyText(form, input.ownerDocument);
-  const signals = collectAutofillFormSignals(root, {
-    urlPath,
-    formTextBlob,
-    inputs: logicalInputs,
+  const inputs =
+    form || !root || root === input.ownerDocument.body
+      ? logicalInputs
+      : logicalInputs.filter((el) => el === input || root.contains(el));
+  const text = collectActiveFormText(root, input.ownerDocument);
+  const signals = collectAutofillFormSignals(form ?? root ?? input.ownerDocument, {
+    urlPath: options?.urlPath ?? documentPath(input.ownerDocument),
+    formTextBlob: text.blob,
+    headingText: text.heading,
+    submitText: text.submit,
+    inputs,
   });
   return detectAutofillFormType(signals);
 }
@@ -514,17 +951,15 @@ export function detectFormTypeForRoot(
 ): AutofillFormType {
   const formEl =
     options?.formEl ?? (root instanceof HTMLFormElement ? root : root.querySelector?.("form"));
-  const urlPath =
-    options?.urlPath ??
-    (() => {
-      try {
-        return doc.defaultView?.location?.pathname ?? "";
-      } catch {
-        return "";
-      }
-    })();
-  const formTextBlob = collectNearbyText(formEl instanceof Element ? formEl : null, doc);
-  return detectAutofillFormType(collectAutofillFormSignals(root, { urlPath, formTextBlob }));
+  const text = collectActiveFormText(formEl instanceof Element ? formEl : null, doc);
+  return detectAutofillFormType(
+    collectAutofillFormSignals(root, {
+      urlPath: options?.urlPath ?? documentPath(doc),
+      formTextBlob: text.blob,
+      headingText: text.heading,
+      submitText: text.submit,
+    }),
+  );
 }
 
 /** Login / register CTAs that are often `type="button"` (SPA) instead of submit. */
@@ -613,18 +1048,7 @@ export function shouldOpenPasswordGenerator(
     return false;
   }
   if (input) {
-    const hints = collectInputHints(input);
-    const form = input.form ?? input.closest("form");
-    const siblings =
-      form != null
-        ? queryAutofillInputs(form)
-            .filter((el) => (el.type || "").toLowerCase() === "password")
-            .map((el) => collectInputHints(el))
-        : [];
-    if (isCurrentPasswordField(hints, siblings)) {
-      return false;
-    }
-    const role = resolvePasswordFieldRole(hints, siblings);
+    const role = resolvePasswordRoleForInput(input);
     if (role === "current") {
       return false;
     }
@@ -665,15 +1089,7 @@ export function resolveAutofillQueryFormType(
   if (!isPasswordLikeInput(input)) {
     return formType;
   }
-  const hints = collectInputHints(input);
-  const form = input.form ?? input.closest("form");
-  const siblings =
-    form != null
-      ? queryAutofillInputs(form)
-          .filter((el) => (el.type || "").toLowerCase() === "password")
-          .map((el) => collectInputHints(el))
-      : [];
-  if (isCurrentPasswordField(hints, siblings) || resolvePasswordFieldRole(hints, siblings) === "current") {
+  if (resolvePasswordRoleForInput(input) === "current") {
     return "login";
   }
   return formType;

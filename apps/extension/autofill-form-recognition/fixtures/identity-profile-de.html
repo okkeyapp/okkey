@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head><meta charset="utf-8" /><title>Fixture Identity Profile (DE)</title></head>
+  <body>
+    <form id="profile" action="/konto/profile" method="post">
+      <h1>Persönliche Daten</h1>
+      <label for="vorname">Vorname</label>
+      <input id="vorname" name="vorname" type="text" autocomplete="given-name" />
+      <label for="nachname">Nachname</label>
+      <input id="nachname" name="nachname" type="text" autocomplete="family-name" />
+      <label for="telefon">Telefon</label>
+      <input id="telefon" name="telefon" type="tel" autocomplete="tel" />
+      <label for="plz">PLZ</label>
+      <input id="plz" name="plz" type="text" autocomplete="postal-code" />
+      <button type="submit">Speichern</button>
+    </form>
+  </body>
+</html>

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head><meta charset="utf-8" /><title>Fixture Standard Register (RU)</title></head>
+  <body>
+    <form id="signup" action="/register" method="post">
+      <h1>Регистрация</h1>
+      <label for="first">Имя</label>
+      <input id="first" name="first_name" type="text" autocomplete="given-name" />
+      <label for="mail">Электронная почта</label>
+      <input id="mail" name="email" type="email" autocomplete="email" />
+      <label for="pass">Пароль</label>
+      <input id="pass" name="password" type="password" autocomplete="new-password" />
+      <label for="pass2">Повторите пароль</label>
+      <input id="pass2" name="password_confirmation" type="password" autocomplete="new-password" />
+      <button type="submit">Зарегистрироваться</button>
+      <a href="/login">Уже есть аккаунт? Войти</a>
+    </form>
+  </body>
+</html>
