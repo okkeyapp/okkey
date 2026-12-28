@@ -18,6 +18,7 @@ import {
   SETUP_PATH,
   UNLOCK_PASSWORD_LEGACY_PATH,
 } from "./paths";
+import { isDevUiGalleryEnabledForCurrentHost } from "./devUiAccess";
 
 export type GuestEntryPathContext = {
   inOtpFlow: boolean;
@@ -30,7 +31,7 @@ export type GuestEntryPathContext = {
  * Must stay in sync with `GuestAuthOnly` / public account routes in AppRoutes.
  */
 export function isAllowedPathWithoutBearerSession(pathname: string, ctx: GuestEntryPathContext): boolean {
-  if (isDevUiPathname(pathname)) {
+  if (isDevUiPathname(pathname) && isDevUiGalleryEnabledForCurrentHost()) {
     return true;
   }
   if (isCapsulePublicPathname(pathname)) {

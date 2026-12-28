@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import {
   PROFILE_STORAGE_KEY,
@@ -58,6 +58,95 @@ describe("App", () => {
   it("renders design system gallery on /dev/ui", () => {
     renderWithRouter(<App />, [DEV_UI_BASE_PATH]);
     expect(screen.getByRole("heading", { name: /design system/i })).toBeInTheDocument();
+  });
+
+  describe("design system gallery host gating", () => {
+    function stubHostname(hostname: string) {
+      vi.stubGlobal("location", {
+        hostname,
+        host: hostname,
+        protocol: "https:",
+        origin: `https://${hostname}`,
+        href: `https://${hostname}/`,
+        pathname: "/",
+        search: "",
+        hash: "",
+      });
+    }
+
+    /** Node can expose a localStorage global whose methods are missing (key-form page writes to it). */
+    function installMemoryStorage() {
+      const map = new Map<string, string>();
+      const storage: Storage = {
+        get length() {
+          return map.size;
+        },
+        clear() {
+          map.clear();
+        },
+        getItem(key: string) {
+          return map.has(key) ? (map.get(key) ?? null) : null;
+        },
+        key(index: number) {
+          return [...map.keys()][index] ?? null;
+        },
+        removeItem(key: string) {
+          map.delete(key);
+        },
+        setItem(key: string, value: string) {
+          map.set(key, value);
+        },
+      };
+      vi.stubGlobal("localStorage", storage);
+      Object.defineProperty(window, "localStorage", { configurable: true, value: storage });
+    }
+
+    beforeEach(() => {
+      installMemoryStorage();
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    const galleryPaths = [DEV_UI_BASE_PATH, `${DEV_UI_BASE_PATH}/key-form`];
+
+    describe.each(["d3v.okkey.io", "localhost", "127.0.0.1", "[::1]"])("on allowed host %s", (hostname) => {
+      it.each(galleryPaths)("renders the gallery on %s for a guest", (path) => {
+        vi.stubEnv("DEV", false);
+        stubHostname(hostname);
+        renderWithRouter(<App />, [path]);
+        expect(screen.getByRole("heading", { name: /design system/i })).toBeInTheDocument();
+      });
+    });
+
+    describe.each(["demo.okkey.io", "okkey.zzzoryn.ru", "vault.example.com"])(
+      "on disallowed host %s",
+      (hostname) => {
+        it.each(galleryPaths)("redirects a guest from %s to email sign-in", async (path) => {
+          vi.stubEnv("DEV", false);
+          stubHostname(hostname);
+          renderWithRouter(<App />, [path]);
+          await waitFor(() => {
+            expect(screen.getByLabelText(/^email$/i)).toBeInTheDocument();
+          });
+          expect(screen.queryByRole("heading", { name: /design system/i })).not.toBeInTheDocument();
+        });
+
+        it.each(galleryPaths)("does not render the gallery on %s for a signed-in user", async (path) => {
+          vi.stubEnv("DEV", false);
+          stubHostname(hostname);
+          seedBearerSession();
+          renderWithRouter(<App />, [path]);
+          await waitFor(() => {
+            expect(screen.getByTestId("app-shell-title")).toHaveTextContent("Vault is locked");
+          });
+          expect(screen.queryByRole("heading", { name: /design system/i })).not.toBeInTheDocument();
+          clearBearerAndSession();
+        });
+      },
+    );
   });
 
   it("renders email sign-in on /auth/email", () => {

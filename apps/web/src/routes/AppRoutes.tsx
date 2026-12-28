@@ -77,6 +77,7 @@ import {
   UNLOCK_PASSWORD_LEGACY_PATH,
   WORKSPACES_PATH,
 } from "./paths";
+import { isDevUiGalleryEnabledForCurrentHost } from "./devUiAccess";
 
 function RootRedirect() {
   const { accessToken } = useAuthVault();
@@ -127,26 +128,30 @@ export default function AppRoutes() {
   // Re-render the route tree when `/public/features` entitlements change so
   // optional module getters can mount routes without a full reload.
   useWebPlanEntitlementsRevision();
+  const devUiGalleryEnabled = isDevUiGalleryEnabledForCurrentHost();
+
   return (
     <Routes>
       <Route path={ROOT_PATH} element={<RootRedirect />} />
-      <Route path={DEV_UI_BASE_PATH} element={<DevUIGalleryLayout />}>
-        <Route index element={<DevUIFoundationPage />} />
-        <Route path="sidebar" element={<DevUISidebarPage />} />
-        <Route path="button" element={<DevUIButtonPage />} />
-        <Route path="input" element={<DevUIInputPage />} />
-        <Route path="switch" element={<DevUISwitchPage />} />
-        <Route path="select" element={<DevUISelectPage />} />
-        <Route path="control-grouping" element={<DevUIControlGroupingPage />} />
-        <Route path="spinner" element={<DevUISpinnerPage />} />
-        <Route path="workspace-tile" element={<DevUIWorkspaceTilePage />} />
-        <Route path="popup" element={<DevUIPopupPage />} />
-        <Route path="key-form" element={<DevUIKeyFormPage />} />
-        <Route path="alert" element={<DevUIAlertPage />} />
-        <Route path="breadcrumb" element={<DevUIBreadcrumbPage />} />
-        <Route path="tooltip" element={<DevUITooltipPage />} />
-        <Route path="favicon" element={<DevUIFaviconPage />} />
-      </Route>
+      {devUiGalleryEnabled && (
+        <Route path={DEV_UI_BASE_PATH} element={<DevUIGalleryLayout />}>
+          <Route index element={<DevUIFoundationPage />} />
+          <Route path="sidebar" element={<DevUISidebarPage />} />
+          <Route path="button" element={<DevUIButtonPage />} />
+          <Route path="input" element={<DevUIInputPage />} />
+          <Route path="switch" element={<DevUISwitchPage />} />
+          <Route path="select" element={<DevUISelectPage />} />
+          <Route path="control-grouping" element={<DevUIControlGroupingPage />} />
+          <Route path="spinner" element={<DevUISpinnerPage />} />
+          <Route path="workspace-tile" element={<DevUIWorkspaceTilePage />} />
+          <Route path="popup" element={<DevUIPopupPage />} />
+          <Route path="key-form" element={<DevUIKeyFormPage />} />
+          <Route path="alert" element={<DevUIAlertPage />} />
+          <Route path="breadcrumb" element={<DevUIBreadcrumbPage />} />
+          <Route path="tooltip" element={<DevUITooltipPage />} />
+          <Route path="favicon" element={<DevUIFaviconPage />} />
+        </Route>
+      )}
       <Route
         path={AUTH_EMAIL_PATH}
         element={

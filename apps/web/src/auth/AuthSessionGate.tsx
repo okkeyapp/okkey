@@ -2,7 +2,7 @@ import { useLayoutEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { isAllowedPathWithoutBearerSession } from "../routes/guestEntryPaths";
-import { AUTH_EMAIL_PATH, isDevUiPathname } from "../routes/paths";
+import { AUTH_EMAIL_PATH } from "../routes/paths";
 import { useAuthVault } from "./AuthVaultContext";
 
 /**
@@ -16,10 +16,6 @@ export default function AuthSessionGate() {
   const navigate = useNavigate();
 
   useLayoutEffect(() => {
-    if (import.meta.env.DEV && isDevUiPathname(location.pathname)) {
-      return;
-    }
-
     const path = location.pathname;
 
     if (accessToken) {
