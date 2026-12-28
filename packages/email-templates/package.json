@@ -18,7 +18,7 @@
   "devDependencies": {
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "react-email": "^3.0.7"
+    "react-email": "^6.11.21"
   },
   "resolutions": {
     "next": "15.5.31",
@@ -36,8 +36,7 @@
     "postcss-selector-parser": "6.1.6",
     "terser": "5.51.4",
     "@babel/core": "7.29.20",
-    "sharp": "0.35.6",
-    "esbuild": "0.25.12"
+    "sharp": "0.35.6"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
