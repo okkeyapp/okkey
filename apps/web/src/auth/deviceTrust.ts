@@ -162,8 +162,16 @@ function findTrustedRow(
   );
 }
 
-function trustedApprovers(devices: DeviceListItemDto[] | undefined): DeviceListItemDto[] {
-  return (devices ?? []).filter((device) => isTrustedRow(device));
+/** Extension devices have no approval UI; app_version survives approver redaction. */
+export function isExtensionApproverRow(device: DeviceListItemDto): boolean {
+  return (
+    (device.app_version ?? "").trim().toLowerCase() === "extension" ||
+    (device.client_type ?? "").toLowerCase().includes("extension")
+  );
+}
+
+export function trustedApprovers(devices: DeviceListItemDto[] | undefined): DeviceListItemDto[] {
+  return (devices ?? []).filter((device) => isTrustedRow(device) && !isExtensionApproverRow(device));
 }
 
 function browserBindMetadata() {

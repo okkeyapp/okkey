@@ -1081,6 +1081,144 @@ test("GET /devices for a non-trusted bound session returns only that device", as
   );
 });
 
+test("GET /devices approver view excludes extension devices but trusted sessions still see them", async () => {
+  const row = (
+    deviceId: string,
+    status: "trusted" | "pending_approval",
+    overrides: { deviceFingerprint?: string; appVersion?: string; clientType?: string } = {},
+  ) => ({
+    deviceId,
+    deviceName: deviceId,
+    deviceFingerprint: overrides.deviceFingerprint ?? "a".repeat(64),
+    status,
+    platform: "web",
+    osName: "macOS",
+    osVersion: "14",
+    appVersion: overrides.appVersion ?? "web",
+    clientType: overrides.clientType ?? "chrome",
+    userAgent: "ua",
+    ipAddress: "127.0.0.1",
+    country: null,
+    city: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    lastSeenAt: null,
+    approvedAt: null,
+    isCurrent: false,
+    approvalExpiresAt: null,
+    blockedUntil: null,
+  });
+  const listed = {
+    devices: [
+      row("d-web", "trusted"),
+      // Renamed extension, browser client type, detected by the stored fingerprint.
+      row("d-ext-fp", "trusted", { deviceFingerprint: "extension-chrome-macos-abc" }),
+      // Detected by app_version only.
+      row("d-ext-ver", "trusted", { appVersion: "extension", clientType: "firefox" }),
+      // Detected by client_type only.
+      row("d-ext-type", "trusted", { clientType: "extension" }),
+    ],
+    pending: [row("d-pending", "pending_approval", { deviceFingerprint: "b".repeat(64) })],
+    blocked: [],
+  };
+
+  async function listAs(deviceId: string) {
+    const res = await dispatch({
+      method: "GET",
+      url: `/devices?device_fingerprint=${"a".repeat(64)}`,
+      headers: { authorization: "Bearer tok-bound" },
+      sessionService: createSessionServiceStub({
+        resolveAccessToken: async () => ({
+          userId: "u1",
+          deviceId,
+          scope: null,
+          tokenHash: "hash:tok-bound",
+        }),
+      }),
+      deviceService: createDeviceServiceStub({ listDevices: async () => listed }),
+    });
+    assert.equal(res.statusCode, 200);
+    return JSON.parse(res.body) as {
+      devices: Array<{ device_id: string; device_fingerprint: string }>;
+    };
+  }
+
+  const pending = await listAs("d-pending");
+  assert.deepEqual(
+    pending.devices.map((device) => device.device_id),
+    ["d-web"],
+  );
+  assert.equal(pending.devices[0]?.device_fingerprint, "");
+
+  const trusted = await listAs("d-web");
+  assert.deepEqual(
+    trusted.devices.map((device) => device.device_id),
+    ["d-web", "d-ext-fp", "d-ext-ver", "d-ext-type"],
+  );
+});
+
+test("GET /devices approver view is empty when only extension devices are trusted", async () => {
+  const res = await dispatch({
+    method: "GET",
+    url: `/devices?device_fingerprint=${"a".repeat(64)}`,
+    headers: { authorization: "Bearer tok-bound" },
+    sessionService: createSessionServiceStub({
+      resolveAccessToken: async () => ({
+        userId: "u1",
+        deviceId: "d-pending",
+        scope: null,
+        tokenHash: "hash:tok-bound",
+      }),
+    }),
+    deviceService: createDeviceServiceStub({
+      listDevices: async () => {
+        const base = {
+          deviceName: "Extension Chrome",
+          platform: "web",
+          osName: "macOS",
+          osVersion: "14",
+          userAgent: "ua",
+          ipAddress: "127.0.0.1",
+          country: null,
+          city: null,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          lastSeenAt: null,
+          approvedAt: null,
+          isCurrent: false,
+          approvalExpiresAt: null,
+          blockedUntil: null,
+        };
+        return {
+          devices: [
+            {
+              ...base,
+              deviceId: "d-ext",
+              deviceFingerprint: "extension-chrome-macos-abc",
+              status: "trusted" as const,
+              appVersion: "extension",
+              clientType: "chrome",
+            },
+          ],
+          pending: [
+            {
+              ...base,
+              deviceId: "d-pending",
+              deviceFingerprint: "b".repeat(64),
+              status: "pending_approval" as const,
+              appVersion: "web",
+              clientType: "chrome",
+            },
+          ],
+          blocked: [],
+        };
+      },
+    }),
+  });
+  assert.equal(res.statusCode, 200);
+  const payload = JSON.parse(res.body) as { devices: unknown[]; pending: unknown[] };
+  assert.deepEqual(payload.devices, []);
+  assert.equal(payload.pending.length, 1);
+});
+
 test("POST /devices/:id/bind-session without a signature is rejected", async () => {
   const res = await dispatch({
     method: "POST",

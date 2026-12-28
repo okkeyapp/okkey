@@ -161,6 +161,34 @@ describe("resolveDeviceTrust", () => {
     expect(snapshot.approverDevices).toHaveLength(1);
   });
 
+  it("excludes extension devices from pending approvers and tolerates an empty list", async () => {
+    const trustedRows = (rows: Array<Record<string, string>>) => ({
+      devices: rows.map((row) => ({ device_fingerprint: "", status: "trusted", ...row })),
+      pending: [
+        { device_id: "d-new", device_fingerprint: fingerprint, status: "pending_approval" },
+      ],
+    });
+    registerDevice.mockResolvedValue({ device_id: "d-new", status: "pending_approval" });
+
+    listDevices.mockResolvedValue(
+      trustedRows([
+        { device_id: "d-web", app_version: "web", client_type: "chrome" },
+        { device_id: "d-ext", app_version: "extension", client_type: "chrome" },
+        { device_id: "d-ext2", app_version: "1.0", client_type: "extension" },
+      ]),
+    );
+    const mixed = await resolveDeviceTrust(coreClient(), "u1");
+    expect(mixed.status).toBe("pending");
+    expect(mixed.approverDevices.map((device) => device.device_id)).toEqual(["d-web"]);
+
+    listDevices.mockResolvedValue(
+      trustedRows([{ device_id: "d-ext", app_version: "extension", client_type: "firefox" }]),
+    );
+    const onlyExtensions = await resolveDeviceTrust(coreClient(), "u1");
+    expect(onlyExtensions.status).toBe("pending");
+    expect(onlyExtensions.approverDevices).toEqual([]);
+  });
+
   it("registers a second profile whose install id only extends the trusted fingerprint", async () => {
     const coarse = "web_app-chrome-linux-unknown";
     fingerprintState.value = `${coarse}.0123456789abcdef`;

@@ -281,6 +281,20 @@ function toWireDevice(item: DeviceListItem) {
 }
 
 /**
+ * Browser extension devices cannot approve new devices (no approval UI), so they
+ * are not valid approvers. Any one of the markers is sufficient: the stored
+ * fingerprint prefix, app_version "extension", or a client_type containing
+ * "extension" (client_type is usually the browser id, so it is only a fallback).
+ */
+function isExtensionDevice(item: DeviceListItem): boolean {
+  return (
+    (item.deviceFingerprint ?? "").toLowerCase().startsWith("extension-") ||
+    (item.appVersion ?? "").trim().toLowerCase() === "extension" ||
+    (item.clientType ?? "").toLowerCase().includes("extension")
+  );
+}
+
+/**
  * Display-only trusted rows for a pending/blocked session: enough for the
  * "confirm from device" UI, without fingerprints, network, or share keys.
  */
@@ -882,7 +896,7 @@ export function createListDevicesRoute(
         result.pending.some((row) => sameDeviceId(row.deviceId, sessionDeviceId));
       json(ctx.res, 200, {
         devices: pendingApproverView
-          ? result.devices.map(toApproverWireDevice)
+          ? result.devices.filter((row) => !isExtensionDevice(row)).map(toApproverWireDevice)
           : visible(result.devices).map(toWireDevice),
         pending: visible(result.pending).map(toWireDevice),
         blocked: visible(result.blocked ?? []).map(toWireDevice),
