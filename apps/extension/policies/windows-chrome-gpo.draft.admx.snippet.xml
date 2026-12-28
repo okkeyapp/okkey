@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DRAFT — illustrative Chrome Enterprise ADMX-style fragment only.
+  Prefer official Google Chrome ADMX templates for ExtensionSettings /
+  ExtensionInstallForcelist. Managed storage (3rdparty) is often set via
+  registry under:
+  HKLM\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\<id>\policy
+  Keys must match managed_schema.json: ServerUrl, DenyExternalServerUrls.
+  Not validated against a live domain GPO / Chrome Enterprise Core host.
+-->
+<policyDefinitions revision="1.0" schemaVersion="1.0">
+  <policyNamespaces>
+    <target prefix="okkey_draft" namespace="Okkey.Draft.ChromeExtension" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <categories>
+    <category name="OkkeyDraft" displayName="$(string.OkkeyDraft)" />
+  </categories>
+  <policies>
+    <policy name="OkkeyExtensionInstallForcelist" class="Machine"
+            displayName="$(string.OkkeyExtensionInstallForcelist)"
+            explainText="$(string.OkkeyExtensionInstallForcelist_Explain)"
+            presentation="$(presentation.OkkeyExtensionInstallForcelist)"
+            key="Software\Policies\Google\Chrome\ExtensionInstallForcelist">
+      <parentCategory ref="OkkeyDraft" />
+      <supportedOn ref="SUPPORTED_WIN7" />
+      <elements>
+        <list id="OkkeyExtensionInstallForcelist" valuePrefix="" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>

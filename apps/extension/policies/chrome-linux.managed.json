@@ -1,0 +1,20 @@
+{
+  "ExtensionInstallForcelist": [
+    "REPLACE_WITH_EXTENSION_ID;https://extensions.example.com/update.xml"
+  ],
+  "ExtensionSettings": {
+    "REPLACE_WITH_EXTENSION_ID": {
+      "installation_mode": "force_installed",
+      "update_url": "https://extensions.example.com/update.xml",
+      "toolbar_pin": "force_pinned"
+    }
+  },
+  "3rdparty": {
+    "extensions": {
+      "REPLACE_WITH_EXTENSION_ID": {
+        "ServerUrl": "https://vault.example.com",
+        "DenyExternalServerUrls": true
+      }
+    }
+  }
+}
