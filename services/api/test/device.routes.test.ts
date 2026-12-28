@@ -78,6 +78,7 @@ function createDeviceServiceStub(overrides?: Partial<DeviceService>): DeviceServ
       deviceId: "d1",
       status: "revoked",
     }),
+    isSessionDeviceTrusted: async () => true,
     ...(overrides ?? {}),
   } as unknown as DeviceService;
 }
@@ -1278,7 +1279,7 @@ test("POST /devices/:id/revoke rejects an unbound full session", async () => {
   });
   assert.equal(res.statusCode, 403);
   const payload = JSON.parse(res.body) as { error: string };
-  assert.equal(payload.error, "DEVICE_REVOKE_CURRENT_FORBIDDEN");
+  assert.equal(payload.error, "DEVICE_APPROVAL_ACCESS_DENIED");
   assert.equal(revoked, false);
 });
 

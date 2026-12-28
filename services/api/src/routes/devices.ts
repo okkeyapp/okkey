@@ -989,8 +989,10 @@ export function createRevokeDeviceRoute(
       const accessToken = getBearerToken(ctx.req);
       let sessionDeviceId: string | null = null;
       let fullSessionUnbound = false;
+      let bearerSessionResolved = false;
       if (accessToken && sessionService) {
         const resolved = await sessionService.resolveAccessToken(accessToken);
+        bearerSessionResolved = Boolean(resolved);
         sessionDeviceId = resolved?.deviceId ?? null;
         fullSessionUnbound = Boolean(
           resolved &&
@@ -998,9 +1000,29 @@ export function createRevokeDeviceRoute(
             (sessionDeviceId == null || sessionDeviceId === ""),
         );
       }
+      const allowCurrent = body.sign_out === true;
+      if (bearerSessionResolved) {
+        const boundDeviceId =
+          typeof sessionDeviceId === "string" && sessionDeviceId !== "" ? sessionDeviceId : null;
+        const trusted =
+          boundDeviceId !== null &&
+          typeof deviceService.isSessionDeviceTrusted === "function" &&
+          (await deviceService.isSessionDeviceTrusted(userId, boundDeviceId)) === true;
+        if (!trusted) {
+          // An untrusted session may only sign its own bound device out.
+          const signingOutSelf =
+            boundDeviceId !== null && sameDeviceId(boundDeviceId, targetDeviceId) && allowCurrent;
+          if (!signingOutSelf) {
+            throw new DeviceServiceError(
+              "DEVICE_APPROVAL_ACCESS_DENIED",
+              403,
+              "trusted approver device required",
+            );
+          }
+        }
+      }
       // Prefer session binding; fall back to X-Device-Id (header-auth only).
       const currentDeviceId = sessionDeviceId ?? getHeader(ctx.req, "x-device-id") ?? null;
-      const allowCurrent = body.sign_out === true;
       if (fullSessionUnbound && !allowCurrent) {
         throw new DeviceServiceError(
           "DEVICE_REVOKE_CURRENT_FORBIDDEN",
