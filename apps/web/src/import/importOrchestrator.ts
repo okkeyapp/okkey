@@ -4,7 +4,7 @@ import {
   type ImportResult,
   type OkkeyImportItemDraft,
 } from "@okkey/import";
-import { generateEntityId, type ItemPlaintextV2 } from "@okkey/types";
+import { generateEntityId, ITEM_CATEGORY_LOGIN, type ItemFaviconSource, type ItemPlaintextV2 } from "@okkey/types";
 import {
   parseKeyFieldFileValue,
   resolveKeyFieldFileMimeType,
@@ -13,11 +13,14 @@ import {
 } from "@okkey/ui";
 
 import { deleteKeyFieldFileAttachment, uploadEncryptedAttachment } from "../api/key-field-files";
+import { previewItemFavicon } from "../api/item-favicons";
 import { VaultItemsAppendIncompleteError } from "../items/workspaceVaultItemsSync";
 import {
   applyFaviconToItem,
+  collectWebsiteUrlsFromItem,
   seedFaviconUrlCacheAfterUpload,
   syncItemFaviconForPlaintext,
+  WEBSITE_FAVICON_LOOKUP_TIMEOUT_MS,
 } from "../items/syncItemFavicon";
 
 export type ImportOrchestratorProgress = {
@@ -93,6 +96,8 @@ export async function runVaultImport(params: {
     uploadedFiles: KeyFieldFileValue[];
     attachmentWarnings: string[];
     favorite: boolean;
+    faviconPng?: Uint8Array;
+    faviconSource?: ItemFaviconSource;
   };
 
   const prepared: PreparedImport[] = [];
@@ -122,6 +127,8 @@ export async function runVaultImport(params: {
         uploadedFiles: next.uploadedFiles,
         attachmentWarnings: next.attachmentWarnings,
         favorite: Boolean(draft.favorite),
+        faviconPng: next.faviconPng,
+        faviconSource: next.faviconSource,
       });
     } catch (error) {
       errors.push(error instanceof Error ? error.message : "Import item failed");
@@ -194,6 +201,14 @@ export async function runVaultImport(params: {
       createdCount += 1;
     }
   }
+
+  // Favicon attachments are only accepted for items that already exist on the server.
+  await attachImportedFavicons({
+    entries: committed,
+    accessToken: params.accessToken,
+    vaultKey: params.vaultKey,
+    updateItem: params.updateItem,
+  });
 
   params.onProgress?.({
     phase: "done",
@@ -292,8 +307,8 @@ function normalizeImportFolderPath(name: string): string {
 }
 
 /**
- * Upload attachments and favicon before ITEM_CREATE so import does not need a
- * follow-up ITEM_UPDATE for icons.
+ * Upload regular attachments before ITEM_CREATE. Favicons are handled after the
+ * records exist (see attachImportedFavicons).
  */
 async function prepareImportDraftItem(params: {
   draft: OkkeyImportItemDraft;
@@ -304,17 +319,17 @@ async function prepareImportDraftItem(params: {
   item: ItemPlaintextV2;
   uploadedFiles: KeyFieldFileValue[];
   attachmentWarnings: string[];
+  faviconPng?: Uint8Array;
+  faviconSource?: ItemFaviconSource;
 }> {
   let item: ItemPlaintextV2 = { ...params.draft.item, vaultId: params.vaultId };
   const attachmentWarnings: string[] = [];
   const uploadedFiles: KeyFieldFileValue[] = [];
-  const faviconSyncInput =
+  const faviconPng =
     params.draft.faviconPng && params.draft.faviconPng.byteLength > 0
-      ? {
-          faviconSource: item.faviconSource ?? ("manual" as const),
-          manualFaviconPng: params.draft.faviconPng,
-        }
+      ? params.draft.faviconPng
       : undefined;
+  const faviconSource = item.faviconSource;
 
   for (const attachment of params.draft.attachments) {
     try {
@@ -341,33 +356,149 @@ async function prepareImportDraftItem(params: {
     }
   }
 
-  const itemWithoutFavicon = applyFaviconToItem(item, undefined, undefined);
-  try {
-    // New import rows have no previous icon. Website fetch runs only for new URLs.
-    const faviconSync = await syncItemFaviconForPlaintext(
-      params.accessToken,
-      params.vaultKey,
-      itemWithoutFavicon,
-      undefined,
-      faviconSyncInput,
-      { allowNetworkFetch: true },
+  item = applyFaviconToItem(item, undefined, undefined);
+
+  return { item, uploadedFiles, attachmentWarnings, faviconPng, faviconSource };
+}
+
+const IMPORT_FAVICON_CONCURRENCY = 3;
+
+type FaviconLookup = Uint8Array | null;
+
+async function lookupWebsiteFaviconBytes(
+  accessToken: string,
+  urls: string[],
+): Promise<FaviconLookup> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(
+      () => reject(new Error("FAVICON_LOOKUP_TIMEOUT")),
+      WEBSITE_FAVICON_LOOKUP_TIMEOUT_MS,
     );
-    item = faviconSync.item;
-    if (faviconSync.uploadedFavicon) {
-      uploadedFiles.push(faviconSync.uploadedFavicon);
+  });
+  try {
+    // Throws when the provider mode is off/client, so those modes stay lookup-free.
+    const blob = await Promise.race([previewItemFavicon(accessToken, urls), timeout]);
+    if (!blob) {
+      return null;
     }
-    seedFaviconUrlCacheAfterUpload({
-      vaultId: item.vaultId,
-      itemId: item.itemId,
-      uploadedFavicon: faviconSync.uploadedFavicon,
-      uploadedPngBytes: faviconSync.uploadedPngBytes,
-    });
+    if (typeof blob.arrayBuffer === "function") {
+      return new Uint8Array(await blob.arrayBuffer());
+    }
+    return new Uint8Array(await new Response(blob).arrayBuffer());
   } catch {
-    // Favicon fetch/upload is best-effort; import should still succeed without it.
-    item = itemWithoutFavicon;
+    return null;
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
+function websiteLookupKey(urls: string[]): string {
+  const hosts = urls.map((url) => {
+    try {
+      return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase();
+    } catch {
+      return url.toLowerCase();
+    }
+  });
+  return [...new Set(hosts)].sort().join("|");
+}
+
+async function attachImportedFavicons(params: {
+  entries: Array<{
+    item: ItemPlaintextV2;
+    faviconPng?: Uint8Array;
+    faviconSource?: ItemFaviconSource;
+  }>;
+  accessToken: string;
+  vaultKey: Uint8Array;
+  updateItem?: (item: ItemPlaintextV2) => Promise<string>;
+}): Promise<void> {
+  const updateItem = params.updateItem;
+  if (!updateItem || params.entries.length === 0) {
+    return;
   }
 
-  return { item, uploadedFiles, attachmentWarnings };
+  const lookups = new Map<string, Promise<FaviconLookup>>();
+  const lookupOnce = (urls: string[]): Promise<FaviconLookup> => {
+    const key = websiteLookupKey(urls);
+    let pending = lookups.get(key);
+    if (!pending) {
+      pending = lookupWebsiteFaviconBytes(params.accessToken, urls);
+      lookups.set(key, pending);
+    }
+    return pending;
+  };
+
+  const processEntry = async (entry: (typeof params.entries)[number]): Promise<void> => {
+    try {
+      const base = entry.item;
+      let sync;
+      if (entry.faviconPng) {
+        sync = await syncItemFaviconForPlaintext(params.accessToken, params.vaultKey, base, undefined, {
+          faviconSource: entry.faviconSource ?? "manual",
+          manualFaviconPng: entry.faviconPng,
+        });
+      } else {
+        if (base.categoryId !== ITEM_CATEGORY_LOGIN || entry.faviconSource === "manual") {
+          return;
+        }
+        const urls = collectWebsiteUrlsFromItem(base);
+        if (urls.length === 0) {
+          return;
+        }
+        const bytes = await lookupOnce(urls);
+        if (!bytes || bytes.byteLength === 0) {
+          return;
+        }
+        // Each record uploads its own attachment from the shared bytes.
+        sync = await syncItemFaviconForPlaintext(
+          params.accessToken,
+          params.vaultKey,
+          base,
+          undefined,
+          { websiteFaviconPng: bytes },
+        );
+      }
+      if (!sync.uploadedFavicon) {
+        return;
+      }
+      try {
+        await updateItem(sync.item);
+      } catch (error) {
+        await deleteKeyFieldFileAttachment({
+          accessToken: params.accessToken,
+          vaultId: base.vaultId,
+          itemId: base.itemId,
+          file: sync.uploadedFavicon,
+        }).catch(() => undefined);
+        throw error;
+      }
+      entry.item = sync.item;
+      seedFaviconUrlCacheAfterUpload({
+        vaultId: sync.item.vaultId,
+        itemId: sync.item.itemId,
+        uploadedFavicon: sync.uploadedFavicon,
+        uploadedPngBytes: sync.uploadedPngBytes,
+      });
+    } catch {
+      // Favicons are best-effort; import must not fail because of them.
+    }
+  };
+
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < params.entries.length) {
+      const entry = params.entries[next]!;
+      next += 1;
+      await processEntry(entry);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(IMPORT_FAVICON_CONCURRENCY, params.entries.length) }, worker),
+  );
 }
 
 const IMPORT_ATTACHMENTS_SECTION_ID = "attachments";
