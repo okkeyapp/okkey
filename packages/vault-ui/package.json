@@ -15,6 +15,11 @@
       "types": "./dist/items/linkedAccountItem.d.ts",
       "import": "./dist/items/linkedAccountItem.js",
       "default": "./src/items/linkedAccountItem.ts"
+    },
+    "./key-form/otpauthTotpUri": {
+      "types": "./dist/key-form/otpauthTotpUri.d.ts",
+      "import": "./dist/key-form/otpauthTotpUri.js",
+      "default": "./src/key-form/otpauthTotpUri.ts"
     }
   },
   "files": ["dist", "src"],

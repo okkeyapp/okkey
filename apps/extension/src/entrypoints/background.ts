@@ -37,6 +37,8 @@ import {
 } from "../lib/extensionVaultLifecycle";
 import { handleHttpAuthRuntimeMessage, wireHttpBasicAuth } from "../lib/httpAuthBrowser";
 import { wireManagedPolicySync } from "../lib/managedPolicy";
+import { scanVisibleTabForTotpQr } from "../lib/totpQrCapture";
+import { isTotpQrScanRequest, isTrustedTotpQrScanSender } from "../lib/totpQrScanMessages";
 import { EXTENSION_DATA_WIPED_MSG } from "../lib/storage";
 import { createCoreClient } from "../lib/api";
 import {
@@ -201,6 +203,13 @@ export default defineBackground(() => {
       return Promise.all([clearAllPendingSaveOffers(), clearAllPendingFillOffers()]).then(() => ({
         ok: true,
       }));
+    }
+    if (isTotpQrScanRequest(message)) {
+      // Capture the active tab of the sender's window; reject anything not from our own active tab.
+      if (!isTrustedTotpQrScanSender(sender, browser.runtime.id)) {
+        return Promise.resolve({ ok: false, error: "capture-failed" as const });
+      }
+      return scanVisibleTabForTotpQr(sender.tab.windowId);
     }
     if (!isAutofillRuntimeMessage(message)) {
       const handoff = startPasskeyHandoff(message);

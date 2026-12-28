@@ -39,6 +39,7 @@ import {
   type AutofillSaveFormDraftItem,
 } from "../../lib/autofillMessages";
 import { preselectLinkedAccountItemId } from "../../lib/linkedAccountSave";
+import { requestTotpQrScanFromPage } from "../../lib/totpQrScanMessages";
 import { useRadixScrollAreaScrollEdges } from "../../lib/useRadixScrollAreaScrolled";
 import { SavePromptSignInWithField } from "./SavePromptSignInWithField";
 
@@ -306,6 +307,12 @@ export const SavePromptKeyForm = forwardRef<SavePromptKeyFormHandle, SavePromptK
 
     useEffect(() => () => window.clearTimeout(faviconTimerRef.current), []);
 
+    // Capture + decode happen in the background script; only the parsed TOTP params come back.
+    const handleScanTotpQrFromPage = useCallback(
+      () => requestTotpQrScanFromPage((message) => browser.runtime.sendMessage(message)),
+      [],
+    );
+
     const handleSectionsChange = useCallback(
       (next: KeyFormEditorSection[]) => {
         setSections(next);
@@ -516,6 +523,7 @@ export const SavePromptKeyForm = forwardRef<SavePromptKeyFormHandle, SavePromptK
                       onWebsiteUrlsBlur={handleWebsiteUrlsBlur}
                       showValidation={showValidation}
                       allowFileFields={false}
+                      onScanTotpQrFromPage={handleScanTotpQrFromPage}
                     />
                   ) : null}
 

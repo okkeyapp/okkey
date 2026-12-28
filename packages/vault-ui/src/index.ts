@@ -310,3 +310,12 @@ export { SetupPinPopup } from "./settings/SetupPinPopup.js";
 export { DeleteItemsConfirmPopup } from "./settings/DeleteItemsConfirmPopup.js";
 export { PurgeItemsConfirmPopup } from "./settings/PurgeItemsConfirmPopup.js";
 export { CopyGuardConfirmPopup } from "./settings/CopyGuardConfirmPopup.js";
+
+export {
+  parseOtpauthTotpUri,
+  totpQrScanOutcomeFromParse,
+  type OtpauthTotpParseError,
+  type OtpauthTotpParseResult,
+  type TotpQrScanErrorCode,
+  type TotpQrScanOutcome,
+} from "./key-form/otpauthTotpUri.js";

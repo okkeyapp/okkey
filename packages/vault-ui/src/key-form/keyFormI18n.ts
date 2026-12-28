@@ -34,6 +34,11 @@ export type KeyFormEditorMessages = {
     multiLine: string;
   };
   enterNewTotpSecret: string;
+  scanTotpQrFromPage: string;
+  scanTotpQrSuccess: string;
+  scanTotpQrNoCode: string;
+  scanTotpQrNotTotp: string;
+  scanTotpQrCaptureFailed: string;
   enableMask: string;
   disableMask: string;
   enableFullTextCopy: string;
@@ -317,6 +322,11 @@ export function createKeyFormEditorMessages(locale: WebLocale): KeyFormEditorMes
       multiLine: t("web.keyForm.secretKind.multiLine"),
     },
     enterNewTotpSecret: t("web.keyForm.enterNewTotpSecret"),
+    scanTotpQrFromPage: t("web.keyForm.scanTotpQrFromPage"),
+    scanTotpQrSuccess: t("web.keyForm.scanTotpQrSuccess"),
+    scanTotpQrNoCode: t("web.keyForm.scanTotpQrNoCode"),
+    scanTotpQrNotTotp: t("web.keyForm.scanTotpQrNotTotp"),
+    scanTotpQrCaptureFailed: t("web.keyForm.scanTotpQrCaptureFailed"),
     enableMask: t("web.keyForm.enableMask"),
     disableMask: t("web.keyForm.disableMask"),
     enableFullTextCopy: t("web.keyForm.enableFullTextCopy"),

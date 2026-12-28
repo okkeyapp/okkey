@@ -110,6 +110,7 @@ import {
   showSecretLabelKey,
 } from "./keyFormSecretField.js";
 import type { TotpAlgorithm } from "@okkey/types";
+import type { TotpQrScanOutcome } from "./otpauthTotpUri.js";
 import { createTotp, getTotpTokenState, parseTotpParams, shouldShowTotpCodePreview } from "./totpFromSecret.js";
 import {
   BANK_DETAILS_SECTION_ID,
@@ -271,6 +272,12 @@ export type KeyFormEditorProps = {
   renderMultilineRichText?: (props: KeyFormMultilineRichTextRenderProps) => ReactNode;
   /** When true, show "+ Sign in with" before "+ Add section" (login category). */
   enableSignInWithSection?: boolean;
+  /**
+   * Browser-extension only: scan an otpauth TOTP QR code on the active page and resolve with the
+   * parsed secret and parameters. When omitted (web, desktop) the "Scan QR code from page" action
+   * is not rendered. Must resolve (not reject) with `{ ok: false }` on failure.
+   */
+  onScanTotpQrFromPage?: () => Promise<TotpQrScanOutcome>;
 };
 
 export type RecoveryCodesValueChange = {
@@ -811,6 +818,21 @@ function EnterTotpSecretIcon(props: SVGProps<SVGSVGElement>) {
       <path d="M5.33337 7.33333V4.66667C5.33337 3.95942 5.61433 3.28115 6.11442 2.78105C6.61452 2.28095 7.2928 2 8.00004 2C8.70728 2 9.38556 2.28095 9.88566 2.78105C10.3858 3.28115 10.6667 3.95942 10.6667 4.66667V7.33333" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M10.6666 12.6665H14.6666" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M12.6666 10.6665V14.6665" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ScanQrCodeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden {...props}>
+      <path d="M2 5.33333V3.33333C2 2.97971 2.14048 2.64057 2.39052 2.39052C2.64057 2.14048 2.97971 2 3.33333 2H5.33333" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M10.6667 2H12.6667C13.0203 2 13.3594 2.14048 13.6095 2.39052C13.8595 2.64057 14 2.97971 14 3.33333V5.33333" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M14 10.6667V12.6667C14 13.0203 13.8595 13.3594 13.6095 13.6095C13.3594 13.8595 13.0203 14 12.6667 14H10.6667" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5.33333 14H3.33333C2.97971 14 2.64057 13.8595 2.39052 13.6095C2.14048 13.3594 2 13.0203 2 12.6667V10.6667" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="5" y="5" width="2.5" height="2.5" stroke="currentColor" strokeLinejoin="round" />
+      <rect x="8.5" y="5" width="2.5" height="2.5" stroke="currentColor" strokeLinejoin="round" />
+      <rect x="5" y="8.5" width="2.5" height="2.5" stroke="currentColor" strokeLinejoin="round" />
+      <path d="M8.5 10.75H11" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -2095,6 +2117,7 @@ export function KeyFormEditor({
   renderItemField,
   renderMultilineRichText,
   enableSignInWithSection = false,
+  onScanTotpQrFromPage,
 }: KeyFormEditorProps) {
   const messages = messagesProp ?? englishKeyFormEditorMessages;
   const fieldTypes = useMemo(() => {
@@ -2176,6 +2199,12 @@ export function KeyFormEditor({
   const [openFieldMenuId, setOpenFieldMenuId] = useState<string | null>(null);
   const [activeValueFieldId, setActiveValueFieldId] = useState<string | null>(null);
   const [editingTotpFieldIds, setEditingTotpFieldIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [scanningTotpFieldId, setScanningTotpFieldId] = useState<string | null>(null);
+  const [totpScanFeedback, setTotpScanFeedback] = useState<{
+    fieldId: string;
+    kind: "error" | "success";
+    message: string;
+  } | null>(null);
   const [valueFocusRequest, setValueFocusRequest] = useState(0);
   const [passwordGeneratorFieldId, setPasswordGeneratorFieldId] = useState<string | null>(null);
   const [passwordGeneratorPreferences, setPasswordGeneratorPreferences] = useState<PasswordGeneratorPreferences>(
@@ -2910,6 +2939,19 @@ export function KeyFormEditor({
                 <EnterTotpSecretIcon className="size-4" />
                 {messages.enterNewTotpSecret}
               </DropdownMenuItem>
+              {onScanTotpQrFromPage && mode === "edit" ? (
+                <DropdownMenuItem
+                  disabled={scanningTotpFieldId !== null}
+                  title={messages.scanTotpQrFromPage}
+                  aria-label={messages.scanTotpQrFromPage}
+                  onSelect={() => {
+                    void scanTotpQrFromPage(section.id, field.id);
+                  }}
+                >
+                  <ScanQrCodeIcon className="size-4" />
+                  {messages.scanTotpQrFromPage}
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : field.type === "url" && section.id === "websites" ? (
@@ -3159,6 +3201,63 @@ export function KeyFormEditor({
     );
     beginEditingTotpField(fieldId);
     setActiveValueFieldId(fieldId);
+  }
+
+  async function scanTotpQrFromPage(sectionId: string, fieldId: string) {
+    if (!onScanTotpQrFromPage || scanningTotpFieldId !== null) {
+      return;
+    }
+    setOpenFieldMenuId(null);
+    setScanningTotpFieldId(fieldId);
+    setTotpScanFeedback(null);
+
+    let outcome: TotpQrScanOutcome;
+    try {
+      outcome = await onScanTotpQrFromPage();
+    } catch {
+      outcome = { ok: false, error: "capture-failed" };
+    }
+    setScanningTotpFieldId(null);
+
+    if (!outcome.ok) {
+      // Failure never touches the field value or its TOTP parameters.
+      setTotpScanFeedback({
+        fieldId,
+        kind: "error",
+        message:
+          outcome.error === "no-qr-code"
+            ? messages.scanTotpQrNoCode
+            : outcome.error === "not-totp"
+              ? messages.scanTotpQrNotTotp
+              : messages.scanTotpQrCaptureFailed,
+      });
+      return;
+    }
+
+    // Same state shape as pasting an otpauth URI in updateFieldValue.
+    setSections((current) =>
+      current.map((section) =>
+        section.id === sectionId
+          ? {
+              ...section,
+              fields: section.fields.map((field) =>
+                field.id === fieldId && field.type === "totp"
+                  ? {
+                      ...field,
+                      value: outcome.fieldValue,
+                      copyValue: outcome.fieldValue,
+                      totpPeriodSeconds: outcome.periodSeconds,
+                      totpDigits: outcome.digits,
+                      totpAlgorithm: outcome.algorithm,
+                    }
+                  : field,
+              ),
+            }
+          : section,
+      ),
+    );
+    endEditingTotpField(fieldId);
+    setTotpScanFeedback({ fieldId, kind: "success", message: messages.scanTotpQrSuccess });
   }
 
   function togglePhoneMask(fieldId: string) {
@@ -3702,7 +3801,10 @@ export function KeyFormEditor({
           )
           : undefined;
 
-    return (
+    const totpScanNotice =
+      field.type === "totp" && totpScanFeedback?.fieldId === field.id ? totpScanFeedback : null;
+
+    const sortableField = (
       <SortableField
         key={`${section.id}-${field.id}`}
         section={section}
@@ -3812,6 +3914,25 @@ export function KeyFormEditor({
         selectConfigureMode={isSelectOptionsEditMode}
         valuePlaceholder={isSelectOptionsEditMode ? messages.selectOptionsPlaceholder : undefined}
       />
+    );
+
+    if (!totpScanNotice) {
+      return sortableField;
+    }
+    return (
+      <Fragment key={`${section.id}-${field.id}`}>
+        {sortableField}
+        <p
+          role={totpScanNotice.kind === "error" ? "alert" : "status"}
+          data-totp-scan-feedback={totpScanNotice.kind}
+          className={cn(
+            "px-3 pt-1 text-xs",
+            totpScanNotice.kind === "error" ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {totpScanNotice.message}
+        </p>
+      </Fragment>
     );
   }
 
