@@ -4,7 +4,11 @@ import type {
 } from "./autofillMessages.ts";
 import { normalizeSaveUrl } from "./autofillSaveUrls.ts";
 
-const PENDING_SAVE_TTL_MS = 90_000;
+/**
+ * An unanswered offer must outlive slow redirects, multi-step flows and SW restarts,
+ * so it is kept well beyond a single page load (cleared only on explicit answer / tab close).
+ */
+export const PENDING_SAVE_TTL_MS = 15 * 60_000;
 const PENDING_SAVE_SESSION_KEY = "okkey.autofill.pendingSaveByTab";
 
 type PendingSaveByTab = Record<string, AutofillPendingSavePayload>;
@@ -19,6 +23,7 @@ export function resetPendingSaveStateForTests(): void {
   pendingSaveByTab.clear();
   pendingSaveSessionHydrated = false;
   pendingSaveHydratePromise = null;
+  pendingSavePersistChain = Promise.resolve();
 }
 
 /** Drop all pending save offers (memory + session storage) after logout / wipe. */
@@ -84,16 +89,23 @@ async function hydratePendingSaveSession(): Promise<void> {
   await pendingSaveHydratePromise;
 }
 
-async function persistPendingSaveSession(): Promise<void> {
-  const record: PendingSaveByTab = {};
-  for (const [tabId, pending] of pendingSaveByTab) {
-    record[String(tabId)] = pending;
-  }
-  try {
-    await browser.storage.session.set({ [PENDING_SAVE_SESSION_KEY]: record });
-  } catch {
-    /* ignore */
-  }
+/** Serialize writes so an older snapshot can never land after a newer one. */
+let pendingSavePersistChain: Promise<void> = Promise.resolve();
+
+function persistPendingSaveSession(): Promise<void> {
+  const run = async (): Promise<void> => {
+    const record: PendingSaveByTab = {};
+    for (const [tabId, pending] of pendingSaveByTab) {
+      record[String(tabId)] = pending;
+    }
+    try {
+      await browser.storage.session.set({ [PENDING_SAVE_SESSION_KEY]: record });
+    } catch {
+      /* ignore */
+    }
+  };
+  pendingSavePersistChain = pendingSavePersistChain.then(run, run);
+  return pendingSavePersistChain;
 }
 
 function isPendingSaveFresh(pending: AutofillPendingSavePayload): boolean {

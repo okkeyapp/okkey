@@ -17,6 +17,12 @@ import {
   type AutofillUpdateFieldKey,
 } from "../lib/autofillMessages";
 import {
+  isSaveOfferVisibleMode,
+  resolveDropStagedAction,
+  shouldClearPendingAfterSaveOffer,
+  shouldRestorePendingSave,
+} from "../lib/autofillPendingSavePolicy";
+import {
   createSaveOfferRefreshGuard,
   shouldSkipSaveOfferQuery,
   subscribeMessageListener,
@@ -3252,6 +3258,8 @@ export default defineContentScript({
       },
     ): void {
       pendingSave = creds;
+      // Persist whenever the prompt is shown so a reload right after still restores it.
+      void persistPendingSaveOffer(creds);
       lastSaveOfferKey = pendingOfferKey(creds);
       savePromptKind = opts?.kind ?? "create";
       pendingUpdateItemId = savePromptKind === "update" ? opts?.itemId ?? null : null;
@@ -3354,6 +3362,7 @@ export default defineContentScript({
       const oauthDetected = Boolean(snapshot.oauthDetected) || cues.detected;
       const oauthProviderHint =
         snapshot.oauthProviderHint || (oauthDetected ? cues.providerHint : undefined);
+      const previousOffer = pendingSave;
       const early: PendingSaveCreds = {
         username: snapshot.username,
         password: snapshot.password,
@@ -3373,8 +3382,15 @@ export default defineContentScript({
       const formType = resolveSaveOfferFormType(form);
       const dropStaged = (): null => {
         if (!filledByOkkey) {
-          pendingSave = null;
-          void clearPendingSaveOffer();
+          // Roll back only our own early stage; an earlier unanswered offer stays alive.
+          const action = resolveDropStagedAction(previousOffer);
+          if (action.kind === "restore") {
+            pendingSave = action.offer;
+            void persistPendingSaveOffer(action.offer);
+          } else {
+            pendingSave = null;
+            void clearPendingSaveOffer();
+          }
         }
         return null;
       };
@@ -3414,20 +3430,17 @@ export default defineContentScript({
         return;
       }
       // Never restore a relying-party save offer on a known OAuth IdP host.
+      let onIdpHost = false;
       try {
-        if (isOauthIdpHost(location.hostname)) {
-          return;
-        }
+        onIdpHost = isOauthIdpHost(location.hostname);
       } catch {
         /* ignore */
       }
+      if (onIdpHost) {
+        return;
+      }
       // Already showing this offer (SPA) — keep it.
-      if (
-        pendingSave &&
-        (overlayMode === "save" ||
-          overlayMode === "save-form" ||
-          overlayMode === "unlock-save")
-      ) {
+      if (pendingSave && isSaveOfferVisibleMode(overlayMode)) {
         return;
       }
       let response: AutofillPendingSaveGetResponse;
@@ -3441,7 +3454,14 @@ export default defineContentScript({
       if (response.status !== "ok") {
         return;
       }
-      if (response.pending.dismissed || response.pending.interacted) {
+      if (
+        !shouldRestorePendingSave({
+          isTopFrame: true,
+          isOauthIdpHost: false,
+          offerVisible: false,
+          pending: response.pending,
+        })
+      ) {
         return;
       }
       const pending: PendingSaveCreds = {
@@ -3854,8 +3874,12 @@ export default defineContentScript({
       ) {
         return;
       }
+      // The offer was answered (saved / dismissed) while the query was in flight.
+      if (!pendingSave) {
+        return;
+      }
       if (response.status === "signed-out") {
-        void clearPendingSaveOffer();
+        // Transient: keep the stored offer so it can reappear after sign-in.
         return;
       }
       if (response.status === "locked") {
@@ -3863,7 +3887,7 @@ export default defineContentScript({
         showSavePrompt(creds, true, { kind: "create" });
         return;
       }
-      if (response.status === "none") {
+      if (shouldClearPendingAfterSaveOffer(response.status)) {
         pendingSave = null;
         lastSaveOfferKey = null;
         pendingUpdateItemId = null;
@@ -4511,6 +4535,12 @@ export default defineContentScript({
     };
     window.addEventListener("popstate", onPossibleNavigation);
     window.addEventListener("hashchange", onPossibleNavigation);
+    // Last-chance flush: re-send an unanswered offer as the page goes away (reload / redirect).
+    window.addEventListener("pagehide", () => {
+      if (pendingSave && window === window.top) {
+        void persistPendingSaveOffer(pendingSave);
+      }
+    });
     window.addEventListener("pageshow", (event) => {
       // Always try restore on pageshow (incl. bfcache) — URL may be unchanged after POST redirect.
       scheduleRestorePendingSaveOffer();
