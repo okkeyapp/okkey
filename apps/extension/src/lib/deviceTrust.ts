@@ -24,7 +24,6 @@ import {
   markExtensionShareDeliveryReapproval,
   prepareExtensionShareDelivery,
 } from "./deviceShareDelivery.ts";
-import { randomDeviceShareB64 } from "./deviceKeyPlaceholders.ts";
 import {
   clearExtensionDeviceSigningKey,
   ensureExtensionDeviceSigningPublicKey,
@@ -45,6 +44,7 @@ import {
   writeDeviceFingerprint,
   writeDeviceId,
 } from "./storage.ts";
+import { readExtensionVaultBundle } from "./vaultStorage.ts";
 
 export type DeviceTrustStatus =
   | "checking"
@@ -219,6 +219,10 @@ export async function registerExtensionDevice(
     ) => Promise<{ x25519PublicB64: string; mlkemPublicB64: string } | null>;
     initCrypto?: () => Promise<void>;
     signingPublicKey?: () => Promise<string>;
+    buildDeviceShare?: (input: {
+      userId: string;
+      existingShareB64?: string | null;
+    }) => Promise<{ shareB64: string }>;
   },
 ): Promise<DeviceRegisterResponseDto> {
   const env = parseBrowserEnvironment(
@@ -234,15 +238,18 @@ export async function registerExtensionDevice(
   const locale = await loadExtensionLocale();
   const prepare = options?.prepareShareDelivery ?? prepareExtensionShareDelivery;
   const oneTime = await prepare(fingerprint).catch(() => null);
-  const wire = options?.userId?.trim()
-    ? await deviceShareB64ForRegister({
-        userId: options.userId.trim(),
-        existingShareB64: options.existingShareB64,
-      })
-    : null;
+  // The server only accepts a hybrid share envelope, so a user id is mandatory.
+  const userId = options?.userId?.trim() || (await readSession())?.user_id?.trim() || "";
+  if (!userId) {
+    throw new Error("DEVICE_SHARE_UNAVAILABLE");
+  }
+  const wire = await (options?.buildDeviceShare ?? deviceShareB64ForRegister)({
+    userId,
+    existingShareB64: options?.existingShareB64,
+  });
   const result = await core.registerDevice({
     device_public_key: devicePublicKeyB64,
-    device_share: wire?.shareB64 ?? randomDeviceShareB64(),
+    device_share: wire.shareB64,
     device_fingerprint: fingerprint,
     ...(oneTime
       ? {
@@ -295,6 +302,11 @@ export async function markExtensionDeviceDeferred(deviceId: string | null): Prom
   await writeDeviceDeferred(deviceId);
 }
 
+type ResolveTrustDeps = {
+  register?: typeof registerExtensionDevice;
+  bindWithWrapProof?: typeof bindExtensionDeviceWithWrapProof;
+};
+
 /**
  * Resolve whether this extension install is trusted; register as pending when new.
  *
@@ -303,8 +315,16 @@ export async function markExtensionDeviceDeferred(deviceId: string | null): Prom
  */
 export async function resolveExtensionDeviceTrust(
   core: CoreApiClient,
-  options?: { forceRegister?: boolean; deviceShareB64?: string; userId?: string },
+  options?: {
+    forceRegister?: boolean;
+    deviceShareB64?: string;
+    userId?: string;
+    /** Injection seam for unit tests; production callers omit it. */
+    deps?: ResolveTrustDeps;
+  },
 ): Promise<DeviceTrustSnapshot> {
+  const register = options?.deps?.register ?? registerExtensionDevice;
+  const bindWithWrapProof = options?.deps?.bindWithWrapProof ?? bindExtensionDeviceWithWrapProof;
   const fingerprint = await ensureFingerprint();
   const deferred = options?.forceRegister ? null : await readDeviceDeferred();
   const previousDeviceId = await readDeviceId();
@@ -412,7 +432,10 @@ export async function resolveExtensionDeviceTrust(
 
   const pendingMatch = listed.pending.find((device) => fingerprintMatch(device, fingerprint));
   if (pendingMatch) {
-    const rotated = await rotateLostExtensionShareDeliveryKey(core, fingerprint, pendingMatch);
+    const rotated = await rotateLostExtensionShareDeliveryKey(core, fingerprint, pendingMatch, {
+      userId: options?.userId,
+      deviceShareB64: options?.deviceShareB64,
+    });
     if (rotated) {
       await writeDeviceId(pendingMatch.device_id);
       return {
@@ -503,7 +526,7 @@ export async function resolveExtensionDeviceTrust(
   }
 
   try {
-    const registered = await registerExtensionDevice(core, {
+    const registered = await register(core, {
       userId: options?.userId,
       existingShareB64: options?.deviceShareB64,
     });
@@ -590,7 +613,7 @@ export async function resolveExtensionDeviceTrust(
       if (conflictId && shareB64 && userId) {
         try {
           await clearExtensionDeviceSigningKey();
-          await bindExtensionDeviceWithWrapProof(core, conflictId, userId, shareB64);
+          await bindWithWrapProof(core, conflictId, userId, shareB64);
           await writeDeviceId(conflictId);
           await clearDeviceDeferred();
           const after = await core.listDevices(fingerprint).catch(() => listed);
@@ -635,9 +658,15 @@ export async function retryExtensionDeviceRegistration(
   core: CoreApiClient,
   deviceShareB64?: string,
   userId?: string,
+  deps?: ResolveTrustDeps,
 ): Promise<DeviceTrustSnapshot> {
   await clearDeviceDeferred();
-  return resolveExtensionDeviceTrust(core, { forceRegister: true, deviceShareB64, userId });
+  return resolveExtensionDeviceTrust(core, {
+    forceRegister: true,
+    deviceShareB64,
+    userId,
+    deps,
+  });
 }
 
 /**
@@ -698,6 +727,7 @@ async function rotateLostExtensionShareDeliveryKey(
   core: CoreApiClient,
   fingerprint: string,
   pending: DeviceListItemDto,
+  identity?: { userId?: string; deviceShareB64?: string },
 ): Promise<boolean> {
   if (!pending.one_time_x25519_public_key || !pending.one_time_mlkem_public_key) {
     return false;
@@ -706,7 +736,10 @@ async function rotateLostExtensionShareDeliveryKey(
     return false;
   }
   try {
-    await registerExtensionDevice(core);
+    await registerExtensionDevice(core, {
+      userId: identity?.userId,
+      existingShareB64: identity?.deviceShareB64,
+    });
     await markExtensionShareDeliveryReapproval();
     return true;
   } catch {
@@ -750,10 +783,17 @@ export async function pollExtensionDeviceTrust(
       ? listed.pending.find((device) => device.device_id === pendingDeviceId)
       : undefined);
   if (pendingForDelivery) {
+    const session = await readSession();
     const rotated = await rotateLostExtensionShareDeliveryKey(
       core,
       fingerprint,
       pendingForDelivery,
+      {
+        userId: session?.user_id,
+        deviceShareB64: session?.user_id
+          ? (await readExtensionVaultBundle(session.user_id))?.device_share_b64
+          : undefined,
+      },
     );
     if (rotated) {
       await clearExtensionSessionArea();
@@ -764,7 +804,6 @@ export async function pollExtensionDeviceTrust(
         needsShareReapproval: true,
       };
     }
-    const session = await readSession();
     if (
       await claimExtensionShareDelivery(
         core,

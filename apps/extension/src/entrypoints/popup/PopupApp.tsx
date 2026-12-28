@@ -72,6 +72,10 @@ import {
   revokeExtensionDeviceBestEffort,
 } from "../../lib/deviceTrust";
 import {
+  accountRestorePageUrl,
+  deviceTrustErrorMessage,
+} from "../../lib/deviceTrustErrorMessage";
+import {
   PASSKEY_HANDOFF_START,
   PASSKEY_HANDOFF_STORAGE_KEY,
   passkeyHandoffPageUrl,
@@ -556,9 +560,14 @@ export function PopupApp() {
         setUnlockSecrets(null);
         setEncryptedPrivateKeyPayload(null);
         void clearExtensionSessionArea();
-        const message = snapshot.errorMessage ?? "Device registration failed";
-        setError(message);
-        toast.error(message);
+        if (snapshot.needsRecovery) {
+          // Recovery screen explains the next step; no toast with the raw code.
+          setError(null);
+        } else {
+          const message = deviceTrustErrorMessage(snapshot.errorMessage, t);
+          setError(message);
+          toast.error(message);
+        }
         setScreen("error");
       } else if (snapshot.status === "pending" || snapshot.status === "checking") {
         // Defense in depth: unlock secrets must not survive lost device trust
@@ -578,7 +587,7 @@ export function PopupApp() {
         setScreen("pending");
       }
     },
-    [tryRestoreUnlockSession],
+    [tryRestoreUnlockSession, t],
   );
 
   const refreshTrust = useCallback(
@@ -1044,10 +1053,14 @@ export function PopupApp() {
     try {
       const core = createCoreClient(profile.apiBaseUrl, session.access_token);
       const shareB64 = (await readExtensionVaultBundle(session.user_id))?.device_share_b64;
-      const snapshot = await retryExtensionDeviceRegistration(core, shareB64);
+      const snapshot = await retryExtensionDeviceRegistration(
+        core,
+        shareB64,
+        session.user_id,
+      );
       await applyTrustSnapshot(snapshot, session.user_id);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = deviceTrustErrorMessage(err instanceof Error ? err.message : String(err), t);
       setError(message);
       toast.error(message);
       setScreen("error");
@@ -1471,6 +1484,7 @@ export function PopupApp() {
 
   if (screen === "error") {
     const deviceCheckFailed = trust?.status === "error" && !trust.needsRecovery;
+    const recoveryRequired = trust?.status === "error" && trust.needsRecovery === true;
     return (
       <PopupFrame>
         <AuthShell
@@ -1478,7 +1492,13 @@ export function PopupApp() {
           logo={shellLogo}
           topRight={languageSelect}
           title={deviceCheckFailed ? t("web.devicePending.errorTitle") : undefined}
-          description={deviceCheckFailed ? t("web.devicePending.errorBody") : undefined}
+          description={
+            deviceCheckFailed
+              ? t("web.devicePending.errorBody")
+              : recoveryRequired
+                ? t("web.devicePending.recoveryRequiredBody")
+                : undefined
+          }
         >
           <div className="flex w-full flex-col gap-3">
             {deviceCheckFailed && profile && session ? (
@@ -1506,9 +1526,20 @@ export function PopupApp() {
                 {t("web.devicePending.errorRetry")}
               </Button>
             ) : null}
+            {recoveryRequired && profile ? (
+              <Button
+                type="button"
+                className="w-full"
+                onClick={() => {
+                  void browser.tabs.create({ url: accountRestorePageUrl(profile.webBaseUrl) });
+                }}
+              >
+                {t("web.devicePending.recoveryRequiredCta")}
+              </Button>
+            ) : null}
             <Button
               type="button"
-              variant={deviceCheckFailed ? "outline" : "default"}
+              variant={deviceCheckFailed || recoveryRequired ? "outline" : "default"}
               className="w-full"
               onClick={() => {
                 void (async () => {

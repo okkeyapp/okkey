@@ -52,6 +52,8 @@ test("extension register publishes a one-time delivery key", async () => {
         },
       } as never,
       {
+        userId: "user-1",
+        buildDeviceShare: async () => ({ shareB64: "aHlicmlk" }),
         initCrypto: async () => undefined,
         signingPublicKey: async () => "cHVi",
         prepareShareDelivery: async () => ({
