@@ -93,7 +93,10 @@ import {
 } from "../lib/autofillGeneratorOverlay";
 import {
   captureFormPageUrl,
+  rememberFormInteractionUrl,
+  resolveOfferCaptureUrl,
   websiteUrlForSaveOffer,
+  type FormInteractionUrl,
 } from "../lib/autofillSaveUrls";
 import {
   applyPageLocaleAddressFormat,
@@ -234,6 +237,7 @@ function overlayStrings(locale: WebLocale) {
     fieldLogin: msg(locale, "web.keyForm.fieldLabels.login", "login"),
     fieldPassword: msg(locale, "web.keyForm.fieldLabels.password", "password"),
     fieldUrl: msg(locale, "web.keyForm.fieldLabels.url", "website URL"),
+    fieldUrlAdd: msg(locale, "extension.autofill.fieldUrlAdd", "new website URL"),
     emptyTooltip: msg(locale, "extension.autofill.noItems", "No items to autofill"),
     workspaceFallback: msg(locale, "extension.autofill.workspaceFallback", "Workspace"),
     vaultFallback: msg(locale, "extension.autofill.vaultFallback", "Vault"),
@@ -266,6 +270,9 @@ function formatUpdateFieldsLine(
     }
     if (key === "password") {
       return strings.fieldPassword;
+    }
+    if (key === "url-add") {
+      return strings.fieldUrlAdd;
     }
     return strings.fieldUrl;
   });
@@ -362,6 +369,8 @@ export default defineContentScript({
     /** After login submit, do not auto-open unlock tooltip (noisy on OTP step). */
     let suppressUnlockTooltipUntil = 0;
     let pendingSave: PendingSaveCreds | null = null;
+    /** Form page URL remembered when the user started interacting with a credential field. */
+    let formInteractionUrl: FormInteractionUrl | null = null;
     /** Dedupe identical saveOffer while the prompt is already up (SPA redirect churn). */
     let lastSaveOfferKey: string | null = null;
     /** One in-flight post-unlock refresh per offer; cancelled when the prompt closes. */
@@ -2309,6 +2318,7 @@ export default defineContentScript({
         }
         if (target.closest("[data-save-cancel]")) {
           pendingSave = null;
+          formInteractionUrl = null;
           lastSaveOfferKey = null;
           pendingUpdateItemId = null;
           pendingUpdateChangedFields = [];
@@ -2665,6 +2675,7 @@ export default defineContentScript({
     function onSaveFormSaved(): void {
       closeSaveKeyForm();
       pendingSave = null;
+      formInteractionUrl = null;
       lastSaveOfferKey = null;
       pendingUpdateItemId = null;
       pendingUpdateChangedFields = [];
@@ -3940,6 +3951,7 @@ export default defineContentScript({
       }
       if (result.status === "ok" || result.status === "exists") {
         pendingSave = null;
+        formInteractionUrl = null;
         lastSaveOfferKey = null;
         pendingUpdateItemId = null;
         pendingUpdateChangedFields = [];
@@ -4041,6 +4053,7 @@ export default defineContentScript({
       }
       if (shouldClearPendingAfterSaveOffer(response.status)) {
         pendingSave = null;
+        formInteractionUrl = null;
         lastSaveOfferKey = null;
         pendingUpdateItemId = null;
         pendingUpdateChangedFields = [];
@@ -4147,7 +4160,9 @@ export default defineContentScript({
         return;
       }
       // Prefer capture-phase URL; fall back only if snapshot missing (should be rare).
-      const captureUrl = snapshot?.captureUrl || captureFormPageUrl(location);
+      const captureUrl =
+        snapshot?.captureUrl ||
+        resolveOfferCaptureUrl(formInteractionUrl, form ?? document, captureFormPageUrl(location));
       const creds: PendingSaveCreds = {
         username,
         password,
@@ -4183,9 +4198,36 @@ export default defineContentScript({
       return {
         username: raw.username,
         password: raw.password,
-        captureUrl: captureFormPageUrl(location),
+        captureUrl: resolveOfferCaptureUrl(
+          formInteractionUrl,
+          form ?? document,
+          captureFormPageUrl(location),
+        ),
       };
     }
+
+    /** Remember the form page URL when a credential field is focused or edited. */
+    function rememberCredentialFieldInteraction(event: Event): void {
+      const target = eventComposedInputTarget(event);
+      if (!target) {
+        return;
+      }
+      const type = (target.type || "text").toLowerCase();
+      if (!["text", "email", "tel", "password"].includes(type)) {
+        return;
+      }
+      if (pendingSave && formInteractionUrl) {
+        // A save/update offer is pending (possibly after a redirect): keep its form URL.
+        return;
+      }
+      formInteractionUrl = rememberFormInteractionUrl(
+        formInteractionUrl,
+        target.form ?? document,
+        captureFormPageUrl(location),
+      );
+    }
+    document.addEventListener("focusin", rememberCredentialFieldInteraction, true);
+    document.addEventListener("input", rememberCredentialFieldInteraction, true);
 
     document.addEventListener(
       "focusin",
@@ -4576,7 +4618,11 @@ export default defineContentScript({
           const form =
             control.closest("form") ??
             (activeInput?.form && isPageConnected(activeInput) ? activeInput.form : null);
-          const captureUrl = captureFormPageUrl(location);
+          const captureUrl = resolveOfferCaptureUrl(
+            formInteractionUrl,
+            form ?? document,
+            captureFormPageUrl(location),
+          );
           const snapshot = {
             username: "",
             password: "",

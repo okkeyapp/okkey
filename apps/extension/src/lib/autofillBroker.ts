@@ -58,7 +58,7 @@ import {
   setPendingSaveOffer,
   wirePendingSaveTabCleanup,
 } from "./autofillPendingSave";
-import { saveUrlsEqual } from "./autofillSaveUrls";
+import { addWebsiteUrlToFields, saveUrlsEqual, shouldAddWebsiteUrl } from "./autofillSaveUrls";
 import {
   AUTOFILL_MSG,
   type AutofillFillResponse,
@@ -169,17 +169,6 @@ export {
   wirePendingFillTabCleanup,
   clearAllPendingFillOffers,
 };
-
-function primaryLoginWebsiteUrl(item: {
-  fields: { type: string; value: { kind: string; url?: string } }[];
-}): string {
-  for (const field of item.fields) {
-    if (field.type === "url" && field.value.kind === "url" && field.value.url?.trim()) {
-      return field.value.url.trim();
-    }
-  }
-  return "";
-}
 
 /** All non-empty URL fields in form order (same probe order as web `/favicon/preview`). */
 function collectItemWebsiteUrls(item: {
@@ -959,13 +948,10 @@ function computeUpdateChangedFields(input: {
   if (!secrets || secrets.password !== input.password) {
     changed.push("password");
   }
-  const itemUrl = primaryLoginWebsiteUrl(input.item);
-  const sameUrl =
-    !itemUrl ||
-    saveUrlsEqual(itemUrl, input.websiteUrl) ||
-    saveUrlsEqual(itemUrl, input.pageUrl);
-  if (!sameUrl) {
-    changed.push("url");
+  // Existing URLs are never replaced; a URL is only offered as an addition when its
+  // hostname differs from every saved URL of the item.
+  if (shouldAddWebsiteUrl(collectItemWebsiteUrls(input.item), input.websiteUrl || input.pageUrl)) {
+    changed.push("url-add");
   }
   return changed.length > 0 ? changed : ["login", "password"];
 }
@@ -974,32 +960,21 @@ function applyLoginCredentialsToItem(
   item: ItemPlaintextV2,
   input: { title: string; username: string; password: string; websiteUrl: string },
 ): ItemPlaintextV2 {
-  let websiteUpdated = false;
+  const fields = item.fields.map((field) => {
+    if ((field.id === "login" || field.type === "email") && field.value.kind === "text") {
+      return { ...field, value: { kind: "text" as const, text: input.username } };
+    }
+    if (field.value.kind === "password") {
+      return { ...field, value: { kind: "password" as const, password: input.password } };
+    }
+    return field;
+  });
   return {
     ...item,
     title: (input.title || item.title).trim() || item.title,
     updatedAtMs: Date.now(),
-    fields: item.fields.map((field) => {
-      if ((field.id === "login" || field.type === "email") && field.value.kind === "text") {
-        return { ...field, value: { kind: "text" as const, text: input.username } };
-      }
-      if (field.value.kind === "password") {
-        return { ...field, value: { kind: "password" as const, password: input.password } };
-      }
-      if (field.type === "url" && field.value.kind === "url" && !websiteUpdated) {
-        websiteUpdated = true;
-        const scope = field.value.urlAutofillScope || "entire-site";
-        return {
-          ...field,
-          value: {
-            kind: "url" as const,
-            url: input.websiteUrl,
-            urlAutofillScope: scope,
-          },
-        };
-      }
-      return field;
-    }),
+    // Existing URL fields are kept as-is; a new-host URL is appended (or fills an empty field).
+    fields: addWebsiteUrlToFields(fields, input.websiteUrl),
   };
 }
 
@@ -1130,11 +1105,10 @@ export async function handleAutofillSaveOffer(input: {
     }
     const sameUser = usernamesEqual(secrets.username, input.username);
     const samePass = secrets.password === input.password;
-    const itemUrl = primaryLoginWebsiteUrl(item);
-    const sameUrl =
-      !itemUrl ||
-      saveUrlsEqual(itemUrl, input.websiteUrl) ||
-      saveUrlsEqual(itemUrl, input.pageUrl);
+    const sameUrl = !shouldAddWebsiteUrl(
+      collectItemWebsiteUrls(item),
+      input.websiteUrl || input.pageUrl,
+    );
     // Identical creds + URL → nothing to do.
     if (sameUser && samePass && sameUrl) {
       await touchExtensionUnlockSession(auth.userId);
@@ -1306,13 +1280,12 @@ export async function handleAutofillSave(input: {
           return { status: "error", message: "ITEM_NOT_FOUND" };
         }
         const title = (input.title || existingItem.title || domainTitleFromUrl(input.websiteUrl)).trim() || "Login";
-        let websiteUpdated = false;
         const updated = applyLinkedAccountItemId(
           {
             ...existingItem,
             title,
             updatedAtMs: Date.now(),
-            fields: existingItem.fields.map((field) => {
+            fields: addWebsiteUrlToFields(existingItem.fields.map((field) => {
               if (
                 (field.id === "login" || field.type === "email") &&
                 field.value.kind === "text"
@@ -1322,20 +1295,8 @@ export async function handleAutofillSave(input: {
               if (field.value.kind === "password") {
                 return { ...field, value: { kind: "password" as const, password: input.password } };
               }
-              if (field.type === "url" && field.value.kind === "url" && !websiteUpdated) {
-                websiteUpdated = true;
-                const scope = field.value.urlAutofillScope || "entire-site";
-                return {
-                  ...field,
-                  value: {
-                    kind: "url" as const,
-                    url: input.websiteUrl,
-                    urlAutofillScope: scope,
-                  },
-                };
-              }
               return field;
-            }),
+            }), input.websiteUrl),
           },
           linkedAccountItemId,
         );

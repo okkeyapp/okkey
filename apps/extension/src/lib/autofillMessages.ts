@@ -119,7 +119,7 @@ export type AutofillSaveResponse =
   | { status: "ok"; itemId: string };
 
 /** Fields that differ between the pending credentials and the matched vault item. */
-export type AutofillUpdateFieldKey = "login" | "password" | "url";
+export type AutofillUpdateFieldKey = "login" | "password" | "url" | "url-add";
 
 /** Decide whether to offer save, update an existing URL-match login, or stay silent. */
 export type AutofillSaveOfferResponse =
