@@ -3953,6 +3953,10 @@ export default defineContentScript({
           return;
         }
         const target = eventComposedInputTarget(event);
+        if (target && !isPageVisibleAutofillInput(target)) {
+          // Mount/animation-time focus (e.g. cdkfocusinitial): layout is not ready yet.
+          scheduleDeferredFocusRetry();
+        }
         if (!target || !isPageVisibleAutofillInput(target)) {
           // Non-visible / non-input focus must not keep a prior trusted flag for
           // multi-step continue (e.g. script focus on a clipped honeypot).
@@ -4119,6 +4123,70 @@ export default defineContentScript({
       },
       true,
     );
+
+    // Modals (Angular CDK `cdkfocusinitial`, Ant Design) focus the field while it is still
+    // 0x0 / animating, so the focusin gate rejects it. Re-check once layout settles and
+    // reposition the overlay after enter animations finish.
+    const DEFERRED_FOCUS_RETRY_MS = [60, 180, 400, 800, 1600];
+    let deferredFocusTimers: number[] = [];
+
+    function cancelDeferredFocusRetry(): void {
+      for (const timer of deferredFocusTimers) {
+        window.clearTimeout(timer);
+      }
+      deferredFocusTimers = [];
+    }
+
+    function scheduleDeferredFocusRetry(): void {
+      cancelDeferredFocusRetry();
+      for (const delay of DEFERRED_FOCUS_RETRY_MS) {
+        deferredFocusTimers.push(
+          window.setTimeout(() => {
+            try {
+              bootstrapFocusedAutofillField();
+              if (activeInput && isPageVisibleAutofillInput(activeInput)) {
+                cancelDeferredFocusRetry();
+              }
+            } catch {
+              /* ignore */
+            }
+          }, delay),
+        );
+      }
+    }
+
+    const onLayoutSettled = (event: Event): void => {
+      try {
+        if (isOverlayUpdateFrozen() || pendingSave || isOkkeyWebAppOrigin()) {
+          return;
+        }
+        // Only animations of the field itself or one of its ancestors move the anchor.
+        const animated = event.target;
+        const anchor = activeInput ?? deepActiveElement();
+        if (
+          !(animated instanceof Node) ||
+          !(anchor instanceof Node) ||
+          !(animated === anchor || animated.contains(anchor))
+        ) {
+          return;
+        }
+        if (activeInput && isPageConnected(activeInput)) {
+          if (host && host.style.display !== "none" && overlayMode !== "hidden") {
+            safeRepaintOverlay();
+          } else if (host && host.style.display !== "none") {
+            safeRepaintOverlay({ showToggleOnly: true });
+          } else {
+            bootstrapFocusedAutofillField();
+          }
+          return;
+        }
+        bootstrapFocusedAutofillField();
+      } catch {
+        /* ignore */
+      }
+    };
+    document.addEventListener("animationend", onLayoutSettled, true);
+    document.addEventListener("transitionend", onLayoutSettled, true);
 
     window.addEventListener("resize", () => {
       try {

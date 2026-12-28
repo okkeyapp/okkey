@@ -390,6 +390,38 @@ describe("resolveAutofillQueryFormType", () => {
   });
 });
 
+describe("single password field (re-authentication prompt)", () => {
+  const lone = (extra: Partial<AutofillInputHints>): AutofillFormSignals =>
+    signals({
+      fieldKinds: ["password"],
+      passwordFields: [passwordHints(extra)],
+      hasConfirmPassword: false,
+      formTextBlob: "Confirm",
+    });
+
+  it("explicit current-password without username is login", () => {
+    assert.equal(detectAutofillFormType(lone({ autocomplete: "current-password" })), "login");
+  });
+
+  it("current-password label without autocomplete is login", () => {
+    assert.equal(
+      detectAutofillFormType(lone({ name: "pwd", labelText: "Current password" })),
+      "login",
+    );
+  });
+
+  it("lone confirm-labelled password is treated as re-authentication", () => {
+    const hints = passwordHints({ name: "reauth", labelText: "Confirm your password" });
+    assert.equal(isCurrentPasswordField(hints, [hints]), true);
+    assert.equal(isNewPasswordField(hints, [hints]), false);
+  });
+
+  it("lone new-password and bare password are not login", () => {
+    assert.notEqual(detectAutofillFormType(lone({ autocomplete: "new-password" })), "login");
+    assert.notEqual(detectAutofillFormType(lone({})), "login");
+  });
+});
+
 describe("isSaveOfferFormType", () => {
   it("allows login and register only", () => {
     assert.equal(isSaveOfferFormType("login"), true);

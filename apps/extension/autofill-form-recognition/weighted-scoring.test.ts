@@ -11,8 +11,9 @@ import {
   classifyAutofillInput,
   collectInputHints,
   scoreAutofillInput,
+  type AutofillInputHints,
 } from "../src/lib/autofillFieldClassify.ts";
-import { isStyleVisible } from "../src/lib/autofillDomLayers.ts";
+import { isElementVisiblyFillable, isStyleVisible } from "../src/lib/autofillDomLayers.ts";
 import { fillLoginForm, findLoginFields } from "../src/lib/loginFormFields.ts";
 import {
   categoriesAllowedForFormType,
@@ -188,6 +189,146 @@ describe("weighted form-type scoring", () => {
     const card = document.querySelector("input");
     expect(card).toBeInstanceOf(HTMLInputElement);
     expect(detectFormTypeForInput(card as HTMLInputElement, { urlPath: "/checkout" })).toBe("checkout");
+  });
+});
+
+/** Controlled-input stand-in: records value + event types seen by framework listeners. */
+function recordFrameworkEvents(el: HTMLInputElement): { values: string[]; types: string[] } {
+  const seen = { values: [] as string[], types: [] as string[] };
+  for (const type of ["input", "change"]) {
+    el.addEventListener(type, (event) => {
+      seen.types.push(event.type);
+      seen.values.push((event.target as HTMLInputElement).value);
+    });
+  }
+  return seen;
+}
+
+describe("single current-password confirmation forms", () => {
+  const SAVED = "saved-login-pass";
+
+  function expectOffersSavedLogins(el: HTMLInputElement, urlPath: string): void {
+    const formType = detectFormTypeForInput(el, { urlPath });
+    expect(formType).toBe("login");
+    expect(resolveAutofillQueryFormType(formType, el)).toBe("login");
+    expect(categoriesAllowedForFormType(formType, "password")).toEqual(["login"]);
+    expect(shouldOpenPasswordGenerator(formType, "password", el)).toBe(false);
+  }
+
+  function expectFills(el: HTMLInputElement): void {
+    const seen = recordFrameworkEvents(el);
+    fillLoginForm(document, { username: "alice", password: SAVED }, { forceFill: el });
+    expect(el.value).toBe(SAVED);
+    expect(seen.types).toContain("input");
+    expect(seen.types).toContain("change");
+    expect(seen.values.at(-1)).toBe(SAVED);
+  }
+
+  it("form with one current-password field and no username is login (RU)", () => {
+    loadFixture("reauth-password-form-ru.html");
+    const password = input("#panel-password");
+    expect(classifyAutofillInput(collectInputHints(password))).toBe("password");
+    expectOffersSavedLogins(password, "/settings");
+    expectFills(password);
+  });
+
+  it("Angular CDK + Ant Design modal without form, unlinked label, cdkfocusinitial (RU)", () => {
+    loadFixture("modal-reauth-cdk-ant-ru.html");
+    const password = input("#cdk-panel-password");
+    expect(password.hasAttribute("cdkfocusinitial")).toBe(true);
+    expect(collectInputHints(password).labelText).toContain("Пароль от панели управления");
+    expect(findLoginFields(document).password).toEqual([password]);
+    expectOffersSavedLogins(password, "/dashboard");
+    expectFills(password);
+  });
+
+  it("modal focused at mount time (0x0) becomes login once layout settles", () => {
+    loadFixture("modal-reauth-cdk-ant-ru.html");
+    const password = input("#cdk-panel-password");
+    Object.defineProperty(password, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 }],
+    });
+    expect(isElementVisiblyFillable(password)).toBe(false);
+    // Fill must refuse a field that is not laid out yet.
+    fillLoginForm(document, { username: "", password: SAVED }, { forceFill: password });
+    expect(password.value).toBe("");
+
+    // Enter animation finished: the field now has geometry.
+    Object.defineProperty(password, "getClientRects", {
+      configurable: true,
+      value: () => [{ width: 240, height: 32, top: 120, left: 300, bottom: 152, right: 540 }],
+    });
+    expect(isElementVisiblyFillable(password)).toBe(true);
+    expectOffersSavedLogins(password, "/dashboard");
+    expectFills(password);
+  });
+
+  it("modal with a lone password labelled as confirmation and no autocomplete is login (EN)", () => {
+    loadFixture("modal-reauth-no-autocomplete-en.html");
+    const password = input("#reauth-password");
+    const hints = collectInputHints(password);
+    expect(hints.autocomplete).toBeUndefined();
+    expect(roleOf(password, [password])).toBe("current");
+    expectOffersSavedLogins(password, "/settings");
+    expectFills(password);
+  });
+
+  it("a lone new-password field does not offer saved logins", () => {
+    loadFixture("register-new-password-only-en.html");
+    const password = input("#choose-password");
+    expect(roleOf(password, [password])).toBe("new");
+    const formType = detectFormTypeForInput(password, { urlPath: "/signup/password" });
+    expect(formType).not.toBe("login");
+    expect(resolveAutofillQueryFormType(formType, password)).not.toBe("login");
+    expect(categoriesAllowedForFormType(formType, "password", { passwordRole: "new" }) ?? []).not.toContain(
+      "login",
+    );
+  });
+
+  it("change-password and login forms keep their classification", () => {
+    loadFixture("change-password-angular-ant-ru.html");
+    expect(detectFormTypeForInput(input("#curr"), { urlPath: "/profile/security" })).toBe("register");
+    loadFixture("modal-login-no-form-ru.html");
+    expect(detectFormTypeForInput(input("#modal-password"), { urlPath: "/" })).toBe("login");
+  });
+});
+
+describe("single current-password scoring", () => {
+  const lone = (hints: Partial<AutofillInputHints>, extra: Partial<AutofillFormSignals> = {}): AutofillFormSignals => ({
+    fieldKinds: ["password"],
+    passwordFields: [{ type: "password", name: "password", ...hints }],
+    hasConfirmPassword: false,
+    hasNewPasswordAc: false,
+    hasCurrentPasswordAc: false,
+    formTextBlob: "",
+    urlPath: "",
+    ...extra,
+  });
+
+  it("explicit current-password without username scores login", () => {
+    expect(detectAutofillFormType(lone({ autocomplete: "current-password" }))).toBe("login");
+  });
+
+  it("search-like words around a password field never produce search", () => {
+    expect(
+      detectAutofillFormType(
+        lone({ autocomplete: "current-password" }, { formTextBlob: "Search filter find" }),
+      ),
+    ).toBe("login");
+  });
+
+  it("lone new-password or bare password does not become login", () => {
+    expect(detectAutofillFormType(lone({ autocomplete: "new-password" }))).not.toBe("login");
+    expect(detectAutofillFormType(lone({}))).not.toBe("login");
+  });
+
+  it("password plus one-time code keeps the otp intent", () => {
+    const result = scoreAutofillFormType({
+      ...lone({ autocomplete: "current-password" }),
+      fieldKinds: ["password", "otp"],
+    });
+    expect(result.intent).toBe("otp");
   });
 });
 

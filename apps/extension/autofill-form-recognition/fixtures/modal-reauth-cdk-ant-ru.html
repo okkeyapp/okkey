@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head><meta charset="utf-8" /><title>Fixture Angular CDK + Ant Design Password Confirmation Modal (RU)</title></head>
+  <body>
+    <app-root>
+      <header class="panel-header"><span>Панель управления</span></header>
+    </app-root>
+    <div class="cdk-overlay-container">
+      <div class="cdk-overlay-backdrop cdk-overlay-dark-backdrop"></div>
+      <div class="cdk-global-overlay-wrapper">
+        <div class="cdk-overlay-pane">
+          <div class="ant-modal" role="dialog" aria-modal="true" cdkTrapFocus>
+            <div class="ant-modal-content">
+              <div class="ant-modal-header"><div class="ant-modal-title">Подтверждение действия</div></div>
+              <div class="ant-modal-body">
+                <nz-form-item class="ant-form-item ant-row">
+                  <nz-form-label class="ant-form-item-label">
+                    <label>Пароль от панели управления</label>
+                  </nz-form-label>
+                  <nz-form-control class="ant-form-item-control">
+                    <input
+                      id="cdk-panel-password"
+                      nz-input
+                      type="password"
+                      formcontrolname="password"
+                      autocomplete="current-password"
+                      aria-autocomplete="list"
+                      cdkfocusinitial=""
+                      autofocus
+                      class="ant-input ng-untouched ng-pristine ng-invalid"
+                    />
+                  </nz-form-control>
+                </nz-form-item>
+              </div>
+              <div class="ant-modal-footer">
+                <button type="button" class="ant-btn"><span>Отмена</span></button>
+                <button type="button" class="ant-btn ant-btn-primary"><span>Подтвердить</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

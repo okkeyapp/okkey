@@ -181,7 +181,6 @@ export const PASSWORD_ROLE_WEIGHTS = {
   position: 3,
   siblingRole: 2,
   heading: 2,
-  soleConfirmation: 4,
   defaultCurrent: 1,
 } as const;
 
@@ -242,6 +241,15 @@ function intrinsicPasswordRoleScores(hints: AutofillInputHints): PasswordRoleSco
     scores[attrCue] += w.attributes;
   }
   return scores;
+}
+
+/** True when the field itself names the current password, or is a lone re-auth "confirm". */
+function isExplicitCurrentPassword(hints: AutofillInputHints | undefined): boolean {
+  if (!hints) {
+    return false;
+  }
+  const role = explicitRole(intrinsicPasswordRoleScores(hints));
+  return role === "current" || role === "confirm";
 }
 
 function topRole(scores: PasswordRoleScores): PasswordFieldRole {
@@ -342,8 +350,9 @@ export function scorePasswordFieldRole(
   }
 
   // A lone password asking to "confirm" is a re-authentication prompt, not a confirm copy.
+  // Transfer the confirm evidence so it always outweighs the label/attribute cue itself.
   if (passwords.length > 0 && others.length === 0 && count <= 1 && own === "confirm") {
-    scores.current += w.soleConfirmation;
+    scores.current += scores.confirm;
   }
 
   scores.current += w.defaultCurrent;
@@ -660,8 +669,12 @@ export function collectAutofillFormSignals(
       passwordCount: passwordFields.length,
     }),
   );
+  // A lone "confirm" password is a re-authentication prompt (role resolves to current).
   const hasConfirmPassword =
-    passwordFields.length >= 2 || passwordFields.some((hints) => isConfirmPasswordHints(hints));
+    passwordFields.length >= 2 ||
+    (passwordFields.length === 1
+      ? passwordRoles[0] === "confirm"
+      : passwordFields.some((hints) => isConfirmPasswordHints(hints)));
   const hasNewPasswordAc = passwordRoles.some((role) => role === "new" || role === "confirm");
   const hasCurrentPasswordAc = passwordRoles.some((role) => role === "current");
 
@@ -719,6 +732,7 @@ export const FORM_SIGNAL_WEIGHTS = {
   loginShape: 4,
   credentialPair: 1,
   currentPassword: 2,
+  soleCurrentPassword: 5,
   identifierStep: 3,
   confirmPassword: 5,
   newPassword: 4,
@@ -827,6 +841,21 @@ export function scoreAutofillFormType(signals: AutofillFormSignals): AutofillFor
   }
   if (hasPassword && hasUser) {
     scores.login += w.credentialPair;
+  }
+  // Re-authentication / sudo prompt: one password field that is explicitly the current
+  // password (autocomplete, label or attributes) and no identifier. A lone new-password
+  // or an ambiguous bare password does not qualify.
+  if (
+    hasPassword &&
+    !hasUser &&
+    !hasOtp &&
+    passwordCount === 1 &&
+    !signals.hasConfirmPassword &&
+    !hasNewRole &&
+    roles[0] === "current" &&
+    isExplicitCurrentPassword(signals.passwordFields[0])
+  ) {
+    scores.login += w.soleCurrentPassword;
   }
   if (
     !hasPassword &&
