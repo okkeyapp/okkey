@@ -10,9 +10,9 @@ vi.mock("@okkey-enterprise/account-recovery", () => ({
 }));
 
 vi.mock("@okkey-enterprise/api", () => ({
-  EnterpriseAccountRecoveryClient: vi.fn().mockImplementation(() => ({
-    listContactRequests,
-  })),
+  EnterpriseAccountRecoveryClient: vi.fn().mockImplementation(function () {
+    return { listContactRequests };
+  }),
 }));
 
 vi.mock("@okkey-enterprise/recovery-crypto", () => ({

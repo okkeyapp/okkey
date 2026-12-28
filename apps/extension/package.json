@@ -59,7 +59,7 @@
     "qrcode": "^1.5.4",
     "tailwindcss": "^3.4.10",
     "typescript": "~5.7.3",
-    "vitest": "^3.2.7",
+    "vitest": "^4.1.12",
     "wxt": "^0.21.5"
   }
 }
