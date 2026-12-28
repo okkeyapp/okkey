@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { SessionService } from "../session/service.ts";
 
 export class ExtensionAuthError extends Error {
@@ -21,6 +21,8 @@ export type ExtensionAuthRedis = {
   setWithTtl(key: string, value: string, ttlSeconds: number): Promise<void>;
   get(key: string): Promise<string | null>;
   del(key: string): Promise<number>;
+  /** Atomically read and delete a key. */
+  getDel(key: string): Promise<string | null>;
 };
 
 export interface ExtensionAuthServiceDeps {
@@ -91,6 +93,19 @@ function sha256Base64Url(input: string): string {
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/u, "");
+}
+
+/** Constant-time string comparison; differing lengths or non-strings never match. */
+function safeEqualUtf8(expected: string, actual: unknown): boolean {
+  if (typeof actual !== "string") {
+    return false;
+  }
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(actual, "utf8");
+  if (a.length !== b.length) {
+    return false;
+  }
+  return timingSafeEqual(a, b);
 }
 
 function mintAuthCode(): string {
@@ -216,7 +231,8 @@ export class ExtensionAuthService {
       );
     }
 
-    const raw = await this.redis.get(authCodeRedisKey(code));
+    // One-time use: read and remove the code in a single atomic operation.
+    const raw = await this.redis.getDel(authCodeRedisKey(code));
     if (!raw) {
       throw new ExtensionAuthError(
         "EXTENSION_AUTH_INVALID_CODE",
@@ -224,8 +240,6 @@ export class ExtensionAuthService {
         "invalid or expired authorization code",
       );
     }
-    // One-time use
-    await this.redis.del(authCodeRedisKey(code));
 
     let stored: StoredAuthCode;
     try {
@@ -243,7 +257,7 @@ export class ExtensionAuthService {
     }
 
     const expectedChallenge = sha256Base64Url(codeVerifier);
-    if (expectedChallenge !== stored.codeChallenge) {
+    if (!safeEqualUtf8(expectedChallenge, stored.codeChallenge)) {
       throw new ExtensionAuthError(
         "EXTENSION_AUTH_INVALID_VERIFIER",
         400,

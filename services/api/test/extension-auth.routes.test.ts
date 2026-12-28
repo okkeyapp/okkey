@@ -46,6 +46,14 @@ function memoryRedis() {
     async del(key: string): Promise<number> {
       return store.delete(key) ? 1 : 0;
     },
+    async getDel(key: string): Promise<string | null> {
+      const row = store.get(key);
+      store.delete(key);
+      if (!row || Date.now() >= row.expiresAt) {
+        return null;
+      }
+      return row.value;
+    },
   };
 }
 
