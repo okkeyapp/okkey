@@ -2,12 +2,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { getHeader, json, readRawBodyLimited, type RouteHandler } from "../http.ts";
 import { isEntityId } from "../entity-id.ts";
+import { createLogger } from "../logger.ts";
 import {
   ATTACHMENT_PURPOSE_ITEM_FAVICON,
   AttachmentService,
   AttachmentServiceError,
   type AttachmentUploadPurpose,
 } from "../attachments/service.ts";
+
+const logger = createLogger();
 
 /**
  * Buffer the encrypted upload body, failing with HTTP 413 as soon as it exceeds
@@ -101,9 +104,16 @@ function sendServiceError(ctx: Parameters<RouteHandler>[0], error: unknown, fall
     return;
   }
 
+  logger.error("attachment request failed", {
+    requestId: ctx.requestId,
+    code: fallbackCode,
+    error: error instanceof Error ? error.message : String(error),
+    ...(error instanceof Error && error.stack ? { stack: error.stack } : {}),
+  });
+
   json(ctx.res, 500, {
     error: fallbackCode,
-    message: error instanceof Error ? error.message : fallbackMessage,
+    message: fallbackMessage,
     requestId: ctx.requestId,
   });
 }
