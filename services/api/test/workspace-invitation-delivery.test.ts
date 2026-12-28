@@ -447,6 +447,8 @@ test("successful SMTP test triggers pending invite delivery hook", async () => {
       hasAccess: async () => true,
     },
     assertPermission: async () => {},
+    readInstanceWorkspaceId: async () => WORKSPACE_ID,
+    resolveSmtpHost: async () => [{ address: "93.184.216.34", family: 4 }],
     sendSmtp: async () => {},
     onSmtpActivated: async () => {
       hookCalls += 1;

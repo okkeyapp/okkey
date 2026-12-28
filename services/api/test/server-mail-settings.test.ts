@@ -16,6 +16,12 @@ import {
   SMTP_LEGACY_PROBE_TIMEOUT_MS,
 } from "../src/mail-settings/service.ts";
 import type { MailDeliverySnapshot, ServerMailSettingsRow, ServerMailSettingsStore } from "../src/mail-settings/types.ts";
+import {
+  assertSmtpHostAllowed,
+  isBlockedSmtpAddress,
+  smtpAllowPrivateHostsEnabled,
+  type SmtpHostResolver,
+} from "../src/mail-settings/smtp-host-guard.ts";
 import { createTestApiConfig } from "./test-api-config.ts";
 
 const WORKSPACE_ID = "1000000000000000100";
@@ -132,6 +138,8 @@ function unreadableRow(): ServerMailSettingsRow {
   };
 }
 
+const publicResolver = async () => [{ address: "93.184.216.34", family: 4 }];
+
 function createService(
   store = new MemoryMailStore(),
   options?: {
@@ -143,6 +151,9 @@ function createService(
     };
     sentSnapshots?: MailDeliverySnapshot[];
     verifySmtp?: (snapshot: MailDeliverySnapshot) => Promise<void>;
+    instanceWorkspaceId?: string | null;
+    resolveSmtpHost?: SmtpHostResolver;
+    onSend?: () => void;
     legacyProbeTimeoutMs?: number;
   },
 ) {
@@ -173,8 +184,12 @@ function createService(
       }
       throw new MailSettingsError("ACCESS_DENIED", 403, "access denied");
     },
+    readInstanceWorkspaceId: async () =>
+      options?.instanceWorkspaceId === undefined ? WORKSPACE_ID : options.instanceWorkspaceId,
+    resolveSmtpHost: options?.resolveSmtpHost ?? publicResolver,
     logger: options?.logger,
     sendSmtp: async (snapshot, message) => {
+      options?.onSend?.();
       options?.sentSnapshots?.push(snapshot);
       sent.push(message);
     },
@@ -262,15 +277,27 @@ test("owner updates settings, empty password keeps the stored ciphertext, and cl
   assert.equal(effective.useSmtpTransport, false);
 });
 
-test("admin can read and update server mail settings; members cannot", async () => {
+test("self-hosted: only the instance workspace owner can read and update; admins and members cannot", async () => {
   const { service } = createService();
-  const adminRead = await service.getForOwner(WORKSPACE_ID, ADMIN_ID);
-  assert.equal(adminRead.smtpHost, "smtp.env.example");
-  const adminUpdate = await service.updateForOwner(WORKSPACE_ID, ADMIN_ID, {
-    smtpHost: "smtp.admin.example",
+  await assert.rejects(
+    () => service.getForOwner(WORKSPACE_ID, ADMIN_ID),
+    (error: unknown) => (error as { statusCode?: number }).statusCode === 403,
+  );
+  await assert.rejects(
+    () => service.updateForOwner(WORKSPACE_ID, ADMIN_ID, { smtpHost: "smtp.admin.example" }),
+    (error: unknown) => (error as { statusCode?: number }).statusCode === 403,
+  );
+  await assert.rejects(
+    () => service.sendTestEmail(WORKSPACE_ID, ADMIN_ID, { smtpHost: "smtp.admin.example" }),
+    (error: unknown) => (error as { statusCode?: number }).statusCode === 403,
+  );
+  const ownerRead = await service.getForOwner(WORKSPACE_ID, OWNER_ID);
+  assert.equal(ownerRead.smtpHost, "smtp.env.example");
+  const ownerUpdate = await service.updateForOwner(WORKSPACE_ID, OWNER_ID, {
+    smtpHost: "smtp.owner.example",
   });
-  assert.equal(adminUpdate.smtpHost, "smtp.admin.example");
-  assert.equal(adminUpdate.smtpActive, false);
+  assert.equal(ownerUpdate.smtpHost, "smtp.owner.example");
+  assert.equal(ownerUpdate.smtpActive, false);
 
   await assert.rejects(
     () => service.getForOwner(WORKSPACE_ID, MEMBER_ID),
@@ -310,7 +337,7 @@ test("public app URL and port are validated", async () => {
   assert.equal(saved.publicAppUrl, "https://ok.example/app");
 });
 
-test("routes: owner and admin can read/update, members get 403, saas is 404, password stays out of JSON", async () => {
+test("routes: owner can read/update, admins and members get 403, saas is 404, password stays out of JSON", async () => {
   const { service, store } = createService();
   const handlers = new Map<string, (ctx: {
     requestId: string;
@@ -359,7 +386,7 @@ test("routes: owner and admin can read/update, members get 403, saas is 404, pas
   assert.equal(read.body.includes("env-secret"), false);
 
   const admin = await call("GET", "/workspaces/:workspaceId/server-mail-settings", ADMIN_ID);
-  assert.equal(admin.statusCode, 200);
+  assert.equal(admin.statusCode, 403);
   const member = await call("PATCH", "/workspaces/:workspaceId/server-mail-settings", MEMBER_ID, {
     smtp_host: "nope.example",
   });
@@ -452,6 +479,8 @@ test("test email maps transport failures to stable codes without raw SMTP text",
       findById: async () => ({ ownerId: OWNER_ID }),
       hasAccess: async () => true,
     },
+    readInstanceWorkspaceId: async () => WORKSPACE_ID,
+    resolveSmtpHost: publicResolver,
     sendSmtp: async () => {
       const error = new Error("smtp send failed");
       (error as { details?: { cause?: string } }).details = { cause: "connect ECONNREFUSED" };
@@ -491,6 +520,8 @@ test("test email hard-times out a hung SMTP send", async () => {
       findById: async () => ({ ownerId: OWNER_ID }),
       hasAccess: async () => true,
     },
+    readInstanceWorkspaceId: async () => WORKSPACE_ID,
+    resolveSmtpHost: publicResolver,
     smtpTestTimeoutMs: 50,
     sendSmtp: async () => hang,
   });
@@ -901,4 +932,294 @@ test("setup test email activates SMTP; skip leaves mail inactive", async () => {
   const afterClear = await skipService.getPublicSettings();
   assert.equal(afterClear.smtpHost, "");
   assert.equal(afterClear.smtpActive, false);
+});
+
+const OTHER_WORKSPACE_ID = "1000000000000000200";
+const OTHER_OWNER_ID = "1000000000000000004";
+
+function createMultiWorkspaceService(options?: { onSend?: () => void }) {
+  const store = new MemoryMailStore();
+  const sent: EmailMessage[] = [];
+  const service = new MailSettingsService({
+    store,
+    config: mailConfig(),
+    users: { findById: async () => ({ email: "someone@example.com" }) },
+    workspaces: {
+      findById: async (id) => {
+        if (id === WORKSPACE_ID) return { ownerId: OWNER_ID };
+        if (id === OTHER_WORKSPACE_ID) return { ownerId: OTHER_OWNER_ID };
+        return null;
+      },
+      hasAccess: async (id, userId) =>
+        (id === WORKSPACE_ID && (userId === OWNER_ID || userId === ADMIN_ID)) ||
+        (id === OTHER_WORKSPACE_ID && userId === OTHER_OWNER_ID),
+    },
+    assertPermission: async () => {},
+    readInstanceWorkspaceId: async () => WORKSPACE_ID,
+    resolveSmtpHost: publicResolver,
+    sendSmtp: async (_snapshot, message) => {
+      options?.onSend?.();
+      sent.push(message);
+    },
+  });
+  return { service, sent };
+}
+
+test("owner of another workspace gets 403 on read, update and test email", async () => {
+  const { service, sent } = createMultiWorkspaceService();
+  const denied = (error: unknown) => (error as { statusCode?: number }).statusCode === 403;
+  await assert.rejects(() => service.getForOwner(OTHER_WORKSPACE_ID, OTHER_OWNER_ID), denied);
+  await assert.rejects(
+    () => service.updateForOwner(OTHER_WORKSPACE_ID, OTHER_OWNER_ID, { smtpHost: "smtp.other.example" }),
+    denied,
+  );
+  await assert.rejects(
+    () =>
+      service.sendTestEmail(OTHER_WORKSPACE_ID, OTHER_OWNER_ID, {
+        smtpHost: "smtp.other.example",
+        emailFrom: "other@example.com",
+      }),
+    denied,
+  );
+  assert.equal(sent.length, 0);
+});
+
+test("instance workspace owner can read, update and send a test email; non-owner with permission cannot", async () => {
+  const { service, sent } = createMultiWorkspaceService();
+  const settings = await service.getForOwner(WORKSPACE_ID, OWNER_ID);
+  assert.equal(settings.smtpHost, "smtp.env.example");
+  const updated = await service.updateForOwner(WORKSPACE_ID, OWNER_ID, { smtpHost: "smtp.owner.example" });
+  assert.equal(updated.smtpHost, "smtp.owner.example");
+  const tested = await service.sendTestEmail(WORKSPACE_ID, OWNER_ID, {
+    smtpHost: "smtp.owner.example",
+    emailFrom: "owner@example.com",
+  });
+  assert.equal(tested.smtpActive, true);
+  assert.equal(sent.length, 1);
+
+  const denied = (error: unknown) => (error as { statusCode?: number }).statusCode === 403;
+  await assert.rejects(() => service.getForOwner(WORKSPACE_ID, ADMIN_ID), denied);
+  await assert.rejects(() => service.updateForOwner(WORKSPACE_ID, ADMIN_ID, {}), denied);
+  await assert.rejects(() => service.sendTestEmail(WORKSPACE_ID, ADMIN_ID, {}), denied);
+});
+
+test("self-hosted owner routes fail closed without an instance workspace", async () => {
+  const unset = createService(undefined, { instanceWorkspaceId: null });
+  await assert.rejects(
+    () => unset.service.getForOwner(WORKSPACE_ID, OWNER_ID),
+    (error: unknown) => (error as { statusCode?: number }).statusCode === 403,
+  );
+  const service = new MailSettingsService({
+    store: new MemoryMailStore(),
+    config: mailConfig(),
+    users: { findById: async () => ({ email: "owner@example.com" }) },
+    workspaces: {
+      findById: async () => ({ ownerId: OWNER_ID }),
+      hasAccess: async () => true,
+    },
+  });
+  await assert.rejects(
+    () => service.getForOwner(WORKSPACE_ID, OWNER_ID),
+    (error: unknown) => (error as { statusCode?: number }).statusCode === 403,
+  );
+});
+
+function withAllowPrivateHosts(value: string | undefined) {
+  const previous = process.env.SMTP_ALLOW_PRIVATE_HOSTS;
+  if (value === undefined) {
+    delete process.env.SMTP_ALLOW_PRIVATE_HOSTS;
+  } else {
+    process.env.SMTP_ALLOW_PRIVATE_HOSTS = value;
+  }
+  return () => {
+    if (previous === undefined) {
+      delete process.env.SMTP_ALLOW_PRIVATE_HOSTS;
+    } else {
+      process.env.SMTP_ALLOW_PRIVATE_HOSTS = previous;
+    }
+  };
+}
+
+test("blocked smtp hosts are rejected before any connection is attempted", async () => {
+  const restore = withAllowPrivateHosts(undefined);
+  try {
+    let sends = 0;
+    let verifies = 0;
+    const loopbackResolver: SmtpHostResolver = async () => [{ address: "127.0.0.1", family: 4 }];
+    const { service } = createService(undefined, {
+      onSend: () => {
+        sends += 1;
+      },
+      verifySmtp: async () => {
+        verifies += 1;
+      },
+      resolveSmtpHost: loopbackResolver,
+    });
+    for (const host of ["127.0.0.1", "169.254.169.254", "::1", "localhost", "::ffff:127.0.0.1", "[::1]"]) {
+      await assert.rejects(
+        () => service.updateForOwner(WORKSPACE_ID, OWNER_ID, { smtpHost: host }),
+        (error: unknown) => {
+          assert.equal(error instanceof MailSettingsError, true);
+          assert.equal((error as MailSettingsError).statusCode, 400);
+          return true;
+        },
+      );
+      await assert.rejects(
+        () =>
+          service.sendTestEmail(WORKSPACE_ID, OWNER_ID, { smtpHost: host, emailFrom: "owner@example.com" }),
+        (error: unknown) => (error as { statusCode?: number }).statusCode === 400,
+      );
+    }
+    await assert.rejects(
+      () => service.updateForOwner(WORKSPACE_ID, OWNER_ID, { smtpHost: "127.0.0.1" }),
+      (error: unknown) => {
+        assert.equal((error as { code?: string }).code, "SMTP_HOST_NOT_ALLOWED");
+        assert.equal((error as { message?: string }).message, "smtp host address is not allowed");
+        return true;
+      },
+    );
+    await assert.rejects(
+      () =>
+        service.sendTestEmailForSetup(
+          { smtpHost: "127.0.0.1", emailFrom: "setup@example.com" },
+          "operator@example.com",
+          "system:setup",
+        ),
+      (error: unknown) => (error as { code?: string }).code === "SMTP_HOST_NOT_ALLOWED",
+    );
+    await assert.rejects(
+      () => service.updateForSetup({ smtpHost: "localhost" }, "system:setup"),
+      (error: unknown) => (error as { code?: string }).code === "SMTP_HOST_NOT_ALLOWED",
+    );
+    assert.equal(sends, 0);
+    assert.equal(verifies, 0);
+  } finally {
+    restore();
+  }
+});
+
+test("a stored blocked host is rejected before the test email is dispatched", async () => {
+  const restore = withAllowPrivateHosts(undefined);
+  try {
+    let sends = 0;
+    const store = new MemoryMailStore();
+    store.row = { ...legacySavedRow(), smtpHost: "127.0.0.1" };
+    const { service } = createService(store, {
+      onSend: () => {
+        sends += 1;
+      },
+    });
+    await assert.rejects(
+      () => service.sendTestEmail(WORKSPACE_ID, OWNER_ID, {}),
+      (error: unknown) => (error as { code?: string }).code === "SMTP_HOST_NOT_ALLOWED",
+    );
+    assert.equal(sends, 0);
+  } finally {
+    restore();
+  }
+});
+
+test("SMTP_ALLOW_PRIVATE_HOSTS lets a local smtp host pass save and send", async () => {
+  const restore = withAllowPrivateHosts("TRUE");
+  try {
+    let sends = 0;
+    const { service } = createService(undefined, {
+      onSend: () => {
+        sends += 1;
+      },
+    });
+    const saved = await service.updateForOwner(WORKSPACE_ID, OWNER_ID, { smtpHost: "127.0.0.1" });
+    assert.equal(saved.smtpHost, "127.0.0.1");
+    const tested = await service.sendTestEmail(WORKSPACE_ID, OWNER_ID, {
+      smtpHost: "localhost",
+      emailFrom: "owner@example.com",
+    });
+    assert.equal(tested.smtpActive, true);
+    assert.equal(sends, 1);
+  } finally {
+    restore();
+  }
+});
+
+test("isBlockedSmtpAddress classifies loopback, unspecified, link-local and mapped addresses", () => {
+  const blocked = [
+    "127.0.0.1",
+    "127.255.255.254",
+    "0.0.0.0",
+    "0.1.2.3",
+    "169.254.169.254",
+    "::1",
+    "0:0:0:0:0:0:0:1",
+    "fe80::1",
+    "febf::1",
+    "[::1]",
+    "::ffff:127.0.0.1",
+    "::ffff:169.254.169.254",
+    "::ffff:7f00:1",
+    "::FFFF:A9FE:A9FE",
+    "::ffff:0.0.0.0",
+  ];
+  for (const address of blocked) {
+    assert.equal(isBlockedSmtpAddress(address), true, address);
+  }
+  const allowed = [
+    "10.0.0.5",
+    "192.168.1.1",
+    "93.184.216.34",
+    "128.0.0.1",
+    "169.253.0.1",
+    "2001:db8::1",
+    "fec0::1",
+    "::ffff:93.184.216.34",
+    "::ffff:a00:1",
+    "smtp.example.com",
+  ];
+  for (const address of allowed) {
+    assert.equal(isBlockedSmtpAddress(address), false, address);
+  }
+});
+
+test("assertSmtpHostAllowed checks every resolved address and tolerates DNS failures", async () => {
+  const mixed: SmtpHostResolver = async () => [
+    { address: "93.184.216.34", family: 4 },
+    { address: "::ffff:7f00:1", family: 6 },
+  ];
+  await assert.rejects(
+    () => assertSmtpHostAllowed("relay.example.com", { resolve: mixed, allowPrivateHosts: false }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "SMTP_HOST_NOT_ALLOWED");
+      assert.equal(String((error as Error).message).includes("127.0.0.1"), false);
+      return true;
+    },
+  );
+  await assertSmtpHostAllowed("relay.example.com", { resolve: mixed, allowPrivateHosts: true });
+  await assertSmtpHostAllowed("relay.example.com", {
+    resolve: async () => [{ address: "93.184.216.34", family: 4 }],
+    allowPrivateHosts: false,
+  });
+  await assertSmtpHostAllowed("missing.example.com", {
+    resolve: async () => {
+      throw new Error("ENOTFOUND");
+    },
+    allowPrivateHosts: false,
+  });
+  let resolved = 0;
+  await assert.rejects(() =>
+    assertSmtpHostAllowed("[::1]", {
+      resolve: async () => {
+        resolved += 1;
+        return [];
+      },
+      allowPrivateHosts: false,
+    }),
+  );
+  assert.equal(resolved, 0);
+});
+
+test("SMTP_ALLOW_PRIVATE_HOSTS accepts true and 1 case-insensitively", () => {
+  assert.equal(smtpAllowPrivateHostsEnabled({ SMTP_ALLOW_PRIVATE_HOSTS: "true" }), true);
+  assert.equal(smtpAllowPrivateHostsEnabled({ SMTP_ALLOW_PRIVATE_HOSTS: "True" }), true);
+  assert.equal(smtpAllowPrivateHostsEnabled({ SMTP_ALLOW_PRIVATE_HOSTS: "1" }), true);
+  assert.equal(smtpAllowPrivateHostsEnabled({ SMTP_ALLOW_PRIVATE_HOSTS: "false" }), false);
+  assert.equal(smtpAllowPrivateHostsEnabled({}), false);
 });

@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { formatEmailMessage } from "@okkey/i18n";
 import { createServer } from "node:http";
@@ -12,6 +12,17 @@ import {
   createEmailSender,
   EmailTemplateService,
 } from "../src/email/service.ts";
+
+// These tests talk to an SMTP server on 127.0.0.1, so the address check must be opted out.
+const previousAllowPrivateHosts = process.env.SMTP_ALLOW_PRIVATE_HOSTS;
+process.env.SMTP_ALLOW_PRIVATE_HOSTS = "true";
+after(() => {
+  if (previousAllowPrivateHosts === undefined) {
+    delete process.env.SMTP_ALLOW_PRIVATE_HOSTS;
+  } else {
+    process.env.SMTP_ALLOW_PRIVATE_HOSTS = previousAllowPrivateHosts;
+  }
+});
 
 class InMemoryRedis {
   private readonly values = new Map<string, string>();

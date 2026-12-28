@@ -13,7 +13,7 @@ import { isEnterpriseBackendLoadable, loadConfig } from "./config.ts";
 import { effectiveDeploymentMode } from "./deployment-mode.ts";
 import { isEnterpriseModulesEntitlementActive } from "./plan-entitlements.ts";
 import { ensureSelfHostedInstanceWorkspace } from "./setup/ensure-instance-workspace.ts";
-import { hasSelfHostedInstanceAccess } from "./setup/instance-access.ts";
+import { hasSelfHostedInstanceAccess, readInstanceSettings } from "./setup/instance-access.ts";
 import { RedisDeviceBindChallengeStore } from "./device/bind-challenge-store.ts";
 import { DeviceApprovalStatusService } from "./device/approval-status.ts";
 import { DeviceService } from "./device/service.ts";
@@ -105,6 +105,7 @@ async function main(): Promise<void> {
     assertPermission: async (workspaceId, userId, action) => {
       await assertWorkspacePermission(storage.postgres, workspaceId, userId, "settings_mail", action);
     },
+    readInstanceWorkspaceId: async () => (await readInstanceSettings(storage.postgres)).workspaceId,
     logger,
     onSmtpActivated: async () => {
       if (deliverPendingInvites) {

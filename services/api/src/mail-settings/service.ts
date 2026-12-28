@@ -21,6 +21,13 @@ import {
   smtpTestErrorSafeMessage,
 } from "./smtp-transport-error.ts";
 import {
+  assertSmtpHostAllowed,
+  SmtpHostNotAllowedError,
+  SMTP_HOST_NOT_ALLOWED_CODE,
+  SMTP_HOST_NOT_ALLOWED_MESSAGE,
+  type SmtpHostResolver,
+} from "./smtp-host-guard.ts";
+import {
   parseEmailFrom,
   parsePublicAppUrl,
   parseSmtpHost,
@@ -132,6 +139,13 @@ export type MailSettingsServiceDeps = {
   smtpTestTimeoutMs?: number;
   /** Bound for the one-time upgrade SMTP check. Defaults to 10s. */
   legacyProbeTimeoutMs?: number;
+  /**
+   * Returns server_instance_settings.workspace_id. Required for owner routes in self-hosted mode;
+   * when missing, access fails closed.
+   */
+  readInstanceWorkspaceId?: () => Promise<string | null>;
+  /** Override DNS resolution used by the SMTP host address check (tests). */
+  resolveSmtpHost?: SmtpHostResolver;
   /** Fired after a successful SMTP test marks outbound mail active (e.g. flush pending invites). */
   onSmtpActivated?: () => Promise<void>;
 };
@@ -206,6 +220,8 @@ export class MailSettingsService {
   private readonly smtpTestTimeoutMs: number;
   private readonly legacyProbeTimeoutMs: number;
   private readonly onSmtpActivated?: () => Promise<void>;
+  private readonly readInstanceWorkspaceId?: () => Promise<string | null>;
+  private readonly resolveSmtpHost?: SmtpHostResolver;
   private unreadableWarned = false;
   private seedPromise: Promise<ServerMailSettingsRow> | null = null;
 
@@ -219,6 +235,8 @@ export class MailSettingsService {
     this.sendSmtp = deps.sendSmtp;
     this.verifySmtp = deps.verifySmtp;
     this.onSmtpActivated = deps.onSmtpActivated;
+    this.readInstanceWorkspaceId = deps.readInstanceWorkspaceId;
+    this.resolveSmtpHost = deps.resolveSmtpHost;
     this.legacyProbeTimeoutMs = positiveTimeout(
       deps.legacyProbeTimeoutMs,
       SMTP_LEGACY_PROBE_TIMEOUT_MS,
@@ -300,7 +318,7 @@ export class MailSettingsService {
     actorId: string,
   ): Promise<ServerMailSettingsPublic> {
     const current = await this.ensureSeeded();
-    const next = this.applyPatch(current, patch);
+    const next = await this.applyPatch(current, patch);
     next.smtpVerifiedAt = null;
     next.smtpLegacyProbedAt = new Date().toISOString();
     next.updatedBy = actorId;
@@ -358,7 +376,7 @@ export class MailSettingsService {
     }
 
     const current = await this.ensureSeeded();
-    const next = this.applyPatch(current, patch);
+    const next = await this.applyPatch(current, patch);
     const resolved = this.resolvePassword(next);
     if (resolved.unreadable && !patch.clearPassword && !(patch.password && patch.password.length > 0)) {
       throw new MailSettingsError(
@@ -392,6 +410,12 @@ export class MailSettingsService {
     try {
       await this.dispatchSmtp(snapshot, message);
     } catch (error) {
+      if (error instanceof MailSettingsError) {
+        throw error;
+      }
+      if (error instanceof SmtpHostNotAllowedError) {
+        throw new MailSettingsError(SMTP_HOST_NOT_ALLOWED_CODE, 400, SMTP_HOST_NOT_ALLOWED_MESSAGE);
+      }
       const cause =
         error &&
         typeof error === "object" &&
@@ -435,7 +459,7 @@ export class MailSettingsService {
   ): Promise<ServerMailSettingsPublic> {
     await this.requireAccess(workspaceId, userId, "put");
     const current = await this.ensureSeeded();
-    const next = this.applyPatch(current, patch);
+    const next = await this.applyPatch(current, patch);
     next.smtpVerifiedAt = null;
     next.smtpLegacyProbedAt = new Date().toISOString();
     next.updatedBy = userId;
@@ -463,7 +487,7 @@ export class MailSettingsService {
     }
 
     const current = await this.ensureSeeded();
-    const next = this.applyPatch(current, patch);
+    const next = await this.applyPatch(current, patch);
     const resolved = this.resolvePassword(next);
     if (resolved.unreadable && !patch.clearPassword && !(patch.password && patch.password.length > 0)) {
       throw new MailSettingsError(
@@ -497,6 +521,12 @@ export class MailSettingsService {
     try {
       await this.dispatchSmtp(snapshot, message);
     } catch (error) {
+      if (error instanceof MailSettingsError) {
+        throw error;
+      }
+      if (error instanceof SmtpHostNotAllowedError) {
+        throw new MailSettingsError(SMTP_HOST_NOT_ALLOWED_CODE, 400, SMTP_HOST_NOT_ALLOWED_MESSAGE);
+      }
       const cause =
         error &&
         typeof error === "object" &&
@@ -531,9 +561,25 @@ export class MailSettingsService {
     return toPublicMailSettingsFromRow(next, this.resolvePassword(next));
   }
 
+  private async assertHostAllowed(host: string): Promise<void> {
+    try {
+      await assertSmtpHostAllowed(host, { resolve: this.resolveSmtpHost });
+    } catch (error) {
+      if (error instanceof SmtpHostNotAllowedError) {
+        throw new MailSettingsError(
+          SMTP_HOST_NOT_ALLOWED_CODE,
+          400,
+          SMTP_HOST_NOT_ALLOWED_MESSAGE,
+        );
+      }
+      throw error;
+    }
+  }
+
   private async verifyLegacyConnection(snapshot: MailDeliverySnapshot): Promise<void> {
     const timeoutMs = this.legacyProbeTimeoutMs;
     const timeoutMessage = smtpTestTimeoutMessage(timeoutMs);
+    await this.assertHostAllowed(snapshot.smtpHost);
     if (this.verifySmtp) {
       const pending = this.verifySmtp(snapshot);
       try {
@@ -562,6 +608,7 @@ export class MailSettingsService {
   private async dispatchSmtp(snapshot: MailDeliverySnapshot, message: EmailMessage): Promise<void> {
     const timeoutMs = this.smtpTestTimeoutMs;
     const timeoutMessage = smtpTestTimeoutMessage(timeoutMs);
+    await this.assertHostAllowed(snapshot.smtpHost);
     if (this.sendSmtp) {
       const sendPromise = this.sendSmtp(snapshot, message);
       try {
@@ -587,7 +634,10 @@ export class MailSettingsService {
     }
   }
 
-  private applyPatch(current: ServerMailSettingsRow, patch: ServerMailSettingsPatch): ServerMailSettingsRow {
+  private async applyPatch(
+    current: ServerMailSettingsRow,
+    patch: ServerMailSettingsPatch,
+  ): Promise<ServerMailSettingsRow> {
     if (patch.password && patch.password.length > 0 && patch.clearPassword) {
       throw new MailSettingsError(
         "PASSWORD_CONFLICT",
@@ -599,6 +649,9 @@ export class MailSettingsService {
     try {
       if (patch.smtpHost !== undefined) {
         next.smtpHost = parseSmtpHost(patch.smtpHost);
+        if (next.smtpHost) {
+          await this.assertHostAllowed(next.smtpHost);
+        }
       }
       if (patch.smtpPort !== undefined) {
         next.smtpPort = parseSmtpPort(patch.smtpPort);
@@ -645,6 +698,15 @@ export class MailSettingsService {
     if (!hasAccess) {
       throw new MailSettingsError("ACCESS_DENIED", 403, "access denied");
     }
+    const selfHosted = effectiveDeploymentMode(this.config) === "self_hosted";
+    if (selfHosted) {
+      const instanceWorkspaceId = this.readInstanceWorkspaceId
+        ? await this.readInstanceWorkspaceId()
+        : null;
+      if (!instanceWorkspaceId || instanceWorkspaceId !== workspaceId) {
+        throw new MailSettingsError("ACCESS_DENIED", 403, "access denied");
+      }
+    }
     if (this.assertPermission) {
       try {
         await this.assertPermission(workspaceId, userId, action);
@@ -654,7 +716,9 @@ export class MailSettingsService {
         }
         throw new MailSettingsError("ACCESS_DENIED", 403, "access denied");
       }
-      return;
+      if (!selfHosted) {
+        return;
+      }
     }
     if (workspace.ownerId !== userId) {
       throw new MailSettingsError("ACCESS_DENIED", 403, "access denied");

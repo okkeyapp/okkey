@@ -2,6 +2,7 @@ import type { Logger } from "../logger.ts";
 import type { ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
 import type { MailDeliverySnapshot } from "../mail-settings/types.ts";
+import { assertSmtpHostAllowed } from "../mail-settings/smtp-host-guard.ts";
 import {
   renderEmailTemplate,
   type AccountEmailChangedVariables,
@@ -283,6 +284,7 @@ export class SmtpEmailSender implements EmailSender {
     snapshot: MailDeliverySnapshot,
     timeouts?: SmtpTransportTimeouts,
   ): Promise<SmtpEmailSender> {
+    await assertSmtpHostAllowed(snapshot.smtpHost);
     const nodemailerModule = (await import("nodemailer")) as {
       createTransport(options: {
         host: string;
