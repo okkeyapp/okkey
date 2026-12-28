@@ -1223,3 +1223,115 @@ test("SMTP_ALLOW_PRIVATE_HOSTS accepts true and 1 case-insensitively", () => {
   assert.equal(smtpAllowPrivateHostsEnabled({ SMTP_ALLOW_PRIVATE_HOSTS: "false" }), false);
   assert.equal(smtpAllowPrivateHostsEnabled({}), false);
 });
+
+test("fresh seed ignores the built-in default sender address", async () => {
+  const { service, store } = createService(undefined, {
+    config: mailConfig({ emailFrom: "no-reply@okkey.local" }),
+  });
+  const settings = await service.getForOwner(WORKSPACE_ID, OWNER_ID);
+  assert.equal(settings.emailFrom, "");
+  assert.equal(store.row?.emailFrom, null);
+});
+
+test("an explicit EMAIL_FROM from the environment is seeded and returned", async () => {
+  const { service } = createService(undefined, {
+    config: mailConfig({ emailFrom: "mailer@corp.example" }),
+  });
+  const settings = await service.getForOwner(WORKSPACE_ID, OWNER_ID);
+  assert.equal(settings.emailFrom, "mailer@corp.example");
+});
+
+test("already seeded built-in default with inactive SMTP is returned empty", async () => {
+  const store = new MemoryMailStore();
+  store.row = { ...legacySavedRow(), emailFrom: "no-reply@okkey.local", updatedBy: "system:env-seed" };
+  const { service } = createService(store);
+  const settings = await service.getForOwner(WORKSPACE_ID, OWNER_ID);
+  assert.equal(settings.emailFrom, "");
+  assert.equal((await service.getPublicSettings()).emailFrom, "");
+
+  const saved = await service.updateForOwner(WORKSPACE_ID, OWNER_ID, { smtpHost: "smtp.next.example" });
+  assert.equal(saved.emailFrom, "");
+  assert.equal(store.row?.emailFrom, null);
+});
+
+test("explicitly saved sender address is returned, even if it equals the built-in default", async () => {
+  const store = new MemoryMailStore();
+  store.row = { ...legacySavedRow(), emailFrom: "no-reply@okkey.local", updatedBy: OWNER_ID };
+  const { service } = createService(store);
+  const settings = await service.getForOwner(WORKSPACE_ID, OWNER_ID);
+  assert.equal(settings.emailFrom, "no-reply@okkey.local");
+
+  const other = createService();
+  const saved = await other.service.updateForOwner(WORKSPACE_ID, OWNER_ID, { emailFrom: "me@example.com" });
+  assert.equal(saved.emailFrom, "me@example.com");
+});
+
+test("test email goes to recipient_email when given, else to the current user", async () => {
+  const form = {
+    smtpHost: "smtp.form.example",
+    smtpPort: 587,
+    smtpTlsMode: "starttls" as const,
+    emailFrom: "form@example.com",
+  };
+  const { service, sent } = createService();
+  await service.sendTestEmail(WORKSPACE_ID, OWNER_ID, form, " other@example.com ");
+  assert.equal(sent[0]?.to, "other@example.com");
+  await service.sendTestEmail(WORKSPACE_ID, OWNER_ID, form, "");
+  assert.equal(sent[1]?.to, "owner@example.com");
+  await service.sendTestEmail(WORKSPACE_ID, OWNER_ID, form);
+  assert.equal(sent[2]?.to, "owner@example.com");
+});
+
+test("test email route validates recipient_email and keeps access checks", async () => {
+  const { service, sent } = createService();
+  const handlers = new Map<string, (ctx: {
+    requestId: string;
+    req: IncomingMessage;
+    res: MockResponse;
+    params: Record<string, string>;
+  }) => Promise<void>>();
+  registerServerMailSettingsRoutes(
+    (method, path, handler) => {
+      handlers.set(`${method} ${path}`, handler as never);
+    },
+    mailConfig(),
+    service,
+    async (req) => {
+      const header = req.headers["x-user-id"];
+      return typeof header === "string" ? header : null;
+    },
+  );
+  const handler = handlers.get("POST /workspaces/:workspaceId/server-mail-settings/test-email");
+  assert.ok(handler);
+  async function post(userId: string, body: Record<string, unknown>) {
+    const res = new MockResponse();
+    await handler!({
+      requestId: "req_recipient",
+      req: { method: "POST", headers: { "x-user-id": userId }, body } as IncomingMessage,
+      res: res as unknown as ServerResponse,
+      params: { workspaceId: WORKSPACE_ID },
+    });
+    return res;
+  }
+  const form = {
+    smtp_host: "smtp.form.example",
+    smtp_port: 587,
+    smtp_tls_mode: "starttls",
+    email_from: "form@example.com",
+  };
+
+  const invalid = await post(OWNER_ID, { ...form, recipient_email: "not-an-email" });
+  assert.equal(invalid.statusCode, 400);
+  assert.equal((JSON.parse(invalid.body) as { error?: string }).error, "INVALID_RECIPIENT_EMAIL");
+  const wrongType = await post(OWNER_ID, { ...form, recipient_email: 5 });
+  assert.equal(wrongType.statusCode, 400);
+  assert.equal(sent.length, 0);
+
+  const denied = await post(ADMIN_ID, { ...form, recipient_email: "other@example.com" });
+  assert.equal(denied.statusCode, 403);
+  assert.equal(sent.length, 0);
+
+  const ok = await post(OWNER_ID, { ...form, recipient_email: "other@example.com" });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(sent[0]?.to, "other@example.com");
+});

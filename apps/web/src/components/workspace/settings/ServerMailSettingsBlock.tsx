@@ -12,12 +12,13 @@ import {
   SelectTrigger,
   SelectValue,
   SettingsFieldRow,
+  cn,
 } from "@okkey/ui";
 import { IconDelete16 } from "@okkey/vault-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { useAuthenticatedCoreClient } from "../../../auth/AuthVaultContext";
+import { useAuthenticatedCoreClient, useAuthVault } from "../../../auth/AuthVaultContext";
 import { useDemoModeEnabled } from "../../../demo/useDemoModeEnabled";
 import { runSaveWithToast } from "../../../lib/saveWithToast";
 import { smtpTestErrorKind, smtpTestErrorMessageKey } from "../../../lib/smtpTestErrors";
@@ -27,6 +28,28 @@ type ServerMailSettingsBlockProps = {
   t: (messageKey: string, values?: WebMessageValues) => string;
   canPut?: boolean;
 };
+
+const EMAIL_FROM_PLACEHOLDER = "no-reply@example.com";
+
+type MailTestField = "emailFrom" | "testRecipient";
+type MailTestFieldErrors = Record<MailTestField, boolean>;
+
+const EMPTY_MAIL_TEST_FIELD_ERRORS: MailTestFieldErrors = {
+  emailFrom: false,
+  testRecipient: false,
+};
+
+function isValidEmailAddress(email: string): boolean {
+  const trimmed = email.trim();
+  return trimmed.length > 0 && trimmed.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+}
+
+/** Destructive chrome for required-field errors (same as the setup wizard). */
+function inputErrorClassName(show: boolean): string | undefined {
+  return show
+    ? "border-destructive shadow-[0_0_0_2px_hsl(var(--destructive)_/_0.4)] focus-visible:ring-0"
+    : undefined;
+}
 
 const TLS_MODES: SmtpTlsMode[] = ["none", "starttls", "tls"];
 
@@ -114,6 +137,8 @@ export default function ServerMailSettingsBlock({
   const demoEnabled = useDemoModeEnabled();
   const demoHint = t("web.demo.actionUnavailable");
   const core = useAuthenticatedCoreClient();
+  const { profile } = useAuthVault();
+  const profileEmail = profile?.email?.trim() ?? "";
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const focusPasswordOnOpenRef = useRef(false);
   const loadGenerationRef = useRef(0);
@@ -137,6 +162,21 @@ export default function ServerMailSettingsBlock({
   const [publicAppUrl, setPublicAppUrl] = useState("");
   const [passwordSet, setPasswordSet] = useState(false);
   const [clearPassword, setClearPassword] = useState(false);
+  const [testRecipient, setTestRecipient] = useState(profileEmail);
+  const testRecipientTouchedRef = useRef(false);
+  const [mailTestFieldErrors, setMailTestFieldErrors] = useState<MailTestFieldErrors>(
+    EMPTY_MAIL_TEST_FIELD_ERRORS,
+  );
+
+  useEffect(() => {
+    if (!testRecipientTouchedRef.current) {
+      setTestRecipient(profileEmail);
+    }
+  }, [profileEmail]);
+
+  function clearMailTestFieldError(field: MailTestField) {
+    setMailTestFieldErrors((prev) => (prev[field] ? { ...prev, [field]: false } : prev));
+  }
 
   const saveToastMessages = useMemo(
     () => ({
@@ -259,12 +299,23 @@ export default function ServerMailSettingsBlock({
       toast.error(t("web.workspaceSettings.serverMail.invalidPort"));
       return;
     }
+    const fieldErrors: MailTestFieldErrors = {
+      emailFrom: !isValidEmailAddress(emailFrom),
+      testRecipient: !isValidEmailAddress(testRecipient),
+    };
+    if (fieldErrors.emailFrom || fieldErrors.testRecipient) {
+      setMailTestFieldErrors(fieldErrors);
+      setTestFailedMessage(null);
+      return;
+    }
+    setMailTestFieldErrors(EMPTY_MAIL_TEST_FIELD_ERRORS);
     setTesting(true);
     setTestFailedMessage(null);
     let timedOut = false;
     let clientTimer: number | undefined;
     const body = buildPatch(currentForm, password);
     body.smtp_port = parsedPort;
+    body.recipient_email = testRecipient.trim();
     const request = core.sendServerMailTestEmail(workspaceId, body);
     try {
       const updated = await Promise.race([
@@ -579,11 +630,22 @@ export default function ServerMailSettingsBlock({
               <Input
                 id="server-mail-from"
                 type="email"
-                className="w-full shrink-0 sm:w-[250px]"
+                className={cn(
+                  "w-full shrink-0 sm:w-[250px]",
+                  inputErrorClassName(mailTestFieldErrors.emailFrom),
+                )}
                 value={emailFrom}
+                placeholder={EMAIL_FROM_PLACEHOLDER}
                 autoComplete="off"
                 disabled={fieldsDisabled}
-                onChange={(event) => setEmailFrom(event.target.value)}
+                aria-invalid={mailTestFieldErrors.emailFrom || undefined}
+                onFocus={() => clearMailTestFieldError("emailFrom")}
+                onChange={(event) => {
+                  setEmailFrom(event.target.value);
+                  if (isValidEmailAddress(event.target.value)) {
+                    clearMailTestFieldError("emailFrom");
+                  }
+                }}
               />
             }
           >
@@ -614,6 +676,37 @@ export default function ServerMailSettingsBlock({
             <p className="text-sm text-muted-foreground">
               {t("web.workspaceSettings.serverMail.publicAppUrlDescription")}
             </p>
+          </SettingsFieldRow>
+
+          <FieldDivider />
+
+          <SettingsFieldRow
+            control={
+              <Input
+                id="server-mail-recipient"
+                type="email"
+                className={cn(
+                  "w-full shrink-0 sm:w-[250px]",
+                  inputErrorClassName(mailTestFieldErrors.testRecipient),
+                )}
+                value={testRecipient}
+                autoComplete="email"
+                disabled={fieldsDisabled}
+                aria-invalid={mailTestFieldErrors.testRecipient || undefined}
+                onFocus={() => clearMailTestFieldError("testRecipient")}
+                onChange={(event) => {
+                  testRecipientTouchedRef.current = true;
+                  setTestRecipient(event.target.value);
+                  if (isValidEmailAddress(event.target.value)) {
+                    clearMailTestFieldError("testRecipient");
+                  }
+                }}
+              />
+            }
+          >
+            <label htmlFor="server-mail-recipient" className="text-sm font-medium text-foreground">
+              {t("web.setupWizard.mailRecipient")}
+            </label>
           </SettingsFieldRow>
 
           {testFailedMessage ? (

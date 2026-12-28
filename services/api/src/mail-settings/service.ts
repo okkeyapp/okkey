@@ -1,4 +1,4 @@
-import type { ApiConfig } from "../config.ts";
+import { DEFAULT_EMAIL_FROM, type ApiConfig } from "../config.ts";
 import { effectiveDeploymentMode } from "../deployment-mode.ts";
 import { deriveSmtpPasswordKey, openSecret, sealSecret } from "../crypto/server-aes.ts";
 import { wipeSecretBytes } from "../crypto/secret-lifecycle.ts";
@@ -38,6 +38,22 @@ import {
 } from "./validate.ts";
 
 const ENV_SEED_UPDATED_BY = "system:env-seed";
+
+function isBuiltInDefaultEmailFrom(value: string | null | undefined): boolean {
+  return (value ?? "").trim().toLowerCase() === DEFAULT_EMAIL_FROM;
+}
+
+/**
+ * Rows seeded from the environment before the built-in default was ignored may hold the
+ * fictitious default sender. While SMTP is inactive it counts as "not set".
+ */
+function isUnsetSeededDefaultFrom(row: ServerMailSettingsRow): boolean {
+  return (
+    row.updatedBy === ENV_SEED_UPDATED_BY &&
+    isBuiltInDefaultEmailFrom(row.emailFrom) &&
+    !(row.smtpVerifiedAt && row.smtpHost?.trim())
+  );
+}
 
 /** Bound for the one-time upgrade check so startup does not wait on a dead host. */
 export const SMTP_LEGACY_PROBE_TIMEOUT_MS = 10_000;
@@ -199,7 +215,7 @@ export function toPublicMailSettingsFromRow(
     smtpPort: row.smtpPort,
     smtpTlsMode: row.smtpTlsMode,
     smtpUsername: row.smtpUsername ?? "",
-    emailFrom: row.emailFrom ?? "",
+    emailFrom: isUnsetSeededDefaultFrom(row) ? "" : (row.emailFrom ?? ""),
     publicAppUrl: row.publicAppUrl ?? "",
     passwordSet: hasStoredPassword && !resolved.unreadable,
     passwordUnreadable: resolved.unreadable,
@@ -478,12 +494,20 @@ export class MailSettingsService {
     workspaceId: string,
     userId: string,
     patch: ServerMailSettingsPatch,
+    recipientEmail?: string,
   ): Promise<ServerMailSettingsPublic> {
     await this.requireAccess(workspaceId, userId, "put");
-    const user = await this.users.findById(userId);
-    const to = user?.email?.trim() ?? "";
-    if (!to) {
-      throw new MailSettingsError("OWNER_EMAIL_MISSING", 400, "owner email is missing");
+    let to = recipientEmail?.trim() ?? "";
+    if (to) {
+      if (!isValidRecipientEmail(to)) {
+        throw new MailSettingsError("INVALID_RECIPIENT_EMAIL", 400, "recipient email is invalid");
+      }
+    } else {
+      const user = await this.users.findById(userId);
+      to = user?.email?.trim() ?? "";
+      if (!to) {
+        throw new MailSettingsError("OWNER_EMAIL_MISSING", 400, "owner email is missing");
+      }
     }
 
     const current = await this.ensureSeeded();
@@ -746,7 +770,7 @@ export class MailSettingsService {
   private async seedFromEnvIfNeeded(): Promise<ServerMailSettingsRow> {
     const existing = (await this.store.read()) ?? { ...EMPTY_ROW };
     if (existing.updatedBy != null) {
-      return existing;
+      return isUnsetSeededDefaultFrom(existing) ? { ...existing, emailFrom: null } : existing;
     }
     const seeded: ServerMailSettingsRow = {
       smtpHost: this.config.smtpHost.trim() || null,
@@ -756,7 +780,9 @@ export class MailSettingsService {
       smtpPasswordCiphertext: this.config.smtpPassword
         ? this.sealPassword(this.config.smtpPassword)
         : null,
-      emailFrom: this.config.emailFrom.trim() || null,
+      emailFrom: isBuiltInDefaultEmailFrom(this.config.emailFrom)
+        ? null
+        : this.config.emailFrom.trim() || null,
       publicAppUrl: this.config.publicAppBaseUrl.trim().replace(/\/$/, "") || null,
       smtpVerifiedAt: null,
       smtpLegacyProbedAt: new Date().toISOString(),
@@ -837,6 +863,10 @@ export class MailSettingsService {
       wipeSecretBytes(plain);
     }
   }
+}
+
+function isValidRecipientEmail(email: string): boolean {
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 function escapeHtml(value: string): string {

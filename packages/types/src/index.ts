@@ -1567,7 +1567,10 @@ export interface ServerMailSettingsUpdateRequestDto {
  * `POST /workspaces/:workspaceId/server-mail-settings/test-email` —
  * on success persists the body and marks SMTP active.
  */
-export type ServerMailTestEmailRequestDto = ServerMailSettingsUpdateRequestDto;
+export interface ServerMailTestEmailRequestDto extends ServerMailSettingsUpdateRequestDto {
+  /** Test message recipient. Empty or omitted sends to the signed-in user's email. */
+  recipient_email?: string;
+}
 
 /** Successful test-email response includes the saved settings. */
 export type ServerMailTestEmailResponseDto = ServerMailSettingsResponseDto;

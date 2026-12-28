@@ -13,8 +13,13 @@ const coreMock = vi.hoisted(() => ({
   sendServerMailTestEmail: vi.fn(),
 }));
 
+const authMock = vi.hoisted(() => ({
+  profile: { email: "me@example.com" } as { email: string } | null,
+}));
+
 vi.mock("../../../auth/AuthVaultContext", () => ({
   useAuthenticatedCoreClient: () => coreMock,
+  useAuthVault: () => ({ profile: authMock.profile }),
 }));
 
 vi.mock("sonner", () => ({
@@ -49,6 +54,7 @@ function mailResponse(overrides: Record<string, unknown> = {}) {
 
 describe("ServerMailSettingsBlock", () => {
   beforeEach(() => {
+    authMock.profile = { email: "me@example.com" };
     resetPublicDemoConfigCache();
     setPublicDemoConfigForTests({ status: "disabled" });
     coreMock.getServerMailSettings.mockReset();
@@ -132,6 +138,54 @@ describe("ServerMailSettingsBlock", () => {
       expect(coreMock.updateServerMailSettings).toHaveBeenCalled();
     });
     expect(host).toHaveValue("bad.example");
+  });
+
+  it("leaves the sender field empty when the API returns no sender", async () => {
+    coreMock.getServerMailSettings.mockResolvedValue(mailResponse({ email_from: "" }));
+    render(<ServerMailSettingsBlock workspaceId={workspaceId} t={t} canPut />);
+    const from = await screen.findByLabelText("web.workspaceSettings.serverMail.emailFrom");
+    expect(from).toHaveValue("");
+    expect(from).toHaveAttribute("placeholder", "no-reply@example.com");
+  });
+
+  it("prefills an editable recipient with the current user email and sends it", async () => {
+    render(<ServerMailSettingsBlock workspaceId={workspaceId} t={t} canPut />);
+    const recipient = await screen.findByLabelText("web.setupWizard.mailRecipient");
+    expect(recipient).toHaveValue("me@example.com");
+    fireEvent.change(recipient, { target: { value: "other@example.com" } });
+    expect(recipient).toHaveValue("other@example.com");
+    fireEvent.click(screen.getByTestId("server-mail-test"));
+    await waitFor(() => {
+      expect(coreMock.sendServerMailTestEmail).toHaveBeenCalledWith(
+        workspaceId,
+        expect.objectContaining({ recipient_email: "other@example.com" }),
+      );
+    });
+  });
+
+  it("leaves the recipient empty when the user email is unknown", async () => {
+    authMock.profile = null;
+    render(<ServerMailSettingsBlock workspaceId={workspaceId} t={t} canPut />);
+    expect(await screen.findByLabelText("web.setupWizard.mailRecipient")).toHaveValue("");
+  });
+
+  it("highlights an empty sender and does not send the test", async () => {
+    coreMock.getServerMailSettings.mockResolvedValue(mailResponse({ email_from: "" }));
+    render(<ServerMailSettingsBlock workspaceId={workspaceId} t={t} canPut />);
+    const from = await screen.findByLabelText("web.workspaceSettings.serverMail.emailFrom");
+    fireEvent.click(screen.getByTestId("server-mail-test"));
+    expect(from).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("web.setupWizard.mailRecipient")).not.toHaveAttribute("aria-invalid");
+    expect(coreMock.sendServerMailTestEmail).not.toHaveBeenCalled();
+  });
+
+  it("highlights an invalid recipient and does not send the test", async () => {
+    render(<ServerMailSettingsBlock workspaceId={workspaceId} t={t} canPut />);
+    const recipient = await screen.findByLabelText("web.setupWizard.mailRecipient");
+    fireEvent.change(recipient, { target: { value: "not-an-email" } });
+    fireEvent.click(screen.getByTestId("server-mail-test"));
+    expect(recipient).toHaveAttribute("aria-invalid", "true");
+    expect(coreMock.sendServerMailTestEmail).not.toHaveBeenCalled();
   });
 
   it("marks password cleared when trash is pressed", async () => {

@@ -18,6 +18,7 @@ type MailSettingsBody = {
   public_app_url?: unknown;
   password?: unknown;
   clear_password?: unknown;
+  recipient_email?: unknown;
 };
 
 export function registerServerMailSettingsRoutes(
@@ -87,7 +88,19 @@ export function registerServerMailSettingsRoutes(
     }
     try {
       const body = await readJsonBody<MailSettingsBody>(ctx.req);
-      const settings = await service.sendTestEmail(workspaceId, userId, patchFromBody(body));
+      if (body.recipient_email !== undefined && typeof body.recipient_email !== "string") {
+        throw new HttpRequestError(
+          400,
+          "INVALID_RECIPIENT_EMAIL",
+          "recipient email must be a string",
+        );
+      }
+      const settings = await service.sendTestEmail(
+        workspaceId,
+        userId,
+        patchFromBody(body),
+        body.recipient_email,
+      );
       json(ctx.res, 200, serializeSettings(settings));
     } catch (error) {
       writeError(ctx, error);

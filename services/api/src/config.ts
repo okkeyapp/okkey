@@ -40,6 +40,9 @@ type CryptoRolloutState = "resume" | "stop";
 
 export type { EmailHttpApiInlineMode };
 
+/** Built-in fallback From address. It is not a real mailbox and is never shown as a configured sender. */
+export const DEFAULT_EMAIL_FROM = "no-reply@okkey.local";
+
 export type DeploymentMode = "self_hosted" | "saas";
 
 export interface ApiConfig {
@@ -793,7 +796,7 @@ export function loadConfig(): ApiConfig {
     enterpriseModulesPath,
     defaultEmailLocale: process.env.EMAIL_DEFAULT_LOCALE ?? "en",
     publicAppBaseUrl: (process.env.PUBLIC_APP_URL ?? "").trim(),
-    emailFrom: process.env.EMAIL_FROM ?? "no-reply@okkey.local",
+    emailFrom: process.env.EMAIL_FROM ?? DEFAULT_EMAIL_FROM,
     salesEmail: resolveSalesEmail(process.env.OKKEY_SALES_EMAIL),
     emailProvider: (process.env.EMAIL_PROVIDER ?? "logger") as EmailProvider,
     emailDeliveryMode: resolveEmailDeliveryMode(nodeEnv, process.env.EMAIL_DELIVERY_MODE),

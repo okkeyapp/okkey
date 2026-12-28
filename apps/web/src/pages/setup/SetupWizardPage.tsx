@@ -1380,6 +1380,7 @@ export default function SetupWizardPage() {
                   inputErrorClassName(mailTestFieldErrors.emailFrom),
                 )}
                 value={emailFrom}
+                placeholder="no-reply@example.com"
                 autoComplete="off"
                 disabled={busy || testing}
                 required
