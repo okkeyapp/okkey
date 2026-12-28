@@ -320,11 +320,6 @@ export default function WorkspaceSidebarLayout({
           </div>
         </OkkeyAppSidebar>
       </div>
-
-      <div
-        className="pointer-events-none absolute inset-0 shadow-[inset_0px_0px_0px_1px_rgba(0,0,0,0.1)] dark:shadow-[inset_0px_0px_0px_1px_rgba(255,255,255,0.08)]"
-        aria-hidden
-      />
     </div>
   );
 }
