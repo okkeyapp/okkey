@@ -1971,7 +1971,7 @@
   "web.workspaceSettings.plan.selfHosted.enterpriseUpsellIntro": "Alle verfügbaren Funktionen für Teams und Unternehmen",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentTitle": "Aktueller Tarif: Enterprise",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentIntro": "Sie haben Zugriff auf alle Okkey-Funktionen für Teams und Unternehmen",
-  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedMembers": "Unbegrenzte Mitglieder",
+  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.membersPerLicense": "Mitglieder laut Lizenz",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedSharedVaults": "Unbegrenzte geteilte Tresore",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedStorage": "Unbegrenzter Speicher",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.customRoles": "Benutzerdefinierte Rollen",

@@ -1971,7 +1971,7 @@
   "web.workspaceSettings.plan.selfHosted.enterpriseUpsellIntro": "Todas las funciones disponibles para equipos y empresas",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentTitle": "Plan actual: Enterprise",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentIntro": "Tiene acceso a todas las funciones de Okkey para equipos y empresas",
-  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedMembers": "Miembros ilimitados",
+  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.membersPerLicense": "Miembros según la licencia",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedSharedVaults": "Bóvedas compartidas ilimitadas",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedStorage": "Almacenamiento ilimitado",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.customRoles": "Roles personalizados",

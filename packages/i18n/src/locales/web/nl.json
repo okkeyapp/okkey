@@ -1971,7 +1971,7 @@
   "web.workspaceSettings.plan.selfHosted.enterpriseUpsellIntro": "Alle beschikbare functies voor teams en bedrijven",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentTitle": "Huidig abonnement: Enterprise",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentIntro": "U hebt toegang tot alle Okkey-functies voor teams en bedrijven",
-  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedMembers": "Onbeperkt aantal leden",
+  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.membersPerLicense": "Leden volgens licentie",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedSharedVaults": "Onbeperkt aantal gedeelde kluizen",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedStorage": "Onbeperkte opslagruimte",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.customRoles": "Aangepaste rollen",

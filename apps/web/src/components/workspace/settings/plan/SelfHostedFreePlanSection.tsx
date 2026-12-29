@@ -78,7 +78,7 @@ function PlanBuildingIcon(props: SVGProps<SVGSVGElement>) {
 
 /** Top enterprise marketing features for the self-host upsell list. */
 const ENTERPRISE_FEATURE_KEYS = [
-  "unlimitedMembers",
+  "membersPerLicense",
   "unlimitedSharedVaults",
   "unlimitedStorage",
   "customRoles",
