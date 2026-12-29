@@ -31,6 +31,9 @@ ml-dsa = { version = "=0.1.1", default-features = false, features = ["alloc", "r
 [dev-dependencies]
 hex = "0.4"
 proptest = "1.6"
+serde_json = "1"
+# Test builds only: exposes ML-KEM KeyGen_internal / Encaps_internal for NIST ACVP vectors.
+ml-kem = { version = "0.2", features = ["deterministic"] }
 
 [profile.release]
 opt-level = "s"

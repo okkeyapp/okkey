@@ -15,3 +15,5 @@ pub mod wasm;
 mod tests;
 #[cfg(test)]
 mod property_tests;
+#[cfg(test)]
+mod acvp_tests;
