@@ -1069,10 +1069,15 @@ export default function ItemsListLeftPane({
   };
 
   const requestDeleteRow = (row: ItemsListRecord) => {
-    if (!rowActionPermits(row).canDelete) {
+    const permits = rowActionPermits(row);
+    if (!permits.canDelete) {
       return;
     }
     if (row.deleted) {
+      // Restore is an edit; hide it for lapse soft-lock (canEdit false).
+      if (!permits.canEdit) {
+        return;
+      }
       deleteRow(row, false);
       return;
     }
@@ -1550,7 +1555,7 @@ export default function ItemsListLeftPane({
                                             </span>
                                           </DropdownMenuItem>
                                         ) : null}
-                                        {showDelete ? (
+                                        {showDelete && (!row.deleted || permits.canEdit) ? (
                                           <DropdownMenuItem
                                             className={cn(
                                               "gap-2",
