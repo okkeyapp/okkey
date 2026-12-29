@@ -1971,7 +1971,7 @@
   "web.workspaceSettings.plan.selfHosted.enterpriseUpsellIntro": "Все доступные функции для команд и предприятий",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentTitle": "Текущий тариф: Предприятие",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentIntro": "Вам доступны все возможные функции Okkey для команд и предприятий",
-  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedMembers": "Неограниченные участники",
+  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.membersPerLicense": "Участники по лицензии",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedSharedVaults": "Неограниченные общие сейфы",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedStorage": "Неограниченное хранилище",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.customRoles": "Пользовательские роли",

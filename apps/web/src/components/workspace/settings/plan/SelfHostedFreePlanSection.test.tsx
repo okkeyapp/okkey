@@ -1,4 +1,5 @@
 import { ApiRequestError } from "@okkey/api";
+import { formatWebMessage, webBundles, type WebLocale } from "@okkey/i18n";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -62,6 +63,70 @@ describe("SelfHostedFreePlanSection", () => {
     expect(
       screen.queryByText("web.workspaceSettings.plan.selfHosted.nonFreeTitle"),
     ).not.toBeInTheDocument();
+  });
+
+  describe("enterprise features list", () => {
+    const FEATURE_PREFIX = "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.";
+    const EXPECTED_LABELS: Record<string, string> = {
+      en: "Members as licensed",
+      ru: "Участники по лицензии",
+      de: "Mitglieder laut Lizenz",
+      fr: "Membres selon la licence",
+      nl: "Leden volgens licentie",
+      es: "Miembros según la licencia",
+      "pt-BR": "Membros conforme a licença",
+    };
+
+    it.each(Object.entries(EXPECTED_LABELS))(
+      "shows the members-per-license label for locale %s",
+      (locale, expected) => {
+        const bundle = webBundles[locale as WebLocale] as Record<string, string>;
+        expect(bundle[`${FEATURE_PREFIX}membersPerLicense`]).toBe(expected);
+        expect(bundle[`${FEATURE_PREFIX}unlimitedMembers`]).toBeUndefined();
+        const oldLabel = (webBundles.en as Record<string, string>)[`${FEATURE_PREFIX}unlimitedMembers`];
+        expect(oldLabel).toBeUndefined();
+
+        const { unmount } = render(
+          <SelfHostedFreePlanSection
+            workspaceId="ws-1"
+            planTier="FREE"
+            canRequest
+            t={(key, values) => formatWebMessage(locale as WebLocale, key, values)}
+          />,
+        );
+
+        expect(screen.getByText(expected)).toBeInTheDocument();
+        const oldLabels = [
+          "Unlimited members",
+          "Неограниченные участники",
+          "Unbegrenzte Mitglieder",
+          "Membres illimités",
+          "Onbeperkt aantal leden",
+          "Miembros ilimitados",
+          "Membros ilimitados",
+        ];
+        for (const label of oldLabels) {
+          expect(screen.queryByText(label)).not.toBeInTheDocument();
+        }
+        expect(screen.queryByText(/membersPerLicense/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/unlimitedMembers/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/web\.workspaceSettings\./)).not.toBeInTheDocument();
+        unmount();
+      },
+    );
+
+    it("renders the new feature key with the identity translator", () => {
+      render(
+        <SelfHostedFreePlanSection
+          workspaceId="ws-1"
+          planTier="ENTERPRISE"
+          canRequest
+          t={(key) => key}
+        />,
+      );
+      expect(screen.getByText(`${FEATURE_PREFIX}membersPerLicense`)).toBeInTheDocument();
+      expect(screen.queryByText(`${FEATURE_PREFIX}unlimitedMembers`)).not.toBeInTheDocument();
+    });
   });
 
   it("opens the same popup on mailto path (reply email + members) then mailto", async () => {

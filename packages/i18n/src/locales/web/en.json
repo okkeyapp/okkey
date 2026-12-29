@@ -1971,7 +1971,7 @@
   "web.workspaceSettings.plan.selfHosted.enterpriseUpsellIntro": "All available features for teams and enterprises",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentTitle": "Current plan: Enterprise",
   "web.workspaceSettings.plan.selfHosted.enterpriseCurrentIntro": "You have access to all Okkey features for teams and enterprises",
-  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedMembers": "Unlimited members",
+  "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.membersPerLicense": "Members as licensed",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedSharedVaults": "Unlimited shared vaults",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.unlimitedStorage": "Unlimited storage",
   "web.workspaceSettings.plan.selfHosted.enterpriseFeatures.customRoles": "Custom roles",
