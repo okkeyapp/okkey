@@ -57,6 +57,32 @@ export function isEnterpriseModulesEntitlementActive(
   return config.enterpriseModulesEnabled === true && config.enterpriseLicenseVerified === true;
 }
 
+/**
+ * Self-hosted: a purchased license keeps its features after the updates term ends.
+ * When the plugin has confirmed a verified license (signature and installation
+ * binding), clear a stale lapse flag in every given copy. The license end date
+ * and the update feed answer are intentionally not read.
+ * Returns true only when the license holds; missing/unverified licenses and
+ * hosted mode leave every copy unchanged.
+ */
+export function reconcileSelfHostedEnterpriseLicenseLapse(
+  config: PlanEntitlementRuntimeConfig,
+  copies: ReadonlyArray<{ enterpriseLicenseLapsed?: boolean } | null | undefined> = [],
+): boolean {
+  if (effectiveDeploymentMode(config) !== "self_hosted") {
+    return false;
+  }
+  if (!isEnterpriseModulesEntitlementActive(config)) {
+    return false;
+  }
+  for (const target of [config, ...copies]) {
+    if (target && target.enterpriseLicenseLapsed === true) {
+      target.enterpriseLicenseLapsed = false;
+    }
+  }
+  return true;
+}
+
 /** Runtime entitlement context from API config (effective mode and license-gated modules). */
 export function planEntitlementRuntimeFromConfig(
   config: PlanEntitlementRuntimeConfig,

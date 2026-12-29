@@ -3,7 +3,10 @@ import type { AuthService } from "./auth/service.ts";
 import type { RegistrationService } from "./registration/service.ts";
 import type { ApiConfig } from "./config.ts";
 import { effectiveDeploymentMode } from "./deployment-mode.ts";
-import { isEnterpriseModulesEntitlementActive } from "./plan-entitlements.ts";
+import {
+  isEnterpriseModulesEntitlementActive,
+  reconcileSelfHostedEnterpriseLicenseLapse,
+} from "./plan-entitlements.ts";
 import type { DeviceService } from "./device/service.ts";
 import type { DeviceApprovalStatusService } from "./device/approval-status.ts";
 import {
@@ -144,6 +147,7 @@ import {
   buildPluginConfig,
   createPluginOutboundMailApi,
 } from "./plugins/create-context.ts";
+import type { PluginConfig } from "./plugins/plugin-config.ts";
 import type {
   ApiEnterprisePlugin,
   ApiEnterprisePluginContext,
@@ -553,6 +557,9 @@ export function createApiApp(
       : handler;
 
   app.route("GET", "/health", healthRouteHandler);
+  let sharedPluginConfig: PluginConfig | null = null;
+  const reconcileEnterpriseLicenseLapse = () =>
+    reconcileSelfHostedEnterpriseLicenseLapse(config, [sharedPluginConfig]);
   const systemUpdateService =
     deps.systemUpdateService ??
     createSystemUpdateService({
@@ -572,6 +579,7 @@ export function createApiApp(
       setEnterpriseLicenseLapsed: (lapsed) => {
         config.enterpriseLicenseLapsed = lapsed;
       },
+      reconcileEnterpriseLicenseLapse,
       isolated: config.updateIsolated,
       agent:
         config.updateAgentUrl.trim() && config.updateAgentToken.trim()
@@ -1698,6 +1706,7 @@ export function createApiApp(
     }
     // One shared PluginConfig for all plugins; setters update this object and core config.
     const pluginConfig = buildPluginConfig(config);
+    sharedPluginConfig = pluginConfig;
     const pluginMailRateCounter = options.redis
       ? {
           setIfNotExistsWithTtl: (key: string, value: string, ttlSeconds: number) =>
@@ -1757,6 +1766,7 @@ export function createApiApp(
         registerCapsuleAccessSettingsProvider(plugin.capsuleAccessSettings);
       }
     }
+    reconcileEnterpriseLicenseLapse();
   })();
 
   return Object.assign(app, { pluginsReady });

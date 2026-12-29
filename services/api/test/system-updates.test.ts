@@ -52,6 +52,13 @@ import { SystemUpdateError } from "../src/system-updates/errors.ts";
 import { BUNDLE_MAX_APPLY_BODY_BYTES, BUNDLE_MAX_DOCUMENT_BYTES } from "../src/system-updates/offline-bundle.ts";
 import { registerSystemUpdateRoutes } from "../src/system-updates/routes.ts";
 import type { SystemUpdateService } from "../src/system-updates/service.ts";
+import { ENTERPRISE_MODULE_FEATURES } from "@okkey/types";
+import {
+  isEnterpriseModulesEntitlementActive,
+  reconcileSelfHostedEnterpriseLicenseLapse,
+  workspacePlanFeatureWriteDecision,
+} from "../src/plan-entitlements.ts";
+import { createTestApiConfig } from "./test-api-config.ts";
 
 const payload = (overrides: Partial<OfflinePackagePayload> = {}): OfflinePackagePayload => ({
   format: "okkey-offline-package",
@@ -1024,10 +1031,11 @@ test("feed unauthorized and package download failures use stable error codes", a
   assert.equal(JSON.stringify(status).includes("status-redirect-key"), false);
 });
 
-test("an expired enterprise license refuses the feed, sets the lapse flag, and a renewal clears both", async () => {
+test("an expired enterprise license refuses the feed without lapsing a self-hosted license, and a renewal clears the check error", async () => {
   const licenseKey = "do-not-log-this-license-key";
   let expired = true;
   const headersSeen: Array<string | null> = [];
+  const setterCalls: boolean[] = [];
   const coreFeed = {
     schema: "okkey.update-feed.v1",
     packages: [
@@ -1068,6 +1076,7 @@ test("an expired enterprise license refuses the feed, sets the lapse flag, and a
     enterpriseLicenseKey: licenseKey,
     enterpriseLicenseLapsed: false,
     setEnterpriseLicenseLapsed: (value) => {
+      setterCalls.push(value);
       lapsed = value;
     },
     isolated: false,
@@ -1094,13 +1103,18 @@ test("an expired enterprise license refuses the feed, sets the lapse flag, and a
     isAdmin: async () => true,
   });
   const refused = await service.statusFor("owner");
-  assert.equal(lapsed, true);
-  assert.equal(refused.enterpriseLicenseLapsed, true);
+  assert.equal(setterCalls.includes(true), false);
+  assert.equal(lapsed, false);
+  assert.equal(refused.enterpriseLicenseLapsed, false);
   assert.equal(
     refused.components.find((row) => row.component === "enterprise")?.checkError,
     "LICENSE_EXPIRED",
   );
   assert.equal(refused.components.find((row) => row.component === "okkey")?.checkError, null);
+  assert.deepEqual(
+    refused.updates.map((update) => [update.component, update.toVersion]),
+    [["okkey", "1.1.0"]],
+  );
   assert.equal(JSON.stringify(refused).includes(licenseKey), false);
   assert.deepEqual(headersSeen, [licenseKey]);
 
@@ -1110,6 +1124,228 @@ test("an expired enterprise license refuses the feed, sets the lapse flag, and a
   assert.equal(renewed.enterpriseLicenseLapsed, false);
   assert.equal(renewed.components.find((row) => row.component === "enterprise")?.checkError, null);
   assert.equal(JSON.stringify(renewed).includes(licenseKey), false);
+});
+
+function expiredEnterpriseFeedService(
+  input: Pick<
+    Parameters<typeof createSystemUpdateService>[0],
+    "enterpriseLicenseLapsed" | "setEnterpriseLicenseLapsed"
+  > &
+    Partial<
+      Pick<
+        Parameters<typeof createSystemUpdateService>[0],
+        "deploymentMode" | "reconcileEnterpriseLicenseLapse"
+      >
+    >,
+) {
+  return createSystemUpdateService({
+    deploymentMode: "self_hosted",
+    currentVersion: "1.0.0",
+    enterpriseInstalled: true,
+    enterpriseVersion: "1.0.0",
+    coreFeedUrl: "http://updates.internal/feed.json",
+    enterpriseFeedUrl: "http://updates.internal/enterprise.json",
+    enterpriseLicenseKey: "expired-feed-license-key",
+    ...input,
+    isolated: false,
+    feedCacheTtlMs: 0,
+    fetchImpl: async (url) => {
+      if (String(url).includes("enterprise")) {
+        return new Response(JSON.stringify({ error: "LICENSE_EXPIRED" }), { status: 403 });
+      }
+      return new Response(JSON.stringify({ schema: "okkey.update-feed.v1", packages: [] }), {
+        status: 200,
+      });
+    },
+    agent: {
+      async start() {
+        throw new Error("apply");
+      },
+      async get() {
+        return null;
+      },
+    },
+    isAdmin: async () => true,
+  });
+}
+
+test("a self-hosted LICENSE_EXPIRED feed answer leaves an existing lapse flag untouched without a verified license", async () => {
+  for (const reconcileEnterpriseLicenseLapse of [undefined, () => false]) {
+    const setterCalls: boolean[] = [];
+    const service = expiredEnterpriseFeedService({
+      enterpriseLicenseLapsed: true,
+      setEnterpriseLicenseLapsed: (value) => {
+        setterCalls.push(value);
+      },
+      ...(reconcileEnterpriseLicenseLapse ? { reconcileEnterpriseLicenseLapse } : {}),
+    });
+    const status = await service.statusFor("owner");
+    assert.deepEqual(setterCalls, []);
+    assert.equal(status.enterpriseLicenseLapsed, true);
+    assert.equal(
+      status.components.find((row) => row.component === "enterprise")?.checkError,
+      "LICENSE_EXPIRED",
+    );
+  }
+});
+
+function lapsedSelfHostedConfig(overrides: Parameters<typeof createTestApiConfig>[0] = {}) {
+  return createTestApiConfig({
+    deploymentMode: "self_hosted",
+    enterpriseModulesEnabled: true,
+    enterpriseLicenseVerified: true,
+    enterpriseLicenseLapsed: true,
+    enterpriseLicenseExpiresAt: "2025-01-01T00:00:00.000Z",
+    ...overrides,
+  });
+}
+
+test("a self-hosted check clears an existing lapse when the license is verified, even past the updates term", async () => {
+  const config = lapsedSelfHostedConfig();
+  const pluginConfig = { enterpriseLicenseLapsed: true };
+  const service = expiredEnterpriseFeedService({
+    enterpriseLicenseLapsed: true,
+    setEnterpriseLicenseLapsed: (value) => {
+      config.enterpriseLicenseLapsed = value;
+    },
+    reconcileEnterpriseLicenseLapse: () =>
+      reconcileSelfHostedEnterpriseLicenseLapse(config, [pluginConfig]),
+  });
+  const status = await service.statusFor("owner");
+  assert.equal(status.enterpriseLicenseLapsed, false);
+  assert.equal(config.enterpriseLicenseLapsed, false);
+  assert.equal(pluginConfig.enterpriseLicenseLapsed, false);
+  assert.equal(config.enterpriseLicenseExpiresAt, "2025-01-01T00:00:00.000Z");
+  assert.equal(
+    status.components.find((row) => row.component === "enterprise")?.checkError,
+    "LICENSE_EXPIRED",
+  );
+  for (const feature of ENTERPRISE_MODULE_FEATURES) {
+    assert.equal(
+      workspacePlanFeatureWriteDecision(config, { planTier: "FREE" }, feature).allowed,
+      true,
+      feature,
+    );
+  }
+});
+
+test("a self-hosted check clears a verified lapse when the feed is unreachable or isolated", async () => {
+  for (const isolated of [false, true]) {
+    const config = lapsedSelfHostedConfig();
+    const service = createSystemUpdateService({
+      deploymentMode: "self_hosted",
+      currentVersion: "1.0.0",
+      enterpriseInstalled: true,
+      enterpriseVersion: "1.0.0",
+      coreFeedUrl: "http://updates.internal/feed.json",
+      enterpriseFeedUrl: "http://updates.internal/enterprise.json",
+      enterpriseLicenseKey: "unreachable-feed-license-key",
+      enterpriseLicenseLapsed: false,
+      setEnterpriseLicenseLapsed: (value) => {
+        config.enterpriseLicenseLapsed = value;
+      },
+      reconcileEnterpriseLicenseLapse: () => reconcileSelfHostedEnterpriseLicenseLapse(config),
+      isolated,
+      feedCacheTtlMs: 0,
+      fetchImpl: async () => {
+        throw new Error("network down");
+      },
+      agent: {
+        async start() {
+          throw new Error("apply");
+        },
+        async get() {
+          return null;
+        },
+      },
+      isAdmin: async () => true,
+    });
+    const status = await service.statusFor("owner");
+    assert.equal(status.enterpriseLicenseLapsed, false, `isolated=${isolated}`);
+    assert.equal(config.enterpriseLicenseLapsed, false, `isolated=${isolated}`);
+  }
+});
+
+test("a self-hosted check keeps an existing lapse without a license or with an unverified one", async () => {
+  const cases = [
+    lapsedSelfHostedConfig({ enterpriseModulesEnabled: false, enterpriseLicenseVerified: false }),
+    lapsedSelfHostedConfig({ enterpriseModulesEnabled: true, enterpriseLicenseVerified: false }),
+    lapsedSelfHostedConfig({ enterpriseModulesEnabled: false, enterpriseLicenseVerified: true }),
+  ];
+  for (const config of cases) {
+    const pluginConfig = { enterpriseLicenseLapsed: true };
+    const service = expiredEnterpriseFeedService({
+      enterpriseLicenseLapsed: true,
+      setEnterpriseLicenseLapsed: (value) => {
+        config.enterpriseLicenseLapsed = value;
+      },
+      reconcileEnterpriseLicenseLapse: () =>
+        reconcileSelfHostedEnterpriseLicenseLapse(config, [pluginConfig]),
+    });
+    const status = await service.statusFor("owner");
+    assert.equal(status.enterpriseLicenseLapsed, true);
+    assert.equal(config.enterpriseLicenseLapsed, true);
+    assert.equal(pluginConfig.enterpriseLicenseLapsed, true);
+  }
+});
+
+test("a hosted instance keeps an existing lapse even with a verified license", async () => {
+  const config = createTestApiConfig({
+    deploymentModeRequested: "saas",
+    hostedDeploymentConfirmed: true,
+    deploymentMode: "saas",
+    enterpriseModulesEnabled: true,
+    enterpriseLicenseVerified: true,
+    enterpriseLicenseLapsed: true,
+  });
+  assert.equal(reconcileSelfHostedEnterpriseLicenseLapse(config), false);
+  assert.equal(config.enterpriseLicenseLapsed, true);
+
+  let reconcileCalls = 0;
+  const setterCalls: boolean[] = [];
+  const service = expiredEnterpriseFeedService({
+    deploymentMode: "saas",
+    enterpriseLicenseLapsed: true,
+    setEnterpriseLicenseLapsed: (value) => {
+      setterCalls.push(value);
+    },
+    reconcileEnterpriseLicenseLapse: () => {
+      reconcileCalls += 1;
+      return true;
+    },
+  });
+  const status = await service.statusFor("owner");
+  assert.equal(reconcileCalls, 0);
+  assert.deepEqual(setterCalls, []);
+  assert.equal(status.enterpriseLicenseLapsed, true);
+});
+
+test("a self-hosted LICENSE_EXPIRED feed answer keeps enterprise modules and public features unchanged", async () => {
+  const config = createTestApiConfig({
+    deploymentMode: "self_hosted",
+    enterpriseModulesEnabled: true,
+    enterpriseLicenseVerified: true,
+    enterpriseLicenseLapsed: false,
+  });
+  const modulesActiveBefore = isEnterpriseModulesEntitlementActive(config);
+  const service = expiredEnterpriseFeedService({
+    enterpriseLicenseLapsed: config.enterpriseLicenseLapsed,
+    setEnterpriseLicenseLapsed: (value) => {
+      config.enterpriseLicenseLapsed = value;
+    },
+  });
+  const status = await service.statusFor("owner");
+  assert.equal(status.enterpriseLicenseLapsed, false);
+  assert.equal(config.enterpriseLicenseLapsed, false);
+  assert.equal(modulesActiveBefore, true);
+  assert.equal(isEnterpriseModulesEntitlementActive(config), true);
+  for (const feature of ENTERPRISE_MODULE_FEATURES) {
+    assert.equal(
+      workspacePlanFeatureWriteDecision(config, { planTier: "FREE" }, feature).allowed,
+      true,
+      feature,
+    );
+  }
 });
 
 test("an invalid enterprise feed does not drop the core update", async () => {

@@ -79,7 +79,10 @@ export type SystemUpdateStatus = {
    * A single feed failure is `components[].checkError` and leaves the other row usable.
    */
   feedError: string | null;
-  /** Same signal as plan writes: true only after the enterprise feed reports an expired license. */
+  /**
+   * Same signal as plan writes. On self-hosted an expired updates term is reported
+   * as the enterprise `checkError` "LICENSE_EXPIRED" and does not set this flag.
+   */
   enterpriseLicenseLapsed: boolean;
   /**
    * Combined offline archives are listed in the popup.
@@ -160,6 +163,11 @@ export type SystemUpdateServiceOptions = {
   /** Current lapse flag. A feed check updates it through `setEnterpriseLicenseLapsed`. */
   enterpriseLicenseLapsed?: boolean;
   setEnterpriseLicenseLapsed?: (lapsed: boolean) => void;
+  /**
+   * Self-hosted only. Clears a stale lapse in core copies and returns true when the
+   * plugin has confirmed a verified license. Runs on every check, whatever the feed answered.
+   */
+  reconcileEnterpriseLicenseLapse?: () => boolean;
   isolated: boolean;
   /** Clock for the once-a-day feed cache. */
   now?: () => number;
@@ -209,6 +217,12 @@ export function createSystemUpdateService(options: SystemUpdateServiceOptions) {
               feedCache.load(url, options.isolated, fetchImpl, headers),
             );
       enterpriseLicenseLapsed = syncEnterpriseLicense(options, loads, enterpriseLicenseLapsed);
+      if (
+        options.deploymentMode === "self_hosted" &&
+        options.reconcileEnterpriseLicenseLapse?.() === true
+      ) {
+        enterpriseLicenseLapsed = false;
+      }
       const installed = {
         okkey: options.currentVersion || "unknown",
         enterprise: options.enterpriseInstalled ? options.enterpriseVersion || "unknown" : null,
@@ -392,8 +406,12 @@ function syncEnterpriseLicense(
     return lapsed;
   }
   if (enterprise.error === "LICENSE_EXPIRED") {
-    lapsed = true;
-    options.setEnterpriseLicenseLapsed?.(true);
+    // Self-hosted: an ended updates term only stops enterprise updates. The purchased
+    // license keeps its features, so the feed answer must not lapse it.
+    if (options.deploymentMode !== "self_hosted") {
+      lapsed = true;
+      options.setEnterpriseLicenseLapsed?.(true);
+    }
   } else if (enterprise.document && enterprise.error === null) {
     lapsed = false;
     options.setEnterpriseLicenseLapsed?.(false);
