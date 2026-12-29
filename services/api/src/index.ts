@@ -259,6 +259,7 @@ async function main(): Promise<void> {
     db: storage.postgres,
     vaults: storage.repositories.vaults,
     config: pickVaultSharingRuntimeConfig(config),
+    planEntitlements: { config, workspaces: storage.repositories.workspaces },
     log: logger,
     auditEvents,
   });
