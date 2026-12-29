@@ -98,7 +98,7 @@ jobs:
   # Resolve tags / platforms / revision once for all build+merge jobs.
   prep:
     name: resolve-tags
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.server_url == 'https://github.com' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -214,7 +214,7 @@ jobs:
   build-amd64:
     name: build-and-push (amd64)
     needs: prep
-    if: needs.prep.outputs.want_amd64 == 'true'
+    if: github.server_url == 'https://github.com' && (needs.prep.outputs.want_amd64 == 'true')
     runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-24.04' || 'docker-build' }}
     timeout-minutes: 90
     permissions:
@@ -421,7 +421,7 @@ jobs:
   build-arm64:
     name: build-and-push (arm64)
     needs: prep
-    if: needs.prep.outputs.want_arm64 == 'true'
+    if: github.server_url == 'https://github.com' && (needs.prep.outputs.want_arm64 == 'true')
     runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-24.04-arm' || 'docker-build' }}
     timeout-minutes: 90
     permissions:
@@ -635,7 +635,7 @@ jobs:
   scan-amd64:
     name: scan (amd64)
     needs: [prep, build-amd64]
-    if: needs.build-amd64.result == 'success' && needs.prep.outputs.want_amd64 == 'true'
+    if: github.server_url == 'https://github.com' && (needs.build-amd64.result == 'success' && needs.prep.outputs.want_amd64 == 'true')
     runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 30
     permissions:
@@ -725,7 +725,7 @@ jobs:
   scan-arm64:
     name: scan (arm64)
     needs: [prep, build-arm64]
-    if: needs.build-arm64.result == 'success' && needs.prep.outputs.want_arm64 == 'true'
+    if: github.server_url == 'https://github.com' && (needs.build-arm64.result == 'success' && needs.prep.outputs.want_arm64 == 'true')
     runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 30
     permissions:
@@ -818,11 +818,12 @@ jobs:
     # A skipped arch stays skipped (build and scan both skipped). A built arch
     # must have a successful scan. At least one arch must have been scanned.
     if: >
+      github.server_url == 'https://github.com' && (
       always() &&
       needs.prep.result == 'success' &&
       needs.scan-amd64.result == needs.build-amd64.result &&
       needs.scan-arm64.result == needs.build-arm64.result &&
-      (needs.scan-amd64.result == 'success' || needs.scan-arm64.result == 'success')
+      (needs.scan-amd64.result == 'success' || needs.scan-arm64.result == 'success'))
     runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 20
     permissions:
@@ -1011,7 +1012,7 @@ jobs:
   publish-core-update-feed:
     name: publish-core-update-feed
     needs: [prep, merge]
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    if: github.server_url == 'https://github.com' && (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1172,8 +1173,9 @@ jobs:
     name: offline-bundle
     needs: prep
     if: >
+      github.server_url == 'https://github.com' && (
       github.event_name == 'workflow_dispatch' &&
-      github.event.inputs.enterprise_package_path != ''
+      github.event.inputs.enterprise_package_path != '')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
