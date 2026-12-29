@@ -7,9 +7,12 @@ import {
   DEFAULT_MAX_FILE_SIZE_MB,
   maxFileSizeBytesFromMb,
   normalizeFileExtensionTag,
+  PLAN_LICENSE_LAPSED,
+  PLAN_LICENSE_LAPSED_MESSAGE,
+  PLAN_LICENSE_LAPSED_STATUS,
 } from "@okkey/types";
 import type { PlanEntitlementRuntimeConfig } from "../plan-entitlements.ts";
-import { workspaceHasPlanFeature } from "../plan-entitlements.ts";
+import { workspacePlanFeatureWriteDecision } from "../plan-entitlements.ts";
 import {
   PlanQuotaExceededError,
   type WorkspaceStorageQuotaService,
@@ -146,6 +149,13 @@ export class AttachmentService {
       !uploadLimits.isWorkspaceLogoAttachment &&
       !isItemFaviconAttachment
     ) {
+      if (uploadLimits.filesInItemsLapsed) {
+        throw new AttachmentServiceError(
+          PLAN_LICENSE_LAPSED,
+          PLAN_LICENSE_LAPSED_STATUS,
+          PLAN_LICENSE_LAPSED_MESSAGE,
+        );
+      }
       throw new AttachmentServiceError(
         "FILES_IN_ITEMS_DISABLED",
         403,
@@ -398,6 +408,7 @@ export class AttachmentService {
     allowedExtensions: string[];
     maxSizeBytes: number;
     filesInItemsEnabled: boolean;
+    filesInItemsLapsed: boolean;
     isWorkspaceLogoAttachment: boolean;
   }> {
     const vault = await this.vaults.findById(vaultId);
@@ -406,6 +417,7 @@ export class AttachmentService {
         allowedExtensions: [],
         maxSizeBytes: maxFileSizeBytesFromMb(DEFAULT_MAX_FILE_SIZE_MB),
         filesInItemsEnabled: true,
+        filesInItemsLapsed: false,
         isWorkspaceLogoAttachment: false,
       };
     }
@@ -416,6 +428,7 @@ export class AttachmentService {
         allowedExtensions: [],
         maxSizeBytes: maxFileSizeBytesFromMb(DEFAULT_MAX_FILE_SIZE_MB),
         filesInItemsEnabled: true,
+        filesInItemsLapsed: false,
         isWorkspaceLogoAttachment: false,
       };
     }
@@ -429,6 +442,7 @@ export class AttachmentService {
       itemId === vault.workspaceId && (isActorPersonalVault || isDesignatedLogoVault);
     const isWorkspaceLogoAttachment =
       isLogoVaultCandidate && (await this.canUpdateWorkspaceBranding(vault.workspaceId, userId));
+    const filesInItemsWrite = workspacePlanFeatureWriteDecision(this.config, workspace, "filesInItems");
 
     return {
       // Logo upload UI accepts images only; do not bind it to the item-file extension list.
@@ -436,9 +450,11 @@ export class AttachmentService {
         ? [...WORKSPACE_LOGO_ALLOWED_EXTENSIONS]
         : workspace.allowedFileExtensions,
       maxSizeBytes: maxFileSizeBytesFromMb(workspace.maxFileSizeMb),
-      filesInItemsEnabled:
+      filesInItemsEnabled: workspace.filesInItemsEnabled && filesInItemsWrite.allowed,
+      filesInItemsLapsed:
         workspace.filesInItemsEnabled &&
-        workspaceHasPlanFeature(this.config, workspace, "filesInItems"),
+        !filesInItemsWrite.allowed &&
+        filesInItemsWrite.code === PLAN_LICENSE_LAPSED,
       isWorkspaceLogoAttachment,
     };
   }

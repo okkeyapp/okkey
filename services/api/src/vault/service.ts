@@ -7,7 +7,7 @@ import type {
 } from "../storage/repositories.ts";
 import type { ApiConfig } from "../config.ts";
 import {
-  workspacePlanFeatureReadable,
+  workspacePlanFeatureWriteDecision,
   type PlanEntitlementRuntimeConfig,
 } from "../plan-entitlements.ts";
 import { isEntityId } from "../entity-id.ts";
@@ -124,7 +124,11 @@ export class VaultService {
       if (!canManage) {
         throw new VaultServiceError("ACCESS_DENIED", 403, "access denied");
       }
-      if (!workspacePlanFeatureReadable(this.config, workspace, "sharedVaults")) {
+      const write = workspacePlanFeatureWriteDecision(this.config, workspace, "sharedVaults");
+      if (!write.allowed) {
+        if (write.code === "PLAN_LICENSE_LAPSED") {
+          throw new VaultServiceError(write.code, write.status, write.message);
+        }
         throw new VaultServiceError(
           "PLAN_FEATURE_REQUIRED",
           403,

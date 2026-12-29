@@ -2,8 +2,12 @@ import { createHash } from "node:crypto";
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import type { QueryExecutor } from "../storage/postgres.ts";
 import { CryptoDowngradeInvariantError } from "../storage/errors.ts";
-import type { VaultsRepository } from "../storage/repositories.ts";
+import type { VaultsRepository, WorkspacesRepository } from "../storage/repositories.ts";
 import type { ApiConfig } from "../config.ts";
+import {
+  workspacePlanFeatureWriteDecision,
+  type PlanEntitlementRuntimeConfig,
+} from "../plan-entitlements.ts";
 import {
   CRYPTO_CAPABILITY_REQUIRED,
   CRYPTO_CAPABILITY_REQUIRED_STATUS_CODE,
@@ -159,6 +163,15 @@ export interface VaultSharingServiceDeps {
   };
   vaults: Pick<VaultsRepository, "findById" | "canReadVault">;
   config?: Partial<VaultSharingRuntimeConfig>;
+  /**
+   * Shared-vault plan gate for share grants and role changes. Hold the live config
+   * object: license flags are mutated after construction by the plugin hooks.
+   * Revocation and key rotation are never gated.
+   */
+  planEntitlements?: {
+    config: PlanEntitlementRuntimeConfig;
+    workspaces: Pick<WorkspacesRepository, "findById">;
+  };
   log?: Logger;
   /** Optional security audit hook (enterprise plugin). */
   auditEvents?: AuditEventEmitter;
@@ -170,6 +183,7 @@ interface VaultAclMeta {
   workspaceOwnerId: string;
   vaultOwnerId: string | null;
   vaultCryptoVersion: number;
+  vaultIsPersonal: boolean;
 }
 
 function normalizeWireUserId(raw: string): string {
@@ -184,12 +198,14 @@ export class VaultSharingService {
   private readonly vaults: VaultSharingServiceDeps["vaults"];
   private readonly auditEvents?: AuditEventEmitter;
   private readonly config: VaultSharingRuntimeConfig;
+  private readonly planEntitlements: VaultSharingServiceDeps["planEntitlements"];
   private readonly log: Logger | undefined;
 
   constructor(deps: VaultSharingServiceDeps) {
     this.db = deps.db;
     this.vaults = deps.vaults;
     this.config = pickVaultSharingRuntimeConfig(deps.config);
+    this.planEntitlements = deps.planEntitlements;
     this.log = deps.log;
     this.auditEvents = deps.auditEvents;
   }
@@ -353,6 +369,7 @@ export class VaultSharingService {
     }
     try {
     const acl = await this.ensureCanManageShares(vaultId, actorId);
+    await this.assertSharedVaultWritable(acl);
     const recipientUserId = normalizeWireUserId(input.recipientUserId);
     if (!isEntityId(recipientUserId)) {
       throw new VaultSharingServiceError(
@@ -847,6 +864,7 @@ export class VaultSharingService {
     }
     try {
     const acl = await this.ensureCanManageShares(vaultId, actorId);
+    await this.assertSharedVaultWritable(acl);
     const memberId = normalizeWireUserId(input.memberId);
     if (!isEntityId(memberId)) {
       throw new VaultSharingServiceError(
@@ -1315,7 +1333,35 @@ export class VaultSharingService {
       workspaceOwnerId: meta.workspace_owner_id,
       vaultOwnerId: meta.vault_owner_id,
       vaultCryptoVersion: vault.cryptoVersion,
+      vaultIsPersonal: vault.isPersonal === true,
     };
+  }
+
+  /** Granting access or changing permissions on a shared vault needs write access to `sharedVaults`. */
+  private async assertSharedVaultWritable(acl: VaultAclMeta): Promise<void> {
+    if (!this.planEntitlements || acl.vaultIsPersonal) {
+      return;
+    }
+    const workspace = await this.planEntitlements.workspaces.findById(acl.workspaceId);
+    if (!workspace) {
+      throw new VaultSharingServiceError("WORKSPACE_NOT_FOUND", 404, "workspace not found");
+    }
+    const write = workspacePlanFeatureWriteDecision(
+      this.planEntitlements.config,
+      workspace,
+      "sharedVaults",
+    );
+    if (write.allowed) {
+      return;
+    }
+    if (write.code === "PLAN_LICENSE_LAPSED") {
+      throw new VaultSharingServiceError(write.code, write.status, write.message);
+    }
+    throw new VaultSharingServiceError(
+      "PLAN_FEATURE_REQUIRED",
+      403,
+      "shared vaults are not available on the current plan",
+    );
   }
 
   private assertEncryptedBlobsMeetVaultFloor(

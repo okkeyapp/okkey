@@ -7,6 +7,7 @@ import { DEFAULT_NEW_VAULT_CRYPTO_VERSION } from "../crypto/downgrade.ts";
 import { generateEntityId, isEntityId } from "../entity-id.ts";
 import {
   workspaceGetPlanQuotaLimits,
+  workspacePlanFeatureReadable,
   workspacePlanFeatureWriteDecision,
   type PlanEntitlementRuntimeConfig,
   type WorkspacePlanEntitlementSource,
@@ -1268,7 +1269,7 @@ export class WorkspaceMembersService {
     changes: Array<{ vaultId: string; profileId: string | null }>,
   ): Promise<void> {
     const workspace = await this.requireAccessibleWorkspace(workspaceId, actorId);
-    this.assertAdditionalMembersConfigurable(workspace);
+    this.assertVaultAccessChangesAllowed(workspace, changes);
     const invitation = await this.requirePendingInvitation(workspaceId, invitationId);
     await this.assertMembersOnObject(
       workspaceId,
@@ -1678,7 +1679,7 @@ export class WorkspaceMembersService {
     changes: MemberVaultAccessChange[],
   ): Promise<void> {
     const workspace = await this.requireAccessibleWorkspace(workspaceId, actorId);
-    this.assertAdditionalMembersConfigurable(workspace);
+    this.assertVaultAccessChangesAllowed(workspace, changes);
     if (!isEntityId(targetUserId)) {
       throw new WorkspaceMembersServiceError("BAD_REQUEST", 400, "invalid userId");
     }
@@ -2282,6 +2283,27 @@ export class WorkspaceMembersService {
       403,
       "additional workspace members are not available on the current plan",
     );
+  }
+
+  /**
+   * Member / invitation vault access changes. Revoke-only batches (every `profileId` null)
+   * are removals and stay allowed after a license lapse; grants and profile changes need
+   * {@link assertAdditionalMembersConfigurable}.
+   */
+  private assertVaultAccessChangesAllowed(
+    workspace: WorkspacePlanEntitlementSource,
+    changes: ReadonlyArray<{ profileId: string | null }>,
+  ): void {
+    const revokeOnly =
+      Array.isArray(changes) && changes.every((change) => change.profileId == null);
+    if (
+      revokeOnly &&
+      this.config &&
+      workspacePlanFeatureReadable(this.config, workspace, "additionalWorkspaceMembers")
+    ) {
+      return;
+    }
+    this.assertAdditionalMembersConfigurable(workspace);
   }
 
   /** Reject accepting invites that would add a seat while the self-hosted license is lapsed. */

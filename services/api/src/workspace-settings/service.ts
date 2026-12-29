@@ -134,6 +134,12 @@ export class WorkspaceSettingsService {
     if (patch.filesInItemsEnabled !== undefined) {
       update.filesInItemsEnabled = sanitizeFilesInItemsEnabled(patch.filesInItemsEnabled);
     }
+    if (fileSettingsUpdateChangesWorkspace(workspace, update)) {
+      const decision = workspacePlanFeatureWriteDecision(this.config, workspace, "filesInItems");
+      if (!decision.allowed && decision.code === "PLAN_LICENSE_LAPSED") {
+        throw new WorkspaceSettingsServiceError(decision.code, decision.status, decision.message);
+      }
+    }
     if (patch.capsulePolicies !== undefined) {
       const sanitized = sanitizeCapsulePolicies(patch.capsulePolicies);
       const decision = workspacePlanFeatureWriteDecision(
@@ -330,6 +336,29 @@ function toSettingsSnapshot(workspace: {
     clientSettingsKeyVersion: workspace.clientSettingsKeyVersion ?? null,
     clientSettingsCiphertext: workspace.clientSettingsCiphertext ?? null,
   };
+}
+
+/** True when the sanitized update changes a stored "files in items" setting. */
+function fileSettingsUpdateChangesWorkspace(
+  workspace: {
+    allowedFileExtensions: string[];
+    maxFileSizeMb: number;
+    filesInItemsEnabled: boolean;
+  },
+  update: {
+    allowedFileExtensions?: string[];
+    maxFileSizeMb?: number;
+    filesInItemsEnabled?: boolean;
+  },
+): boolean {
+  return (
+    (update.allowedFileExtensions !== undefined &&
+      JSON.stringify(update.allowedFileExtensions) !==
+        JSON.stringify(workspace.allowedFileExtensions)) ||
+    (update.maxFileSizeMb !== undefined && update.maxFileSizeMb !== workspace.maxFileSizeMb) ||
+    (update.filesInItemsEnabled !== undefined &&
+      update.filesInItemsEnabled !== workspace.filesInItemsEnabled)
+  );
 }
 
 function settingsPatchResourceTouches(patch: WorkspaceSettingsPatch): {

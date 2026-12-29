@@ -37,6 +37,15 @@ function normalizeWireUserId(raw: string): string {
   return String(raw).trim();
 }
 
+/** True when the request grants access or changes member / invitation permissions. */
+export function vaultAccessUpdateChangesPermissions(input: VaultAccessUpdateInput): boolean {
+  return (
+    input.grants.length > 0 ||
+    input.profileUpdates.length > 0 ||
+    (input.invitationUpdates ?? []).some((update) => update.profileId !== null)
+  );
+}
+
 export class WorkspaceSharedVaultsServiceError extends Error {
   readonly code: string;
   readonly statusCode: number;
@@ -409,12 +418,8 @@ export class WorkspaceSharedVaultsService {
       if (vault.ownerId !== actorId && workspace.ownerId !== actorId) {
         throw new WorkspaceSharedVaultsServiceError("ACCESS_DENIED", 403, "access denied");
       }
-    } else if (!workspacePlanFeatureReadable(this.config, workspace, "sharedVaults")) {
-      throw new WorkspaceSharedVaultsServiceError(
-        "PLAN_FEATURE_REQUIRED",
-        403,
-        "shared vaults are not available on the current plan",
-      );
+    } else {
+      this.assertSharedVaultWritable(workspace);
     }
     await this.assertVaultsOnObject(
       vault.workspaceId,
@@ -676,9 +681,12 @@ export class WorkspaceSharedVaultsService {
       throw new WorkspaceSharedVaultsServiceError("BAD_REQUEST", 400, "personal vault access cannot be updated");
     }
     const workspace = await this.requireWorkspaceAccess(vault.workspaceId, actorId);
-    // Existing shared vaults stay manageable when soft-locked (lapsed); creates use
-    // the write decision. Custom profiles still return PLAN_LICENSE_LAPSED below.
-    if (!workspacePlanFeatureReadable(this.config, workspace, "sharedVaults")) {
+    // Revocations are removals and stay allowed while the shared vault is readable
+    // (including after a license lapse). Grants, profile changes, and invitation
+    // access grants change permissions and need write access.
+    if (vaultAccessUpdateChangesPermissions(input)) {
+      this.assertSharedVaultWritable(workspace);
+    } else if (!workspacePlanFeatureReadable(this.config, workspace, "sharedVaults")) {
       throw new WorkspaceSharedVaultsServiceError(
         "PLAN_FEATURE_REQUIRED",
         403,
@@ -930,6 +938,22 @@ export class WorkspaceSharedVaultsService {
       throw new WorkspaceSharedVaultsServiceError("ACCESS_DENIED", 403, "access denied");
     }
     return workspace;
+  }
+
+  /** Create / update gate for an existing shared vault: 402 after a license lapse, 403 when absent. */
+  private assertSharedVaultWritable(workspace: WorkspacePlanEntitlementSource): void {
+    const write = workspacePlanFeatureWriteDecision(this.config, workspace, "sharedVaults");
+    if (write.allowed) {
+      return;
+    }
+    if (write.code === "PLAN_LICENSE_LAPSED") {
+      throw new WorkspaceSharedVaultsServiceError(write.code, write.status, write.message);
+    }
+    throw new WorkspaceSharedVaultsServiceError(
+      "PLAN_FEATURE_REQUIRED",
+      403,
+      "shared vaults are not available on the current plan",
+    );
   }
 
   /** Soft shared-vault cap from the effective entitlement tier. */

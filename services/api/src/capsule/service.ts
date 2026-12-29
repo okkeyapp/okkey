@@ -851,6 +851,9 @@ export class CapsuleService {
     if (state !== "active" && state !== "inactive") {
       throw new CapsuleServiceError("CAPSULE_BAD_REQUEST", 400, "invalid capsule state");
     }
+    if (state === "active") {
+      await this.assertCapsuleReactivationAllowed(capsuleId, creatorId);
+    }
     const rows = await this.db.transaction(async (tx) => {
       const updated = await tx.query<CapsuleRow>(
         `
@@ -1300,6 +1303,29 @@ export class CapsuleService {
     };
   }
 
+  /**
+   * Reactivation resets the view count and clears elapsed lifecycle timestamps, so it
+   * rewrites capsule access settings. Deactivation and delete stay allowed after a lapse.
+   */
+  private async assertCapsuleReactivationAllowed(capsuleId: string, creatorId: string): Promise<void> {
+    const capsule = await this.loadCapsule(capsuleId);
+    if (capsule.creator_id !== creatorId) {
+      throw new CapsuleServiceError("CAPSULE_NOT_FOUND", 404, "capsule not found");
+    }
+    const workspace = await this.readWorkspaceAccess(capsule.workspace_id, creatorId);
+    if (!workspace.exists) {
+      throw new CapsuleServiceError("WORKSPACE_NOT_FOUND", 404, "workspace not found");
+    }
+    const decision = workspacePlanFeatureWriteDecision(
+      this.config,
+      workspace,
+      "capsuleAccessSettings",
+    );
+    if (!decision.allowed && decision.code === "PLAN_LICENSE_LAPSED") {
+      throw new CapsuleServiceError(decision.code, decision.status, decision.message);
+    }
+  }
+
   private assertFilesInCapsulesAllowed(
     workspace: {
       planTier: string | null;
@@ -1316,8 +1342,12 @@ export class CapsuleService {
     if (!capsuleWriteAttachesFiles(input)) {
       return;
     }
-    if (workspaceHasPlanFeature(this.config, workspace, "filesInCapsules")) {
+    const decision = workspacePlanFeatureWriteDecision(this.config, workspace, "filesInCapsules");
+    if (decision.allowed) {
       return;
+    }
+    if (decision.code === "PLAN_LICENSE_LAPSED") {
+      throw new CapsuleServiceError(decision.code, decision.status, decision.message);
     }
     throw new CapsuleServiceError(
       "FEATURE_NOT_AVAILABLE",
