@@ -22,7 +22,7 @@
 #
 # Tag resolution: scripts/resolve-publish-image-tags.mjs (unit-tested in supply-chain).
 #
-# Multi-arch: linux/amd64 + linux/arm64 via native runners (no QEMU).
+# Multi-arch: linux/amd64 + linux/arm64 via native runners on GitHub; QEMU for arm64 on other servers.
 # Each pushed digest is scanned with Trivy (CRITICAL,HIGH) before the
 # manifest tags are created and before cosign signs. Scan settings are shared
 # with PR CI via .github/actions/trivy-scan-image. Buildx push-by-digest with
@@ -209,13 +209,13 @@ jobs:
           echo "OCI created: ${IMAGE_CREATED}"
           echo "Platforms: ${PLATFORMS} (amd64=${WANT_AMD64} arm64=${WANT_ARM64})"
 
-  # Native per-arch builds (amd64 on x86 runner, arm64 on ARM runner — no QEMU).
+  # Per-arch builds: native runners on GitHub; docker-build outside GitHub (arm64 via QEMU).
   # Split by arch so job-level `if` can use needs.* (matrix is not allowed there).
   build-amd64:
     name: build-and-push (amd64)
     needs: prep
     if: needs.prep.outputs.want_amd64 == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-24.04' || 'docker-build' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -422,7 +422,7 @@ jobs:
     name: build-and-push (arm64)
     needs: prep
     if: needs.prep.outputs.want_arm64 == 'true'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-24.04-arm' || 'docker-build' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -454,6 +454,12 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.prep.outputs.revision }}
+
+      - name: Set up QEMU (non-GitHub)
+        if: ${{ github.server_url != 'https://github.com' }}
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        with:
+          platforms: arm64
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -630,7 +636,7 @@ jobs:
     name: scan (amd64)
     needs: [prep, build-amd64]
     if: needs.build-amd64.result == 'success' && needs.prep.outputs.want_amd64 == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -720,7 +726,7 @@ jobs:
     name: scan (arm64)
     needs: [prep, build-arm64]
     if: needs.build-arm64.result == 'success' && needs.prep.outputs.want_arm64 == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -817,7 +823,7 @@ jobs:
       needs.scan-amd64.result == needs.build-amd64.result &&
       needs.scan-arm64.result == needs.build-arm64.result &&
       (needs.scan-amd64.result == 'success' || needs.scan-arm64.result == 'success')
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.server_url == 'https://github.com' && 'ubuntu-latest' || 'docker-build' }}
     timeout-minutes: 20
     permissions:
       contents: read
