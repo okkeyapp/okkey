@@ -93,6 +93,15 @@ test("v* tag images are signed keyless with SBOM and provenance kept", () => {
   assert.doesNotMatch(signBlock, /workflow_dispatch/);
 });
 
+test("api/worker prod-deps stage keeps root resolutions to match yarn.lock", () => {
+  const dockerfile = readFileSync(join(root, "services/api/Dockerfile"), "utf8");
+  const start = dockerfile.search(/^FROM .+ AS prod-deps$/m);
+  assert.ok(start >= 0, "Dockerfile must declare an AS prod-deps stage");
+  const next = dockerfile.indexOf("\nFROM ", start + 1);
+  const stage = dockerfile.slice(start, next > start ? next : undefined);
+  assert.doesNotMatch(stage, /delete\s+pkg\.resolutions/);
+});
+
 test("api/worker image build bakes OKKEY_GIT_SHA from the publish revision", () => {
   const dockerfile = readFileSync(join(root, "services/api/Dockerfile"), "utf8");
   // ARG/ENV must be on the final runtime stage (api/worker inherit it).

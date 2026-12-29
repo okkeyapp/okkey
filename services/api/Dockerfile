@@ -85,6 +85,9 @@ COPY --from=builder /src/packages/i18n ./packages/i18n
 COPY --from=builder /src/packages/id ./packages/id
 COPY --from=builder /src/packages/types ./packages/types
 
+# Narrow workspaces to the production subset. Root "resolutions" are kept on
+# purpose: yarn.lock was generated with them, so they must match the lockfile
+# for the production install to honour the pinned versions.
 RUN node <<'NODE'
 const fs = require("node:fs");
 const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
@@ -95,7 +98,6 @@ pkg.workspaces = [
   "packages/id",
   "packages/types",
 ];
-delete pkg.resolutions;
 fs.writeFileSync("package.json", `${JSON.stringify(pkg, null, 2)}\n`);
 NODE
 
