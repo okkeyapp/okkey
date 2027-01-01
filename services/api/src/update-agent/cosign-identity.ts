@@ -2,6 +2,10 @@
  * Cosign keyless identity constants shared with deploy/docker/cosign-identity.sh.
  * Keep these strings identical; scripts/test/cosign-identity-regexp.test.mjs checks both.
  *
+ * These GitHub Actions OIDC identities remain trusted during the keyed-signature
+ * bridge: an image is accepted when the release public key verifies or when this
+ * previous keyless identity verifies. Both checks always run.
+ *
  * Default (Core and Enterprise): refs/tags/v*, refs/heads/release/*, refs/heads/hotfix/*.
  * refs/heads/dev requires OKKEY_COSIGN_ALLOW_DEV=1 (process env only).
  * OKKEY_ALLOW_CANDIDATE is a compatibility no-op (same set as default).

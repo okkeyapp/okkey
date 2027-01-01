@@ -49,12 +49,9 @@ grep -Fq 'registry.okkey.io/okkeyapp/api' "${INSTALL_SH}" || fail "install.sh de
 grep -Fq 'registry.okkey.io/okkeyapp/worker' "${INSTALL_SH}" || fail "install.sh default worker image must be registry.okkey.io/okkeyapp/worker"
 grep -Fq 'registry.okkey.io/okkeyapp/web' "${INSTALL_SH}" || fail "install.sh default web image must be registry.okkey.io/okkeyapp/web"
 grep -Fq 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/osFaEVjKiGqZxbjplMMh6m6uTLg' "${INSTALL_SH}" || fail "install.sh must embed the Okkey release cosign public key"
-if grep -Fq -- '--certificate-identity-regexp' "${INSTALL_SH}"; then
-  fail "install.sh must not pass --certificate-identity-regexp"
-fi
-if grep -Fq -- '--certificate-oidc-issuer' "${INSTALL_SH}"; then
-  fail "install.sh must not pass --certificate-oidc-issuer"
-fi
+grep -Fq -- '--certificate-identity-regexp' "${INSTALL_SH}" || fail "install.sh must keep the previous GitHub keyless identity check"
+grep -Fq -- '--certificate-oidc-issuer' "${INSTALL_SH}" || fail "install.sh must keep --certificate-oidc-issuer for the keyless bridge"
+grep -Fq 'cosign-identity.sh' "${INSTALL_SH}" || fail "install.sh must load shared cosign identity constants"
 if grep -Fq -- '--insecure-ignore-tlog' "${INSTALL_SH}"; then
   fail "install.sh must not pass --insecure-ignore-tlog"
 fi
@@ -85,6 +82,9 @@ grep -Fq 'image_tag:-1.0.0-beta.5' "${INSTALL_SH}" || fail "compose_image_tag de
 grep -Fq 'OKKEY_ENTERPRISE_IMAGE_TAG' "${INSTALL_SH}" || fail "install.sh must honor OKKEY_ENTERPRISE_IMAGE_TAG like compose"
 
 EXPECTED_PUBKEY_LINE='MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/osFaEVjKiGqZxbjplMMh6m6uTLg'
+# Three images × keyed + keyless verify.
+VERIFY_UP_SEQUENCE=$'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nCOSIGN\nCOSIGN\nCOSIGN\nUP'
+CORE_IDENTITY_REGEXP='^https://github\.com/okkeyapp/okkey/\.github/workflows/publish-images\.yml@refs/(?:heads/release/[0-9A-Za-z._-]+|heads/hotfix/[0-9A-Za-z._-]+|tags/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$'
 
 # run_install TAG WITH_COSIGN FAIL_COSIGN [ENV=value...] -- [script args...]
 run_install() {
@@ -183,16 +183,24 @@ EOF
 printf '%s\n' "$*" >> "${COSIGN_LOG}"
 printf 'COSIGN\n' >> "${SEQUENCE}"
 keyfile=""
+identity=""
+issuer=""
 prev=""
 for arg in "$@"; do
   case "${arg}" in
-    --certificate-identity-regexp|--certificate-oidc-issuer|--insecure-ignore-tlog)
-      echo "stub: unexpected identity/tlog flag ${arg}" >&2
+    --insecure-ignore-tlog)
+      echo "stub: unexpected tlog flag ${arg}" >&2
       exit 1
       ;;
   esac
   if [[ "${prev}" == "--key" ]]; then
     keyfile="${arg}"
+  fi
+  if [[ "${prev}" == "--certificate-identity-regexp" ]]; then
+    identity="${arg}"
+  fi
+  if [[ "${prev}" == "--certificate-oidc-issuer" ]]; then
+    issuer="${arg}"
   fi
   prev="${arg}"
 done
@@ -204,7 +212,27 @@ if [[ "${FAIL_COSIGN:-0}" == "1" ]]; then
   echo "stub: signature mismatch" >&2
   exit 1
 fi
-exit 0
+accept="${COSIGN_ACCEPT:-both}"
+if [[ -n "${keyfile}" ]]; then
+  if [[ "${accept}" == "keyless" || "${accept}" == "none" ]]; then
+    echo "stub: key signature mismatch" >&2
+    exit 1
+  fi
+  exit 0
+fi
+if [[ -n "${identity}" ]]; then
+  if [[ "${accept}" == "key" || "${accept}" == "none" ]]; then
+    echo "stub: keyless identity mismatch" >&2
+    exit 1
+  fi
+  if [[ "${issuer}" != "https://token.actions.githubusercontent.com" && "${COSIGN_ALLOW_CUSTOM_ISSUER:-0}" != "1" ]]; then
+    echo "stub: unexpected oidc issuer ${issuer}" >&2
+    exit 1
+  fi
+  exit 0
+fi
+echo "stub: verify invocation is neither keyed nor keyless" >&2
+exit 1
 EOF
     chmod +x "${fake}/cosign"
   fi
@@ -226,6 +254,7 @@ EOF
       COSIGN_KEY_LOG="${work}/cosign-key.log" \
       SEQUENCE="${work}/sequence" \
       FAIL_COSIGN="${fail_cosign}" \
+      COSIGN_ACCEPT="${COSIGN_ACCEPT:-both}" \
       OKKEY_INSTALL_DIR="${install_dir}" \
       OKKEY_SALES_EMAIL="sales@example.com" \
       "${env_extra[@]}" \
@@ -257,20 +286,30 @@ ${RUN_OUT}"
   return 0
 }
 
-assert_key_based_verify() {
+assert_bridge_verify() {
   local line
-  printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- '--certificate-identity-regexp' && fail "cosign must not pass --certificate-identity-regexp
-${RUN_COSIGN}"
-  printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- '--certificate-oidc-issuer' && fail "cosign must not pass --certificate-oidc-issuer
-${RUN_COSIGN}"
+  local key_calls=0
+  local keyless_calls=0
   printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- '--insecure-ignore-tlog' && fail "cosign must not pass --insecure-ignore-tlog
 ${RUN_COSIGN}"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     [[ -z "${line}" ]] && continue
-    [[ "${line}" == verify\ --key\ * ]] || fail "cosign must be invoked as verify --key <file> <digest>
+    if [[ "${line}" == verify\ --key\ * ]]; then
+      key_calls=$((key_calls + 1))
+      continue
+    fi
+    if [[ "${line}" == verify\ --certificate-identity-regexp\ * && "${line}" == *--certificate-oidc-issuer* ]]; then
+      keyless_calls=$((keyless_calls + 1))
+      continue
+    fi
+    fail "cosign must be invoked as keyed or keyless verify
 ${line}
 ${RUN_COSIGN}"
   done <<< "${RUN_COSIGN}"
+  [[ "${key_calls}" -ge 1 ]] || fail "bridge must run keyed verify
+${RUN_COSIGN}"
+  [[ "${keyless_calls}" -ge 1 ]] || fail "bridge must run keyless verify
+${RUN_COSIGN}"
   printf '%s\n' "${RUN_COSIGN_KEY}" | grep -Fq -- '-----BEGIN PUBLIC KEY-----' || fail "key file missing PEM header
 ${RUN_COSIGN_KEY}"
   printf '%s\n' "${RUN_COSIGN_KEY}" | grep -Fq "${EXPECTED_PUBKEY_LINE}" || fail "key file missing embedded public key
@@ -279,13 +318,21 @@ ${RUN_COSIGN_KEY}"
 ${RUN_COSIGN_KEY}"
 }
 
+assert_key_based_verify() {
+  assert_bridge_verify
+}
+
 # SemVer tag: key-based verify, then compose up.
 run_install "1.0.0-beta.5" 1 0 --
 [[ "${RUN_RC}" -eq 0 ]] || fail "SemVer install should succeed
 ${RUN_OUT}"
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "SemVer order wrong:
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail "SemVer order wrong:
 ${RUN_SEQUENCE}"
 assert_key_based_verify
+printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CORE_IDENTITY_REGEXP}" || fail "keyless verify must use the Core GitHub identity
+${RUN_COSIGN}"
+printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- 'https://token.actions.githubusercontent.com' || fail "keyless verify must use the GitHub OIDC issuer
+${RUN_COSIGN}"
 for image in api worker web; do
   printf '%s\n' "${RUN_COSIGN}" | grep -Fq "registry.okkey.io/okkeyapp/${image}@sha256:" || fail "missing ${image} digest verify
 ${RUN_COSIGN}"
@@ -297,7 +344,7 @@ done
 run_install "dev" 1 0 --
 [[ "${RUN_RC}" -eq 0 ]] || fail ":dev install should succeed when cosign stub passes
 ${RUN_OUT}"
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail ":dev order wrong:
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail ":dev order wrong:
 ${RUN_SEQUENCE}"
 assert_key_based_verify
 printf '%s\n' "${RUN_DOCKER}" | grep -Fq 'registry.okkey.io/okkeyapp/api:dev' || fail ":dev tag was not inspected
@@ -377,7 +424,7 @@ assert_no_up
 run_install "1.0.0-beta.2-candidate" 1 0 -- --allow-candidate
 [[ "${RUN_RC}" -eq 0 ]] || fail "allow-candidate should succeed when cosign passes
 ${RUN_OUT}"
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "allow-candidate still must verify before up:
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail "allow-candidate still must verify before up:
 ${RUN_SEQUENCE}"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'NOTE: --allow-candidate is a no-op' || fail "candidate no-op note missing
 ${RUN_OUT}"
@@ -392,7 +439,7 @@ ${RUN_OUT}"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'NOTE: OKKEY_ALLOW_CANDIDATE=1 is a no-op' || fail "env candidate no-op note missing
 ${RUN_OUT}"
 assert_key_based_verify
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "env candidate skipped verify:
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail "env candidate skipped verify:
 ${RUN_SEQUENCE}"
 
 # --allow-dev / OKKEY_COSIGN_ALLOW_DEV=1 skips verification for unsigned :dev only.
@@ -422,7 +469,7 @@ ${RUN_SEQUENCE}"
 run_install "1.0.0-beta.5" 1 0 -- --allow-dev
 [[ "${RUN_RC}" -eq 0 ]] || fail "release tag with --allow-dev should still verify and succeed
 ${RUN_OUT}"
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "release tag with --allow-dev skipped verify:
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail "release tag with --allow-dev skipped verify:
 ${RUN_SEQUENCE}"
 assert_key_based_verify
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'verification was skipped' && fail "release tag must not skip verification because of --allow-dev
@@ -443,7 +490,7 @@ unset INSTALL_ENV_EXTRA
 ${RUN_OUT}"
 printf '%s\n' "${RUN_OUT}" | grep -Fq 'verification was skipped' && fail ".env must not enable allow-dev
 ${RUN_OUT}"
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail ".env allow-dev line skipped verify:
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail ".env allow-dev line skipped verify:
 ${RUN_SEQUENCE}"
 assert_key_based_verify
 
@@ -473,7 +520,7 @@ run_install "1.0.0-beta.5" 1 0 \
   OKKEY_WEB_IMAGE=registry.example/okkey/web --
 [[ "${RUN_RC}" -eq 0 ]] || fail "process-env custom images should succeed
 ${RUN_OUT}"
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "process-env custom images sequence wrong:
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail "process-env custom images sequence wrong:
 ${RUN_SEQUENCE}"
 assert_key_based_verify
 for image in api worker web; do
@@ -612,12 +659,48 @@ run_install "1.0.0-beta.5" 1 0 --
 unset INSTALL_ENV_EXTRA
 [[ "${RUN_RC}" -eq 0 ]] || fail "signed enterprise override should succeed
 ${RUN_OUT}"
-[[ "${RUN_SEQUENCE}" == $'PULL\nCOSIGN\nCOSIGN\nCOSIGN\nUP' ]] || fail "enterprise override sequence wrong:
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail "enterprise override sequence wrong:
 ${RUN_SEQUENCE}"
 assert_key_based_verify
+printf '%s\n' "${RUN_COSIGN}" | grep -Fq 'okkey-enterprise' || fail "enterprise override keyless verify must use the Enterprise GitHub identity
+${RUN_COSIGN}"
 for image in api worker web; do
   printf '%s\n' "${RUN_DOCKER}" | grep -Fq "ghcr.io/example/okkey-enterprise/${image}:dev" || fail "signed enterprise override inspect :dev for ${image}
 ${RUN_DOCKER}"
 done
+
+# Bridge: keyed-only images succeed even when keyless verify fails.
+COSIGN_ACCEPT=key
+run_install "1.0.0-beta.5" 1 0 --
+unset COSIGN_ACCEPT
+[[ "${RUN_RC}" -eq 0 ]] || fail "keyed-only image should succeed
+${RUN_OUT}"
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail "keyed-only sequence wrong:
+${RUN_SEQUENCE}"
+assert_bridge_verify
+
+# Bridge: previous GitHub keyless images succeed even when the key signature is absent.
+COSIGN_ACCEPT=keyless
+run_install "1.0.0-beta.5" 1 0 --
+unset COSIGN_ACCEPT
+[[ "${RUN_RC}" -eq 0 ]] || fail "keyless-only image should succeed
+${RUN_OUT}"
+[[ "${RUN_SEQUENCE}" == "${VERIFY_UP_SEQUENCE}" ]] || fail "keyless-only sequence wrong:
+${RUN_SEQUENCE}"
+assert_bridge_verify
+printf '%s\n' "${RUN_COSIGN}" | grep -Fq -- "${CORE_IDENTITY_REGEXP}" || fail "keyless-only path must still check GitHub identity
+${RUN_COSIGN}"
+
+# Unknown key and unmatched keyless identity fail closed.
+COSIGN_ACCEPT=none
+run_install "1.0.0-beta.5" 1 0 --
+unset COSIGN_ACCEPT
+[[ "${RUN_RC}" -ne 0 ]] || fail "unknown key and unmatched identity should fail"
+printf '%s\n' "${RUN_OUT}" | grep -Fq 'cosign verify failed' || fail "unknown signature missing verify-failed error
+${RUN_OUT}"
+printf '%s\n' "${RUN_OUT}" | grep -Fq 'Refusing to start' || fail "unknown signature missing refuse-to-start error
+${RUN_OUT}"
+assert_no_up
+assert_bridge_verify
 
 echo "OK: install.sh cosign verify"

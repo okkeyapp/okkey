@@ -267,6 +267,8 @@ services:
       OKKEY_UPDATE_AGENT_TOKEN: ${OKKEY_UPDATE_AGENT_TOKEN:-}
       # Empty uses the built-in default core-release public key in the agent image.
       OKKEY_UPDATE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_TRUSTED_PUBLIC_KEY:-}
+      # Empty uses the built-in release cosign public key for keyed image signature checks.
+      OKKEY_COSIGN_TRUSTED_PUBLIC_KEY: ${OKKEY_COSIGN_TRUSTED_PUBLIC_KEY:-}
       OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY: ${OKKEY_UPDATE_ENTERPRISE_TRUSTED_PUBLIC_KEY:-}
       OKKEY_VERSION: ${OKKEY_IMAGE_TAG:-1.0.0-beta.5}
       OKKEY_UPDATE_ISOLATED: ${OKKEY_UPDATE_ISOLATED:-false}

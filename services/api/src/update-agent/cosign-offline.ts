@@ -241,7 +241,59 @@ async function mkdirp(dir: string): Promise<void> {
 }
 
 /**
- * Build `cosign verify` argv for online digest verify or offline local-image verify.
+ * Build `cosign verify` argv for keyed online digest verify or keyed offline
+ * local-image verify. The public key is the resolved trusted cosign key.
+ * Offline keyed verify needs `--trusted-root`: cosign checks the Rekor entry
+ * stored with the signature and would otherwise fetch the root from TUF.
+ */
+export function buildCosignKeyVerifyArgs(input: {
+  keyPath: string;
+  offline?: { trustedRootPath: string; localImageDir: string };
+  /** Online mode: digest-pinned image reference. Ignored when offline is set. */
+  digestRef?: string;
+}): string[] {
+  const keyPath = input.keyPath.trim();
+  if (!keyPath) {
+    throw new SystemUpdateError(
+      400,
+      "IMAGE_SIGNATURE_INVALID",
+      "image signature verification failed: release public key path missing",
+    );
+  }
+  if (input.offline) {
+    const trustedRootPath = (input.offline.trustedRootPath ?? "").trim();
+    if (!trustedRootPath) {
+      throw new SystemUpdateError(
+        400,
+        "IMAGE_SIGNATURE_INVALID",
+        "image signature verification failed: offline cosign trusted root path missing",
+      );
+    }
+    return [
+      "verify",
+      "--key",
+      keyPath,
+      "--offline",
+      "--local-image",
+      input.offline.localImageDir,
+      "--trusted-root",
+      trustedRootPath,
+    ];
+  }
+  const digestRef = (input.digestRef ?? "").trim();
+  if (!digestRef) {
+    throw new SystemUpdateError(
+      400,
+      "IMAGE_SIGNATURE_INVALID",
+      "image signature verification failed: digest reference missing",
+    );
+  }
+  return ["verify", "--key", keyPath, digestRef];
+}
+
+/**
+ * Build `cosign verify` argv for keyless online digest verify or keyless
+ * offline local-image verify (previous GitHub Actions OIDC identity).
  */
 export function buildCosignVerifyArgs(input: {
   identity: CosignIdentitySettings;

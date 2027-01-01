@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -12,6 +12,7 @@ import {
   OKKEY_COSIGN_ENTERPRISE_DEFAULT_IDENTITY_REGEXP,
   resolveCosignIdentity,
 } from "../src/update-agent/cosign-identity.ts";
+import { OKKEY_COSIGN_RELEASE_PUBKEY } from "../src/update-agent/cosign-release-key.ts";
 import {
   signatureFailure,
   verifyDigestRef,
@@ -95,6 +96,17 @@ function engineWithDigests(
 
 function matchingIdentityRunner(expectedRegexp: string): CosignRunner {
   return async (args) => {
+    // Previous keyless-only images: keyed verify fails, matching identity succeeds.
+    if (args.includes("--key")) {
+      return {
+        ok: false,
+        exitCode: 1,
+        stdout: "",
+        stderr: "no matching signatures",
+        timedOut: false,
+        missingBinary: false,
+      };
+    }
     const identityIdx = args.indexOf("--certificate-identity-regexp");
     const identity = identityIdx >= 0 ? args[identityIdx + 1] : "";
     const ok = identity === expectedRegexp;
@@ -103,6 +115,32 @@ function matchingIdentityRunner(expectedRegexp: string): CosignRunner {
       exitCode: ok ? 0 : 1,
       stdout: ok ? "verified" : "",
       stderr: ok ? "" : "identity mismatch",
+      timedOut: false,
+      missingBinary: false,
+    };
+  };
+}
+
+function keyedReleaseRunner(): CosignRunner {
+  return async (args) => {
+    if (!args.includes("--key")) {
+      return {
+        ok: false,
+        exitCode: 1,
+        stdout: "",
+        stderr: "identity mismatch",
+        timedOut: false,
+        missingBinary: false,
+      };
+    }
+    const keyPath = args[args.indexOf("--key") + 1] ?? "";
+    const pem = keyPath ? readFileSync(keyPath, "utf8") : "";
+    const ok = pem.includes(OKKEY_COSIGN_RELEASE_PUBKEY.trim());
+    return {
+      ok,
+      exitCode: ok ? 0 : 1,
+      stdout: ok ? "verified" : "",
+      stderr: ok ? "" : "unknown key",
       timedOut: false,
       missingBinary: false,
     };
@@ -226,8 +264,9 @@ test("Enterprise-wrapper install verifies Core and Enterprise images with distin
   const seen: string[] = [];
   const runCosign: CosignRunner = async (args) => {
     const identityIdx = args.indexOf("--certificate-identity-regexp");
-    const identity = identityIdx >= 0 ? (args[identityIdx + 1] ?? "") : "";
-    seen.push(identity);
+    if (identityIdx >= 0) {
+      seen.push(args[identityIdx + 1] ?? "");
+    }
     return {
       ok: true,
       exitCode: 0,
@@ -264,6 +303,55 @@ test("Enterprise-wrapper install verifies Core and Enterprise images with distin
     runCosign,
   });
   assert.deepEqual(seen, [coreOverride, enterpriseOverride]);
+});
+
+test("keyed release signature is accepted when the keyless identity does not match", async () => {
+  const calls: string[][] = [];
+  const verified = await verifyPackageImageSignatures({
+    images: { api: coreImages.api },
+    component: "okkey",
+    envFileContents: "",
+    engine: engineWithDigests({ [coreImages.api]: DIGEST_A }),
+    runCosign: async (args) => {
+      calls.push([...args]);
+      return keyedReleaseRunner()(args, { timeoutMs: 1_000 });
+    },
+  });
+  assert.equal(verified.api, `ghcr.io/okkeyapp/api@${DIGEST_A}`);
+  assert.equal(calls.some((args) => args.includes("--key")), true);
+  assert.equal(calls.some((args) => args.includes("--certificate-identity-regexp")), true);
+});
+
+test("previous GitHub keyless signature is accepted when the key signature is absent", async () => {
+  const verified = await verifyPackageImageSignatures({
+    images: { api: coreImages.api },
+    component: "okkey",
+    envFileContents: "",
+    engine: engineWithDigests({ [coreImages.api]: DIGEST_A }),
+    runCosign: matchingIdentityRunner(OKKEY_COSIGN_DEFAULT_IDENTITY_REGEXP),
+  });
+  assert.equal(verified.api, `ghcr.io/okkeyapp/api@${DIGEST_A}`);
+});
+
+test("unknown key and unmatched keyless identity are rejected", async () => {
+  await assert.rejects(
+    () =>
+      verifyPackageImageSignatures({
+        images: { api: coreImages.api },
+        component: "okkey",
+        envFileContents: "",
+        engine: engineWithDigests({ [coreImages.api]: DIGEST_A }),
+        runCosign: async () => ({
+          ok: false,
+          exitCode: 1,
+          stdout: "",
+          stderr: "no matching signatures",
+          timedOut: false,
+          missingBinary: false,
+        }),
+      }),
+    /image signature verification failed/,
+  );
 });
 
 test("signed image with matching identity passes and returns digest pins", async () => {

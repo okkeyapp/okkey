@@ -1,4 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { SystemUpdateError } from "../system-updates/errors.ts";
 import type { UpdateComponent } from "../system-updates/package-format.ts";
@@ -9,9 +12,11 @@ import {
   type CosignIdentitySettings,
 } from "./cosign-identity.ts";
 import {
+  buildCosignKeyVerifyArgs,
   buildCosignVerifyArgs,
   type CosignOfflineMaterial,
 } from "./cosign-offline.ts";
+import { resolveTrustedCosignPublicKey } from "./cosign-release-key.ts";
 import {
   normalizeDigest,
   ociRepoDigestMatchesLayout,
@@ -46,15 +51,19 @@ export type CosignRunner = (
 export type VerifiedImageDigests = Record<string, string>;
 
 /**
- * Verify every package image with cosign keyless verification, then return
+ * Verify every package image with the keyed/keyless cosign bridge, then return
  * digest-pinned refs (`repo@sha256:…`) to use for the container switch.
- * Fail closed: missing cosign, timeout, non-zero exit, or unresolved digest
- * aborts before any container is replaced.
+ * Both checks always run: the trusted cosign public key (embedded release key
+ * or OKKEY_COSIGN_TRUSTED_PUBLIC_KEY) and the previous GitHub keyless identity.
+ * Success if either trusted signature verifies. Fail closed: an invalid key
+ * override, missing cosign, both checks failing, or unresolved digest aborts
+ * before any container is replaced.
  *
- * Isolated/air-gap mode (TSK-317): requires offlineMaterial and runs
- * `cosign verify --offline --trusted-root … --local-image …`, then binds the
- * verified OCI layout (config digest) to the docker-loaded image Id. A
- * mismatch or missing digest rejects the update (fail closed).
+ * Isolated/air-gap mode: requires offlineMaterial. Keyed verify uses
+ * `cosign verify --key … --offline --local-image … --trusted-root …`. Keyless verify keeps
+ * `cosign verify --offline --trusted-root … --local-image …`. After either
+ * succeeds, bind the verified OCI layout (config digest) to the docker-loaded
+ * image Id. A mismatch or missing digest rejects the update (fail closed).
  */
 export async function verifyPackageImageSignatures(input: {
   images: Record<string, string>;
@@ -83,63 +92,74 @@ export async function verifyPackageImageSignatures(input: {
   const timeoutMs = input.timeoutMs ?? COSIGN_VERIFY_TIMEOUT_MS;
   const verified: VerifiedImageDigests = {};
   const isolated = input.isolated === true;
+  const keyFile = await writeTrustedCosignPublicKeyFile(input.processEnv ?? process.env);
 
-  if (isolated) {
-    const material = input.offlineMaterial;
-    if (!material?.trustedRootPath || !material.localImageDirs) {
-      throw signatureFailure("(offline)", "offline cosign material is required in isolated mode");
+  try {
+    if (isolated) {
+      const material = input.offlineMaterial;
+      if (!material?.trustedRootPath || !material.localImageDirs) {
+        throw signatureFailure("(offline)", "offline cosign material is required in isolated mode");
+      }
+      for (const [key, image] of Object.entries(input.images)) {
+        if (!image) {
+          continue;
+        }
+        const localImageDir = material.localImageDirs[key];
+        if (!localImageDir) {
+          throw signatureFailure(image, `offline cosign local-image dir missing for ${key}`);
+        }
+        await runCosignBridgeVerify({
+          keyArgs: buildCosignKeyVerifyArgs({
+            keyPath: keyFile.path,
+            offline: { trustedRootPath: material.trustedRootPath, localImageDir },
+          }),
+          keylessArgs: buildCosignVerifyArgs({
+            identity,
+            offline: {
+              trustedRootPath: material.trustedRootPath,
+              localImageDir,
+            },
+          }),
+          imageLabel: image,
+          runCosign,
+          timeoutMs,
+          // Offline verify must not reach a registry.
+          registryCredentials: undefined,
+        });
+        verified[key] = await bindVerifiedLocalImage({
+          engine: input.engine,
+          image,
+          localImageDir,
+        });
+      }
+      return verified;
     }
+
     for (const [key, image] of Object.entries(input.images)) {
       if (!image) {
         continue;
       }
-      const localImageDir = material.localImageDirs[key];
-      if (!localImageDir) {
-        throw signatureFailure(image, `offline cosign local-image dir missing for ${key}`);
-      }
-      const args = buildCosignVerifyArgs({
-        identity,
-        offline: {
-          trustedRootPath: material.trustedRootPath,
-          localImageDir,
-        },
-      });
-      await runCosignVerify({
-        args,
+      const digestRef = await resolveDigestRef(input.engine, image);
+      await runCosignBridgeVerify({
+        keyArgs: buildCosignKeyVerifyArgs({
+          keyPath: keyFile.path,
+          digestRef,
+        }),
+        keylessArgs: buildCosignVerifyArgs({
+          identity,
+          digestRef,
+        }),
         imageLabel: image,
         runCosign,
         timeoutMs,
-        // Offline verify must not reach a registry.
-        registryCredentials: undefined,
+        registryCredentials: input.registryCredentials,
       });
-      verified[key] = await bindVerifiedLocalImage({
-        engine: input.engine,
-        image,
-        localImageDir,
-      });
+      verified[key] = digestRef;
     }
     return verified;
+  } finally {
+    await keyFile.cleanup();
   }
-
-  for (const [key, image] of Object.entries(input.images)) {
-    if (!image) {
-      continue;
-    }
-    const digestRef = await resolveDigestRef(input.engine, image);
-    const args = buildCosignVerifyArgs({
-      identity,
-      digestRef,
-    });
-    await runCosignVerify({
-      args,
-      imageLabel: image,
-      runCosign,
-      timeoutMs,
-      registryCredentials: input.registryCredentials,
-    });
-    verified[key] = digestRef;
-  }
-  return verified;
 }
 
 export async function verifyDigestRef(input: {
@@ -154,22 +174,36 @@ export async function verifyDigestRef(input: {
     username: string;
     password: string;
   };
+  processEnv?: NodeJS.ProcessEnv;
 }): Promise<void> {
-  const args = buildCosignVerifyArgs({
-    identity: input.identity,
-    digestRef: input.digestRef,
-  });
-  await runCosignVerify({
-    args,
-    imageLabel: input.imageLabel,
-    runCosign: input.runCosign,
-    timeoutMs: input.timeoutMs,
-    registryCredentials: input.registryCredentials,
-  });
+  const keyFile = await writeTrustedCosignPublicKeyFile(input.processEnv ?? process.env);
+  try {
+    await runCosignBridgeVerify({
+      keyArgs: buildCosignKeyVerifyArgs({
+        keyPath: keyFile.path,
+        digestRef: input.digestRef,
+      }),
+      keylessArgs: buildCosignVerifyArgs({
+        identity: input.identity,
+        digestRef: input.digestRef,
+      }),
+      imageLabel: input.imageLabel,
+      runCosign: input.runCosign,
+      timeoutMs: input.timeoutMs,
+      registryCredentials: input.registryCredentials,
+    });
+  } finally {
+    await keyFile.cleanup();
+  }
 }
 
-async function runCosignVerify(input: {
-  args: readonly string[];
+/**
+ * Run keyed and keyless verify. Success if either trusted signature verifies.
+ * Both checks always run. Fail closed only when both fail.
+ */
+async function runCosignBridgeVerify(input: {
+  keyArgs: readonly string[];
+  keylessArgs: readonly string[];
   imageLabel: string;
   runCosign: CosignRunner;
   timeoutMs: number;
@@ -179,23 +213,69 @@ async function runCosignVerify(input: {
     password: string;
   };
 }): Promise<void> {
-  const result = await input.runCosign(input.args, {
+  const keyResult = await runCosignOnce({
+    args: input.keyArgs,
+    runCosign: input.runCosign,
     timeoutMs: input.timeoutMs,
     registryCredentials: input.registryCredentials,
   });
-
-  if (result.missingBinary) {
+  if (keyResult.missingBinary) {
     throw signatureFailure(
       input.imageLabel,
       "cosign verifier unavailable (not on PATH and Docker cosign runner failed)",
     );
   }
-  if (result.timedOut) {
+  const keylessResult = await runCosignOnce({
+    args: input.keylessArgs,
+    runCosign: input.runCosign,
+    timeoutMs: input.timeoutMs,
+    registryCredentials: input.registryCredentials,
+  });
+  if (keylessResult.missingBinary) {
+    throw signatureFailure(
+      input.imageLabel,
+      "cosign verifier unavailable (not on PATH and Docker cosign runner failed)",
+    );
+  }
+  if (keyResult.ok || keylessResult.ok) {
+    return;
+  }
+  if (keyResult.timedOut || keylessResult.timedOut) {
     throw signatureFailure(input.imageLabel, "cosign verify timed out");
   }
-  if (!result.ok) {
-    throw signatureFailure(input.imageLabel);
-  }
+  throw signatureFailure(input.imageLabel);
+}
+
+async function runCosignOnce(input: {
+  args: readonly string[];
+  runCosign: CosignRunner;
+  timeoutMs: number;
+  registryCredentials?: {
+    server: string;
+    username: string;
+    password: string;
+  };
+}): Promise<CosignRunResult> {
+  return await input.runCosign(input.args, {
+    timeoutMs: input.timeoutMs,
+    registryCredentials: input.registryCredentials,
+  });
+}
+
+async function writeTrustedCosignPublicKeyFile(processEnv: NodeJS.ProcessEnv): Promise<{
+  path: string;
+  cleanup: () => Promise<void>;
+}> {
+  const publicKeyPem = resolveTrustedCosignPublicKey(processEnv);
+  const dir = await mkdtemp(path.join(tmpdir(), "okkey-cosign-pub-"));
+  const keyPath = path.join(dir, "cosign.pub");
+  await writeFile(keyPath, publicKeyPem, { encoding: "utf8", mode: 0o644 });
+  return {
+    path: keyPath,
+    cleanup: async () => {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+    },
+  };
 }
 
 export function signatureFailure(image: string, detail?: string): SystemUpdateError {

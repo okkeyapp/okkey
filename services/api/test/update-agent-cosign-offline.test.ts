@@ -16,6 +16,7 @@ import {
   stripEnvQuotes,
 } from "../src/update-agent/cosign-identity.ts";
 import {
+  buildCosignKeyVerifyArgs,
   buildCosignVerifyArgs,
   conventionalCosignOffline,
   prepareApplyCosignOfflineMaterial,
@@ -168,6 +169,16 @@ function capturingRunner(expectedIdentity: string): {
   const calls: string[][] = [];
   const runner: CosignRunner = async (args) => {
     calls.push([...args]);
+    if (args.includes("--key")) {
+      return {
+        ok: false,
+        exitCode: 1,
+        stdout: "",
+        stderr: "no matching signatures",
+        timedOut: false,
+        missingBinary: false,
+      };
+    }
     const identityIdx = args.indexOf("--certificate-identity-regexp");
     const identity = identityIdx >= 0 ? args[identityIdx + 1] : "";
     const ok = identity === expectedIdentity;
@@ -223,15 +234,22 @@ test("isolated + valid offline material binds OCI layout to loaded image", async
   assert.equal(verified.api, `ghcr.io/okkeyapp/api@${manifestDigests.api}`);
   assert.equal(verified.web, `ghcr.io/okkeyapp/web@${manifestDigests.web}`);
   assert.equal(verified.worker, `ghcr.io/okkeyapp/worker@${manifestDigests.worker}`);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 6);
+  const keyCalls = calls.filter((args) => args.includes("--key"));
+  const keylessCalls = calls.filter((args) => args.includes("--certificate-identity-regexp"));
+  assert.equal(keyCalls.length, 3);
+  assert.equal(keylessCalls.length, 3);
   for (const args of calls) {
     assert.equal(args[0], "verify");
     assert.ok(args.includes("--offline"));
-    assert.ok(args.includes("--trusted-root"));
     assert.ok(args.includes("--local-image"));
-    assert.equal(args[args.indexOf("--trusted-root") + 1], material.trustedRootPath);
   }
-  assert.equal(calls[0]![argsIndex(calls[0]!, "--local-image") + 1], material.localImageDirs.api);
+  for (const args of calls) {
+    assert.ok(args.includes("--trusted-root"));
+    assert.equal(args[args.indexOf("--trusted-root") + 1], material.trustedRootPath);
+    assert.equal(args.includes("--insecure-ignore-tlog"), false);
+  }
+  assert.equal(keyCalls[0]![argsIndex(keyCalls[0]!, "--local-image") + 1], material.localImageDirs.api);
 });
 
 function argsIndex(args: string[], flag: string): number {
@@ -354,6 +372,16 @@ test("heads/dev without ALLOW_DEV is rejected by identity resolve / verify", asy
           localImageDirs: { api: material.localImageDirs.api! },
         },
         runCosign: async (args) => {
+          if (args.includes("--key")) {
+            return {
+              ok: false,
+              exitCode: 1,
+              stdout: "",
+              stderr: "no matching signatures",
+              timedOut: false,
+              missingBinary: false,
+            };
+          }
           const identityIdx = args.indexOf("--certificate-identity-regexp");
           const identity = identityIdx >= 0 ? (args[identityIdx + 1] ?? "") : "";
           const wantsDev = identity.includes("heads/dev");
@@ -631,11 +659,15 @@ test("online mode still requires digest and does not pass --offline", async () =
     },
   });
   assert.equal(verified.api, `ghcr.io/okkeyapp/api@${DIGEST_A}`);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0]!.includes("--offline"), false);
-  assert.equal(calls[0]!.includes("--trusted-root"), false);
-  assert.equal(calls[0]!.includes("--local-image"), false);
-  assert.equal(calls[0]![calls[0]!.length - 1], `ghcr.io/okkeyapp/api@${DIGEST_A}`);
+  assert.equal(calls.length, 2);
+  assert.equal(calls.some((args) => args.includes("--key")), true);
+  assert.equal(calls.some((args) => args.includes("--certificate-identity-regexp")), true);
+  for (const args of calls) {
+    assert.equal(args.includes("--offline"), false);
+    assert.equal(args.includes("--trusted-root"), false);
+    assert.equal(args.includes("--local-image"), false);
+    assert.equal(args[args.length - 1], `ghcr.io/okkeyapp/api@${DIGEST_A}`);
+  }
 
   await assert.rejects(
     () =>
@@ -817,6 +849,24 @@ test("buildOfflineBundle packs cosign material and extractCosignOfflineFromBundl
   ]);
   assert.ok(args.includes("--local-image"));
 
+  const keyArgs = buildCosignKeyVerifyArgs({
+    keyPath: "/tmp/okkey-cosign.pub",
+    offline: {
+      trustedRootPath: extracted.trustedRootPath,
+      localImageDir: extracted.localImageDirs.api!,
+    },
+  });
+  assert.deepEqual(keyArgs, [
+    "verify",
+    "--key",
+    "/tmp/okkey-cosign.pub",
+    "--offline",
+    "--local-image",
+    extracted.localImageDirs.api!,
+    "--trusted-root",
+    extracted.trustedRootPath,
+  ]);
+
   assert.ok(root.length > 0);
 });
 
@@ -858,6 +908,34 @@ test("planOfflinePathStaging rewrites host paths for docker cosign copy", () => 
   assert.ok(bound.bind);
   assert.equal(bound.bind?.hostRoot, path.resolve("/install"));
   assert.equal(bound.copy, undefined);
+
+  const keyed = planOfflinePathStaging(
+    ["verify", "--key", "/tmp/okkey-cosign-pub/cosign.pub", "ghcr.io/okkeyapp/api@sha256:abc"],
+    {},
+  );
+  assert.ok(keyed.copy);
+  assert.equal(keyed.copy?.keyHost, "/tmp/okkey-cosign-pub/cosign.pub");
+  assert.equal(keyed.containerArgs.includes("/tmp/okkey-cosign-offline/cosign.pub"), true);
+
+  const keyedOffline = planOfflinePathStaging(
+    [
+      "verify",
+      "--key",
+      "/tmp/okkey-cosign-pub/cosign.pub",
+      "--offline",
+      "--local-image",
+      "/var/okkey/offline/cosign/api",
+      "--trusted-root",
+      "/var/okkey/offline/trusted_root.json",
+    ],
+    {},
+  );
+  assert.ok(keyedOffline.copy);
+  assert.equal(keyedOffline.copy?.keyHost, "/tmp/okkey-cosign-pub/cosign.pub");
+  assert.equal(keyedOffline.copy?.localImageHost, "/var/okkey/offline/cosign/api");
+  assert.equal(keyedOffline.copy?.trustedRootHost, "/var/okkey/offline/trusted_root.json");
+  assert.equal(keyedOffline.containerArgs.includes("/tmp/okkey-cosign-offline/local-image"), true);
+  assert.equal(keyedOffline.containerArgs.includes("/tmp/okkey-cosign-offline/trusted_root.json"), true);
 });
 
 test("offline material archive accepts real-length cosign-save blob paths", async () => {
