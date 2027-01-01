@@ -3,6 +3,10 @@
 # Keep in sync with services/api/src/update-agent/cosign-identity.ts
 # (scripts/test/cosign-identity-regexp.test.mjs).
 #
+# These GitHub Actions OIDC identities remain trusted during the keyed-signature
+# bridge: success if the release public key verifies or this previous keyless
+# identity verifies. Both checks always run.
+#
 # Core: .github/workflows/publish-images.yml on okkeyapp/okkey.
 # Enterprise: same workflow on okkeyapp/okkey-enterprise.
 #

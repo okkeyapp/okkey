@@ -13,7 +13,8 @@
 # Emergency bypass (not for production; prints a loud warning):
 #   ./deploy/docker/install.sh --skip-cosign-verify
 #
-# Default trust: Okkey release cosign public key (key-based verify).
+# Default trust: Okkey release cosign public key, or the previous GitHub
+# keyless identity when the key signature is absent. Both checks always run.
 # --allow-candidate is accepted for compatibility (no-op).
 #
 # Tracking :dev images are not signed with the Okkey release cosign public key.
@@ -47,14 +48,16 @@ usage() {
 Usage: install.sh [--skip-cosign-verify] [--allow-candidate] [--allow-dev]
 
   --skip-cosign-verify   Emergency bypass: do not verify image signatures
-                         with the Okkey release cosign public key
-                         before docker compose up. Prints a loud warning.
+                         with the Okkey release cosign public key or the
+                         previous GitHub keyless identity before docker
+                         compose up. Prints a loud warning.
                          Off by default. Not for production.
   --allow-candidate      Compatibility no-op. Verification stays on.
                          Process env: OKKEY_ALLOW_CANDIDATE=1 (not read from .env).
   --allow-dev            Skip signature verification only when the effective
                          image tag is exactly :dev (those images are unsigned).
-                         Release tags still require a valid signature.
+                         Release tags still require a valid signature
+                         (release public key or previous GitHub keyless identity).
                          Off by default. Process env: OKKEY_COSIGN_ALLOW_DEV=1
                          (not read from .env). Use for staging/dev servers
                          that install OKKEY_IMAGE_TAG=dev.
@@ -280,20 +283,74 @@ warn_allow_dev() {
     "==> WARNING: This skip applies only when the effective image tag is exactly dev." >&2
 }
 
-# Compatibility: --allow-candidate is a no-op for key-based verification.
+# Compatibility: --allow-candidate is a no-op for the signature bridge.
 warn_allow_candidate() {
   local why="$1"
   printf '%s\n' \
-    "==> NOTE: ${why} is a no-op; installer verification uses the Okkey release cosign public key." \
+    "==> NOTE: ${why} is a no-op; installer verification uses the Okkey release cosign public key or the previous GitHub keyless identity." \
     "==> NOTE: Signature verification stays on. This is not a bypass." >&2
 }
 
-# Verify cosign key signatures for api/web/worker before compose up.
-# Uses the Okkey release cosign public key. :dev is unsigned; --allow-dev /
-# OKKEY_COSIGN_ALLOW_DEV=1 skips verification for that tag only.
-# Emergency bypass is the CLI flag --skip-cosign-verify (or the equivalent
-# process env OKKEY_SKIP_COSIGN_VERIFY=1). Local installs that skip pull also
-# skip verify unless OKKEY_FORCE_COSIGN_VERIFY=1.
+# Process env wins over .env; empty values fall through. ALLOW_DEV is process-only.
+cosign_override_value() {
+  local key="$1"
+  local process_value="${!key:-}"
+  if [[ -n "${process_value}" ]]; then
+    printf '%s\n' "${process_value}"
+    return 0
+  fi
+  env_file_value "${key}"
+}
+
+# Resolve the previous GitHub keyless identity for one image.
+# Core vs Enterprise stay independent. ALLOW_CANDIDATE is a no-op.
+resolve_install_cosign_identity() {
+  local image_ref="$1"
+  local allow_dev="$2"
+  local enterprise=0
+  local identity=""
+  local issuer=""
+  local override=""
+
+  if [[ "${image_ref}" == *okkey-enterprise* ]]; then
+    enterprise=1
+  elif [[ -n "$(resolve_env_value OKKEY_ENTERPRISE_IMAGE_TAG)" ]]; then
+    enterprise=1
+  fi
+
+  if [[ "${enterprise}" == "1" ]]; then
+    override="$(cosign_override_value OKKEY_ENTERPRISE_COSIGN_CERTIFICATE_IDENTITY_REGEXP)"
+    if [[ -n "${override}" ]]; then
+      identity="${override}"
+    elif [[ "${allow_dev}" == "1" ]]; then
+      identity="${OKKEY_COSIGN_ENTERPRISE_DEFAULT_DEV_IDENTITY_REGEXP}"
+    else
+      identity="${OKKEY_COSIGN_ENTERPRISE_DEFAULT_IDENTITY_REGEXP}"
+    fi
+  else
+    override="$(cosign_override_value OKKEY_COSIGN_CERTIFICATE_IDENTITY_REGEXP)"
+    if [[ -n "${override}" ]]; then
+      identity="${override}"
+    elif [[ "${allow_dev}" == "1" ]]; then
+      identity="${OKKEY_COSIGN_DEFAULT_DEV_IDENTITY_REGEXP}"
+    else
+      identity="${OKKEY_COSIGN_DEFAULT_IDENTITY_REGEXP}"
+    fi
+  fi
+
+  issuer="$(cosign_override_value OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER)"
+  issuer="${issuer:-${OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER_DEFAULT}}"
+  RESOLVED_COSIGN_IDENTITY_REGEXP="${identity}"
+  RESOLVED_COSIGN_OIDC_ISSUER="${issuer}"
+}
+
+# Verify cosign signatures for api/web/worker before compose up.
+# Both checks always run: the Okkey release public key and the previous GitHub
+# keyless identity. Success if either trusted signature verifies. :dev is
+# unsigned; --allow-dev / OKKEY_COSIGN_ALLOW_DEV=1 skips verification for that
+# tag only. Emergency bypass is the CLI flag --skip-cosign-verify (or the
+# equivalent process env OKKEY_SKIP_COSIGN_VERIFY=1). Local installs that skip
+# pull also skip verify unless OKKEY_FORCE_COSIGN_VERIFY=1.
 verify_pulled_image_signatures() {
   local skip_pull="${1:-0}"
   local allow_candidate=0
@@ -349,6 +406,13 @@ Emergency bypass (prints a warning; not for production):
   fi
   need_cmd docker
 
+  if [[ ! -f ./cosign-identity.sh ]]; then
+    die "cosign identity constants are missing (deploy/docker/cosign-identity.sh).
+Refusing to start the stack."
+  fi
+  # shellcheck source=/dev/null
+  . ./cosign-identity.sh
+
   # compose_image_ref resolves name+tag the same way compose does
   # (ENTERPRISE_IMAGE_TAG → IMAGE_TAG → 1.0.0-beta.5).
   local refs=()
@@ -360,15 +424,27 @@ Emergency bypass (prints a warning; not for production):
   trap cleanup_cosign_pubkey EXIT
   printf '%s\n' "${OKKEY_COSIGN_RELEASE_PUBKEY}" > "${cosign_pubkey_file}"
 
-  local ref digest_ref
+  local ref digest_ref key_ok keyless_ok
   for ref in "${refs[@]}"; do
     digest_ref="$(image_digest_ref "${ref}")"
     log "==> Verifying cosign signature: ${digest_ref}"
-    if ! cosign verify --key "${cosign_pubkey_file}" "${digest_ref}"; then
+    resolve_install_cosign_identity "${ref}" "${allow_dev}"
+    key_ok=0
+    keyless_ok=0
+    if cosign verify --key "${cosign_pubkey_file}" "${digest_ref}"; then
+      key_ok=1
+    fi
+    if cosign verify \
+      --certificate-identity-regexp "${RESOLVED_COSIGN_IDENTITY_REGEXP}" \
+      --certificate-oidc-issuer "${RESOLVED_COSIGN_OIDC_ISSUER}" \
+      "${digest_ref}"; then
+      keyless_ok=1
+    fi
+    if [[ "${key_ok}" != "1" && "${keyless_ok}" != "1" ]]; then
       cleanup_cosign_pubkey
       trap - EXIT
       die "cosign verify failed for ${digest_ref}.
-The image is unsigned or was not signed with the Okkey release cosign public key.
+The image is unsigned, signed with an unknown key, or the keyless identity does not match.
 Refusing to start the stack.
 hint: :dev images are unsigned; --allow-dev or OKKEY_COSIGN_ALLOW_DEV=1 skips verification for :dev only.
   Install cosign: https://docs.sigstore.dev/cosign/system_config/installation/
@@ -572,6 +648,7 @@ resolve_sales_email
 
 fetch_file "$COMPOSE_FILE_NAME" "./${COMPOSE_FILE_NAME}"
 fetch_file "$ENV_EXAMPLE_NAME" "./${ENV_EXAMPLE_NAME}"
+fetch_file "cosign-identity.sh" "./cosign-identity.sh"
 
 # Populated only on a fresh .env mint; printed once at the end of install.
 OKKEY_SETUP_CODE_PLAINTEXT=""

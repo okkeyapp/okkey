@@ -35,9 +35,9 @@ export const COSIGN_DOCKER_CONFIG_TAR_DIR = "okkey-cosign-docker/";
 export const COSIGN_DOCKER_CONFIG_TAR_FILE = "okkey-cosign-docker/config.json";
 
 /**
- * Offline cosign material staging inside the cosign container (TSK-317).
- * Host `--trusted-root` / `--local-image` paths are copied here via archive
- * unless a host-visible bind root is available.
+ * Cosign material staging inside the cosign container.
+ * Host `--key` / `--trusted-root` / `--local-image` paths are copied here via
+ * archive unless a host-visible bind root is available.
  */
 export const COSIGN_DOCKER_OFFLINE_DIR = "/tmp/okkey-cosign-offline";
 export const COSIGN_DOCKER_OFFLINE_ARCHIVE_PARENT = "/tmp";
@@ -59,11 +59,12 @@ type VersionedRequest = (
  * Bind-mounting a path written inside the update-agent container fails: Docker
  * resolves binds on the host, so the credentials never appear.
  *
- * Offline verify (TSK-317): `--trusted-root` and `--local-image` are host paths.
- * When they share a host-visible install parent (`OKKEY_INSTALL_DIR` or
- * `OKKEY_COSIGN_OFFLINE_DIR` with `OKKEY_COSIGN_OFFLINE_HOST_BIND=1`), that
- * parent is bind-mounted; otherwise material is copied via the archive API into
- * `/tmp/okkey-cosign-offline/` and args are rewritten to container paths.
+ * Host `--key`, `--trusted-root`, and `--local-image` paths are rewritten for
+ * the cosign container. When they share a host-visible install parent
+ * (`OKKEY_INSTALL_DIR` or `OKKEY_COSIGN_OFFLINE_DIR` with
+ * `OKKEY_COSIGN_OFFLINE_HOST_BIND=1`), that parent is bind-mounted; otherwise
+ * material is copied via the archive API into `/tmp/okkey-cosign-offline/` and
+ * args are rewritten to container paths.
  */
 export function createDockerCosignRunner(
   transport: DockerTransport,
@@ -201,6 +202,12 @@ export function createDockerCosignRunner(
   };
 }
 
+export type CosignHostFileStaging = {
+  keyHost?: string;
+  trustedRootHost?: string;
+  localImageHost?: string;
+};
+
 type OfflinePathStaging =
   | { containerArgs: string[]; bind?: undefined; copy?: undefined }
   | {
@@ -211,32 +218,50 @@ type OfflinePathStaging =
   | {
       containerArgs: string[];
       bind?: undefined;
-      copy: { trustedRootHost: string; localImageHost: string };
+      copy: CosignHostFileStaging;
     };
 
 /**
- * Rewrite `--trusted-root` / `--local-image` host paths for the cosign container.
- * Exported for unit tests.
+ * Rewrite `--key` / `--trusted-root` / `--local-image` host paths for the
+ * cosign container. Exported for unit tests.
+ *
+ * Online keyed verify stages `--key`. Offline keyless verify stages
+ * `--trusted-root` and `--local-image`. Offline keyed verify stages `--key`,
+ * `--trusted-root`, and `--local-image`.
  */
 export function planOfflinePathStaging(
   args: string[],
   env: NodeJS.ProcessEnv = process.env,
 ): OfflinePathStaging {
+  const keyIdx = args.indexOf("--key");
   const trustedIdx = args.indexOf("--trusted-root");
   const localIdx = args.indexOf("--local-image");
-  if (trustedIdx < 0 && localIdx < 0) {
+  if (keyIdx < 0 && trustedIdx < 0 && localIdx < 0) {
     return { containerArgs: args };
   }
-  if (trustedIdx < 0 || localIdx < 0) {
-    throw new Error("offline cosign verify requires both --trusted-root and --local-image");
+
+  const keyHost = keyIdx >= 0 ? (args[keyIdx + 1]?.trim() ?? "") : "";
+  const trustedRootHost = trustedIdx >= 0 ? (args[trustedIdx + 1]?.trim() ?? "") : "";
+  const localImageHost = localIdx >= 0 ? (args[localIdx + 1]?.trim() ?? "") : "";
+
+  if (keyIdx >= 0 && !keyHost) {
+    throw new Error("keyed cosign verify is missing the public key path");
   }
-  const trustedRootHost = args[trustedIdx + 1]?.trim() ?? "";
-  const localImageHost = args[localIdx + 1]?.trim() ?? "";
-  if (!trustedRootHost || !localImageHost) {
-    throw new Error("offline cosign verify is missing trusted-root or local-image path");
+  if (trustedIdx >= 0 && !trustedRootHost) {
+    throw new Error("offline cosign verify is missing trusted-root path");
+  }
+  if (localIdx >= 0 && !localImageHost) {
+    throw new Error("offline cosign verify is missing local-image path");
+  }
+  if (trustedIdx >= 0 && localIdx < 0) {
+    throw new Error("offline cosign verify requires --local-image with --trusted-root");
+  }
+  if (localIdx >= 0 && trustedIdx < 0 && keyIdx < 0) {
+    throw new Error("offline cosign verify requires --trusted-root or --key with --local-image");
   }
 
-  const bindRoot = hostVisibleOfflineRoot(trustedRootHost, localImageHost, env);
+  const hostPaths = [keyHost, trustedRootHost, localImageHost].filter(Boolean);
+  const bindRoot = hostVisibleOfflineRoot(hostPaths, env);
   if (bindRoot) {
     // Keep host paths: they are identical inside the container after the bind.
     return {
@@ -245,23 +270,31 @@ export function planOfflinePathStaging(
     };
   }
 
-  const trustedContainer = `${COSIGN_DOCKER_OFFLINE_DIR}/trusted_root.json`;
-  const localContainer = `${COSIGN_DOCKER_OFFLINE_DIR}/local-image`;
   const containerArgs = [...args];
-  containerArgs[trustedIdx + 1] = trustedContainer;
-  containerArgs[localIdx + 1] = localContainer;
-  return {
-    containerArgs,
-    copy: { trustedRootHost, localImageHost },
-  };
+  const copy: CosignHostFileStaging = {};
+  if (keyIdx >= 0) {
+    copy.keyHost = keyHost;
+    containerArgs[keyIdx + 1] = `${COSIGN_DOCKER_OFFLINE_DIR}/cosign.pub`;
+  }
+  if (trustedIdx >= 0) {
+    copy.trustedRootHost = trustedRootHost;
+    containerArgs[trustedIdx + 1] = `${COSIGN_DOCKER_OFFLINE_DIR}/trusted_root.json`;
+  }
+  if (localIdx >= 0) {
+    copy.localImageHost = localImageHost;
+    containerArgs[localIdx + 1] = `${COSIGN_DOCKER_OFFLINE_DIR}/local-image`;
+  }
+  return { containerArgs, copy };
 }
 
 function hostVisibleOfflineRoot(
-  trustedRootHost: string,
-  localImageHost: string,
+  hostPaths: readonly string[],
   env: NodeJS.ProcessEnv,
 ): string | null {
   if (env.OKKEY_COSIGN_OFFLINE_HOST_BIND !== "1") {
+    return null;
+  }
+  if (hostPaths.length === 0) {
     return null;
   }
   const candidates = [env.OKKEY_INSTALL_DIR, env.OKKEY_COSIGN_OFFLINE_DIR]
@@ -269,7 +302,7 @@ function hostVisibleOfflineRoot(
     .filter(Boolean)
     .map((value) => path.resolve(value));
   for (const root of candidates) {
-    if (isPathInside(trustedRootHost, root) && isPathInside(localImageHost, root)) {
+    if (hostPaths.every((hostPath) => isPathInside(hostPath, root))) {
       return root;
     }
   }
@@ -282,11 +315,11 @@ function isPathInside(target: string, root: string): boolean {
   return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`);
 }
 
-/** Copy trusted_root + local-image directory into the cosign container (TSK-317). */
+/** Copy keyed/keyless verify material into the cosign container. */
 export async function copyOfflineMaterialIntoContainer(
   request: VersionedRequest,
   containerId: string,
-  paths: { trustedRootHost: string; localImageHost: string },
+  paths: CosignHostFileStaging,
 ): Promise<{ archiveBytes: number }> {
   const archive = await buildOfflineMaterialArchive(paths);
   const response = await request(
@@ -301,22 +334,34 @@ export async function copyOfflineMaterialIntoContainer(
   return { archiveBytes: archive.length };
 }
 
-export async function buildOfflineMaterialArchive(paths: {
-  trustedRootHost: string;
-  localImageHost: string;
-}): Promise<Buffer> {
-  const trustedBytes = await readFile(paths.trustedRootHost);
-  const entries: TarEntry[] = [
-    { name: COSIGN_DOCKER_OFFLINE_TAR_DIR, type: "directory", mode: 0o755 },
-    {
+export async function buildOfflineMaterialArchive(paths: CosignHostFileStaging): Promise<Buffer> {
+  const keyHost = (paths.keyHost ?? "").trim();
+  const trustedRootHost = (paths.trustedRootHost ?? "").trim();
+  const localImageHost = (paths.localImageHost ?? "").trim();
+  if (!keyHost && !trustedRootHost && !localImageHost) {
+    throw new Error("cosign material copy requires a public key, trusted root, or local image");
+  }
+  const entries: TarEntry[] = [{ name: COSIGN_DOCKER_OFFLINE_TAR_DIR, type: "directory", mode: 0o755 }];
+  if (keyHost) {
+    entries.push({
+      name: `${COSIGN_DOCKER_OFFLINE_TAR_DIR}cosign.pub`,
+      type: "file",
+      mode: 0o644,
+      contents: await readFile(keyHost),
+    });
+  }
+  if (trustedRootHost) {
+    entries.push({
       name: `${COSIGN_DOCKER_OFFLINE_TAR_DIR}trusted_root.json`,
       type: "file",
       mode: 0o644,
-      contents: trustedBytes,
-    },
-    { name: `${COSIGN_DOCKER_OFFLINE_TAR_DIR}local-image/`, type: "directory", mode: 0o755 },
-  ];
-  await walkDirIntoTar(paths.localImageHost, `${COSIGN_DOCKER_OFFLINE_TAR_DIR}local-image`, entries);
+      contents: await readFile(trustedRootHost),
+    });
+  }
+  if (localImageHost) {
+    entries.push({ name: `${COSIGN_DOCKER_OFFLINE_TAR_DIR}local-image/`, type: "directory", mode: 0o755 });
+    await walkDirIntoTar(localImageHost, `${COSIGN_DOCKER_OFFLINE_TAR_DIR}local-image`, entries);
+  }
   return tarEntries(entries);
 }
 

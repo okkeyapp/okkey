@@ -11,6 +11,12 @@ const identityTs = readFileSync(
   join(root, "services/api/src/update-agent/cosign-identity.ts"),
   "utf8",
 );
+const releaseKeyTs = readFileSync(
+  join(root, "services/api/src/update-agent/cosign-release-key.ts"),
+  "utf8",
+);
+const RELEASE_PUBKEY_LINE =
+  "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/osFaEVjKiGqZxbjplMMh6m6uTLg";
 
 function bashSingleQuoted(source, name) {
   const match = source.match(new RegExp(`${name}='([^']*)'`));
@@ -167,4 +173,18 @@ test("install.sh documents allow-dev opt-in and candidate no-op", () => {
   assert.match(installSh, /OKKEY_COSIGN_ALLOW_DEV=1/);
   assert.match(installSh, /ALLOW_DEV_FLAG/);
   assert.match(installSh, /Compatibility no-op/);
+});
+
+test("bridge keeps GitHub identity checks and reuses the install release public key", () => {
+  assert.match(installSh, /--certificate-identity-regexp/);
+  assert.match(installSh, /--certificate-oidc-issuer/);
+  assert.match(installSh, /cosign-identity\.sh/);
+  assert.match(installSh, /cosign verify --key/);
+  assert.equal(installSh.includes(RELEASE_PUBKEY_LINE), true);
+  assert.equal(releaseKeyTs.includes(RELEASE_PUBKEY_LINE), true);
+  assert.equal(releaseKeyTs.includes("PRIVATE KEY"), false);
+  assert.match(
+    sharedSh,
+    /OKKEY_COSIGN_CERTIFICATE_OIDC_ISSUER_DEFAULT='https:\/\/token\.actions\.githubusercontent\.com'/,
+  );
 });
