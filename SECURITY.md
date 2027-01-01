@@ -6,6 +6,8 @@ Please report security issues privately via GitHub Security Advisories for this 
 
 https://github.com/okkeyapp/okkey/security/advisories/new
 
+If you cannot use GitHub Security Advisories, email security@okkey.io instead.
+
 If private vulnerability reporting is unavailable, open a draft security advisory from the repository Security tab instead of a public issue.
 
 Do not put master passwords, vault keys, recovery keys, session tokens, private keys, or vault dumps in the report. Describe the impact, affected component or version, and reproduction steps without live secrets.
